@@ -1,0 +1,52 @@
+# OS generated files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# IDEs
+.idea/
+.vscode/
+*.swp
+*.swo
+*.iml
+.project
+.classpath
+.settings/
+
+# Environments (Requested by User)
+.env
+.env.local
+.env.*
+!.env.example
+!.env.template
+
+# Node / Frontend / Extension
+node_modules/
+dist/
+.next/
+out/
+coverage/
+.npm/
+
+# Java / Gradle / Backend
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+!gradlew
+!gradlew.bat
+bin/
+*.class
+*.log
+*.jar
+*.war
+
+# Python / AI Server
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+.venv/

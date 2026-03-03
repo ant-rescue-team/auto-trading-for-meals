@@ -1,0 +1,16 @@
+version: '3.8'
+
+services:
+  # 운영 환경에서는 일반적으로 관리형 DB/Redis를 사용하거나 
+  # 별도의 클러스터링된 환경을 구성합니다.
+  # 애플리케이션 서비스들을 여기에 추가하세요.
+  
+  # 예시:
+  # app:
+  #   image: your-app-image:latest
+  #   restart: always
+  #   ports:
+  #     - "80:8080"
+  #   environment:
+  #     - SPRING_PROFILES_ACTIVE=prod
+  #     # 환경 변수 추가 ...
