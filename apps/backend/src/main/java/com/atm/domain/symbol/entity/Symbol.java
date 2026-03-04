@@ -1,0 +1,50 @@
+package com.atm.domain.symbol.entity;
+
+import com.atm.global.entity.BaseTimeEntity;
+import jakarta.persistence.*;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
+import java.time.LocalDate;
+
+@Entity
+@Table(name = "symbols")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class Symbol extends BaseTimeEntity {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(nullable = false, unique = true, length = 12)
+    private String code;
+
+    @Column(nullable = false, length = 100)
+    private String name;
+
+    @Column(nullable = false, length = 16)
+    private String market;
+
+    @Column(nullable = false, length = 16)
+    private String type;
+
+    @Column(length = 60)
+    private String sector;
+
+    @Column(length = 60)
+    private String industry;
+
+    @Column(nullable = false, length = 3, columnDefinition = "CHAR(3)")
+    private String currency = "KRW";
+
+    @Column(name = "is_active", nullable = false)
+    private boolean isActive = true;
+
+    @Column(name = "listed_at")
+    private LocalDate listedAt;
+
+    @Column(name = "delisted_at")
+    private LocalDate delistedAt;
+}

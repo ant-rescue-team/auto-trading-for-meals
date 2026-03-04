@@ -1,0 +1,30 @@
+package com.atm.domain.user.entity;
+
+import com.atm.global.entity.BaseTimeEntity;
+import jakarta.persistence.*;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
+@Entity
+@Table(name = "users")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class User extends BaseTimeEntity {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "social_id", nullable = false, unique = true, length = 255)
+    private String socialId;
+
+    @Column(nullable = false, length = 20)
+    private String provider;
+
+    @Column(unique = true, length = 255)
+    private String nickname;
+
+    @Column(name = "is_deleted", nullable = false)
+    private boolean isDeleted = false;
+}
