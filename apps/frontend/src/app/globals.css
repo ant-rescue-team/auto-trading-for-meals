@@ -10,6 +10,9 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  
+  --color-positive: #E62B34; /* Stock Up (Red) */
+  --color-negative: #009D4E; /* Stock Down (Blue/Green) */
 }
 
 @media (prefers-color-scheme: dark) {
