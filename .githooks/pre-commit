@@ -1,0 +1,23 @@
+#!/bin/sh
+set -e
+
+echo "=============================================="
+echo "🧹 Commit 전에 Lint / Format 검사를 실행합니다.."
+echo "=============================================="
+
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+
+# 변경된 리스트 추출
+STAGED_FILES=$(git diff --cached --name-only)
+
+run_frontend=false
+echo "$STAGED_FILES" | grep -q "^apps/frontend/" && run_frontend=true || true
+
+if [ "$run_frontend" = true ]; then
+  echo "👉 프론트엔드 파일 변경 감지됨: lint-staged 실행..."
+  cd "$ROOT/apps/frontend"
+  pnpm dlx lint-staged || exit 1
+fi
+
+echo "✅ 통과"
