@@ -30,10 +30,10 @@ public class Symbol extends BaseTimeEntity {
     @Column(nullable = false, length = 16)
     private String type;
 
-    @Column(length = 60)
+    @Column(length = 120)
     private String sector;
 
-    @Column(length = 60)
+    @Column(columnDefinition = "TEXT")
     private String industry;
 
     @Column(nullable = false, length = 3, columnDefinition = "CHAR(3)")
