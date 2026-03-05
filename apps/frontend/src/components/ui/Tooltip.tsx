@@ -4,10 +4,11 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 
 interface TooltipProps {
-  content: React.ReactNode;
-  children: React.ReactNode;
-  className?: string; // allow overrides
-  isNested?: boolean; // Determine if this is a tooltip within a tooltip
+    content: React.ReactNode;
+    children: React.ReactNode;
+    className?: string; // allow overrides
+    isNested?: boolean; // Determine if this is a tooltip within a tooltip
+    position?: "top" | "bottom"; // Tooltip placement
 }
 
 // Global event system to manage active root-level pins
@@ -22,13 +23,9 @@ const TooltipManager = {
   },
 };
 
-export default function Tooltip({
-  content,
-  children,
-  className = '',
-  isNested = false,
-}: TooltipProps) {
-  const [isVisible, setIsVisible] = useState(false);
+export default function Tooltip({ content, children, className = "", isNested = false, position = "top" }: TooltipProps) {
+    const [isVisible, setIsVisible] = useState(false);
+    const [mounted, setMounted] = useState(false);
 
   const tooltipRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -52,9 +49,10 @@ export default function Tooltip({
     if (!containerRef.current) return;
     const rect = containerRef.current.getBoundingClientRect();
 
+
     // Exact horizontal point based on mouse hover position
-    let leftPos = rect.left + rect.width * mouseRatioX;
-    const topPos = rect.top - 8;
+    let leftPos = rect.left + (rect.width * mouseRatioX);
+    const topPos = position === "top" ? rect.top - 8 : rect.bottom + 8;
     let arrowShift = 0;
 
     const assumedWidth = Math.max(260, tooltipRef.current?.offsetWidth || 0); // fallback width if unmeasured
@@ -120,35 +118,35 @@ export default function Tooltip({
     if (!isVisible) return null;
     if (typeof document === 'undefined') return null;
 
-    return createPortal(
-      <div
-        ref={tooltipRef}
-        className="pointer-events-auto fixed z-[9999] overflow-visible rounded bg-gray-800 px-3 py-2 text-xs font-medium whitespace-nowrap text-white shadow-md transition-opacity duration-150"
-        style={{
-          top: coords.top,
-          left: coords.left,
-          transform: 'translate(-50%, -100%)',
-        }}
-        onMouseEnter={() => {
-          setIsVisible(true);
-        }}
-        onMouseLeave={handleMouseLeave}
-      >
-        <div className="relative z-[1000] flex items-center justify-between gap-3 overflow-visible">
-          {content}
-        </div>
+        return createPortal(
+            <div
+                ref={tooltipRef}
+                className="fixed px-3 py-2 text-xs font-medium text-white bg-gray-800 rounded shadow-md whitespace-nowrap pointer-events-auto transition-opacity duration-150 overflow-visible z-[9999]"
+                style={{
+                    top: coords.top,
+                    left: coords.left,
+                    transform: position === "top" ? 'translate(-50%, -100%)' : 'translate(-50%, 0)'
+                }}
+                onMouseEnter={() => {
+                    setIsVisible(true);
+                }}
+                onMouseLeave={handleMouseLeave}
+            >
+                <div className="relative z-[1000] flex items-center justify-between gap-3 overflow-visible">
+                    {content}
+                </div>
 
-        {/* Tooltip Arrow */}
-        <div
-          className="absolute top-full left-1/2 z-[1000] border-[5px] border-solid border-x-transparent border-t-gray-800 border-b-transparent"
-          style={{
-            transform: `translate(calc(-50% + ${coords.arrowOffset}px), 0)`,
-          }}
-        />
-      </div>,
-      document.body,
-    );
-  };
+                {/* Tooltip Arrow */}
+                <div
+                    className={`absolute left-1/2 border-[5px] border-solid border-x-transparent z-[1000] ${position === "top" ? "top-full border-t-gray-800 border-b-transparent" : "bottom-full border-b-gray-800 border-t-transparent"}`}
+                    style={{
+                        transform: `translate(calc(-50% + ${coords.arrowOffset}px), 0)`
+                    }}
+                />
+            </div>,
+            document.fullscreenElement || document.body
+        );
+    };
 
   return (
     <div

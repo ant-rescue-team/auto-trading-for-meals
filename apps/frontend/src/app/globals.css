@@ -17,6 +17,11 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+
+  --color-positive: #f02828;
+  /* Stock Up (Red) */
+  --color-negative: #2b28f0;
+  /* Stock Down (Blue/Green) */
 }
 
 /* Force light mode variables regardless of user preference for the landing page */
