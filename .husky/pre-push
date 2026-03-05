@@ -1,0 +1,46 @@
+set -e
+
+echo "==========================================="
+echo "🚀 Push 전에 Test를 실행합니다.."
+echo "==========================================="
+
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+
+# upstream(추적 브랜치) 기준으로 변경 파일 계산
+UPSTREAM="$(git rev-parse --abbrev-ref --symbolic-full-name @{u} 2>/dev/null || true)"
+
+if [ -n "$UPSTREAM" ]; then
+  CHANGED="$(git diff --name-only "$UPSTREAM"...HEAD || true)"
+else
+  # 첫 push 등 upstream 없을 때: origin/main 기준(없으면 origin/master)
+  if git show-ref --verify --quiet refs/remotes/origin/main; then
+    BASE="origin/main"
+  else
+    BASE="origin/master"
+  fi
+  CHANGED="$(git diff --name-only "$(git merge-base HEAD "$BASE")"...HEAD || true)"
+fi
+
+run_frontend=false
+run_backend=false
+
+echo "$CHANGED" | grep -q "^apps/frontend/" && run_frontend=true || true
+echo "$CHANGED" | grep -q "^apps/backend/" && run_backend=true || true
+
+if [ "$run_frontend" = true ]; then
+  echo "🧪 Frontend check..."
+  if grep -q '"test"\s*:' "$ROOT/apps/frontend/package.json"; then
+    (cd "$ROOT/apps/frontend" && pnpm test)
+  else
+    echo "ℹ️  frontend: no test script, skip"
+  fi
+fi
+
+if [ "$run_backend" = true ]; then
+  echo "🧪 Backend test..."
+  cd "$ROOT/apps/backend"
+  ./gradlew test
+fi
+
+echo "✅ Push 전 검사 통과"

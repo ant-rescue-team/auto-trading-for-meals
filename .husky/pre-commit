@@ -1,0 +1,12 @@
+set -e
+
+echo "=============================================="
+echo "🧹 Commit 전에 Lint / Format 검사를 실행합니다.."
+echo "=============================================="
+
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+
+pnpm -s lint-staged
+
+echo "✅ 통과"
