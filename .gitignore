@@ -31,6 +31,7 @@ dist/
 out/
 coverage/
 .npm/
+package-lock.json  # pnpm 프로젝트 - npm 실수 방지
 
 # Java / Gradle / Backend
 .gradle/
