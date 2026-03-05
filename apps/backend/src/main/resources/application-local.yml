@@ -10,6 +10,10 @@ spring:
     password: ${DB_PASSWORD:postgres}
     driver-class-name: org.postgresql.Driver
 
+  flyway:
+    out-of-order: true
+    validate-migration-naming: true
+
   jpa:
     hibernate:
       ddl-auto: update
