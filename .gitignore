@@ -50,3 +50,9 @@ __pycache__/
 *$py.class
 venv/
 .venv/
+
+# seed 관련 자동생성 파일
+scripts/seed/.env
+scripts/seed/dart_corp_map.json
+scripts/seed/kospi_list.xls
+scripts/seed/kosdaq_list.xls
