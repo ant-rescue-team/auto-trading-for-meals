@@ -1,6 +1,8 @@
+
 package com.atm.domain.symbol.service;
 
 import com.atm.domain.symbol.dto.SymbolSearchResponse;
+import com.atm.domain.symbol.enums.Market;
 import com.atm.domain.symbol.exception.SymbolErrorCode;
 import com.atm.domain.symbol.repository.SymbolRepositoryCustom;
 import com.atm.global.exception.BusinessException;
@@ -10,25 +12,25 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.Set;
-
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class SymbolSearchService {
 
-    private static final Set<String> VALID_MARKETS = Set.of(
-            "KOSPI", "KOSDAQ", "NYSE", "NASDAQ", "AMEX", "INDEX", "ETF");
-
     private final SymbolRepositoryCustom symbolRepositoryCustom;
 
-    public Page<SymbolSearchResponse> searchSymbols(String keyword, String market, Pageable pageable) {
+    public Page<SymbolSearchResponse> searchSymbols(String keyword, String marketStr, Pageable pageable) {
         if (keyword == null || keyword.isBlank()) {
             throw new BusinessException(SymbolErrorCode.INVALID_SEARCH_QUERY);
         }
 
-        if (market != null && !market.isBlank() && !VALID_MARKETS.contains(market.toUpperCase())) {
-            throw new BusinessException(SymbolErrorCode.INVALID_MARKET_TYPE);
+        Market market = null;
+        if (marketStr != null && !marketStr.isBlank()) {
+            try {
+                market = Market.valueOf(marketStr.toUpperCase());
+            } catch (IllegalArgumentException e) {
+                throw new BusinessException(SymbolErrorCode.INVALID_MARKET_TYPE);
+            }
         }
 
         return symbolRepositoryCustom.searchSymbols(keyword, market, pageable)

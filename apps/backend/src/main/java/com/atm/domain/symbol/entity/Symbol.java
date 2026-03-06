@@ -1,5 +1,6 @@
 package com.atm.domain.symbol.entity;
 
+import com.atm.domain.symbol.enums.Market;
 import com.atm.global.entity.BaseTimeEntity;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
@@ -24,8 +25,9 @@ public class Symbol extends BaseTimeEntity {
     @Column(nullable = false, length = 100)
     private String name;
 
+    @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 16)
-    private String market;
+    private Market market;
 
     @Column(nullable = false, length = 16)
     private String type;

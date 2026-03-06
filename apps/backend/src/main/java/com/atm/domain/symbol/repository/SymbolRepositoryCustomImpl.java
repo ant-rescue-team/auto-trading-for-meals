@@ -2,6 +2,7 @@ package com.atm.domain.symbol.repository;
 
 import com.atm.domain.symbol.entity.QSymbol;
 import com.atm.domain.symbol.entity.Symbol;
+import com.atm.domain.symbol.enums.Market;
 import com.querydsl.core.BooleanBuilder;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 import lombok.RequiredArgsConstructor;
@@ -19,7 +20,7 @@ public class SymbolRepositoryCustomImpl implements SymbolRepositoryCustom {
     private final JPAQueryFactory jpaQueryFactory;
 
     @Override
-    public Page<Symbol> searchSymbols(String keyword, String market, Pageable pageable) {
+    public Page<Symbol> searchSymbols(String keyword, Market market, Pageable pageable) {
         QSymbol symbol = QSymbol.symbol;
 
         BooleanBuilder builder = new BooleanBuilder();
@@ -33,7 +34,7 @@ public class SymbolRepositoryCustomImpl implements SymbolRepositoryCustom {
                         .or(symbol.code.containsIgnoreCase(keyword)));
 
         // market 필터 (선택값)
-        if (market != null && !market.isBlank()) {
+        if (market != null) {
             builder.and(symbol.market.eq(market));
         }
 

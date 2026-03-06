@@ -56,6 +56,9 @@ ACCOUNT_MAP = {
     "total_equity":     ["자본총계"],
     "cash":             ["현금및현금성자산"],
     "total_debt":       ["단기차입금", "장기차입금", "사채"],
+    # 주당지표 (연간 재무제표에 포함)
+    "eps":              ["기본주당이익(손실)", "주당순이익(손실)", "기본주당순이익"],
+    "bps":              ["주당순자산", "1주당 순자산가치"],
 }
 
 
@@ -178,6 +181,8 @@ def parse_financials(symbol_id: int, year: int, items: list[dict]) -> dict | Non
     if not items:
         return None
 
+    eps              = extract_value(items, ACCOUNT_MAP["eps"])
+    bps              = extract_value(items, ACCOUNT_MAP["bps"])
     operating_income = extract_value(items, ACCOUNT_MAP["operating_income"])
     total_assets     = extract_value(items, ACCOUNT_MAP["total_assets"])
     total_liabilities= extract_value(items, ACCOUNT_MAP["total_liabilities"])
@@ -193,17 +198,15 @@ def parse_financials(symbol_id: int, year: int, items: list[dict]) -> dict | Non
         "symbol_id":                  symbol_id,
         "fiscal_year":                year,
         "is_estimate":                False,
-        # Per-Share: DART 단순 재무제표에서는 직접 제공 안 함
-        # → 별도 주당지표 API로 보완 (현재는 None, 추후 확장)
-        "eps":                        None,
-        "bps":                        None,
+        "eps":                        eps,
+        "bps":                        bps,
         "cps":                        None,
         "sps":                        None,
         # EBITDA 원천
         "operating_income":           operating_income,
         "depreciation_amortization":  depreciation,
         "net_debt":                   net_debt,
-        # Dividend: 별도 배당 API 또는 pykrx 보완 필요 (현재는 None)
+        # Dividend: 별도 배당 API 보완 필요 (현재는 None)
         "dps":                        None,
         "dividend_yield_pct":         None,
         "payout_ratio_pct":           None,

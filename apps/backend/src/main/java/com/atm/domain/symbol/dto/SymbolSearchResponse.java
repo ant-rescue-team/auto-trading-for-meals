@@ -34,7 +34,7 @@ public class SymbolSearchResponse {
                 .id(symbol.getId())
                 .code(symbol.getCode())
                 .name(symbol.getName())
-                .market(symbol.getMarket())
+                .market(symbol.getMarket() != null ? symbol.getMarket().name() : null)
                 .type(symbol.getType())
                 .sector(symbol.getSector())
                 .industry(symbol.getIndustry())
