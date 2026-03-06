@@ -2,6 +2,8 @@ package com.atm.domain.watchlist.service;
 
 import com.atm.domain.symbol.entity.Symbol;
 import com.atm.domain.symbol.repository.SymbolRepository;
+import com.atm.domain.user.entity.User;
+import com.atm.domain.user.repository.UserRepository;
 import com.atm.domain.watchlist.dto.WatchlistItemAddRequest;
 import com.atm.domain.watchlist.dto.WatchlistItemResponse;
 import com.atm.domain.watchlist.entity.Watchlist;
@@ -21,38 +23,59 @@ import java.util.List;
 @Transactional(readOnly = true)
 public class WatchlistService {
 
+    private static final String DEFAULT_PROVIDER = "GOOGLE";
+    private static final String DEFAULT_SOCIAL_ID = "dev-default-user";
+    private static final String DEFAULT_WATCHLIST_NAME = "Default Watchlist";
+
     private final WatchlistRepository watchlistRepository;
     private final WatchlistItemRepository watchlistItemRepository;
     private final SymbolRepository symbolRepository;
+    private final UserRepository userRepository;
 
-    /**
-     * 유저의 관심 종목 리스트를 가져온다 (없으면 예외)
-     */
     private Watchlist getWatchlist(Long userId) {
-        return watchlistRepository.findByUserId(userId)
-                .orElseThrow(() -> new BusinessException(WatchlistErrorCode.WATCHLIST_NOT_FOUND));
+        if (userId != null) {
+            var byUserId = watchlistRepository.findByUserId(userId);
+            if (byUserId.isPresent()) {
+                return byUserId.get();
+            }
+        }
+
+        User targetUser = resolveOrCreateUser(userId);
+
+        return watchlistRepository.findByUserId(targetUser.getId())
+                .orElseGet(() -> watchlistRepository.save(Watchlist.builder()
+                        .user(targetUser)
+                        .name(DEFAULT_WATCHLIST_NAME)
+                        .build()));
     }
 
-    /**
-     * 관심 종목 목록 조회
-     */
+    private User resolveOrCreateUser(Long userId) {
+        if (userId != null) {
+            var byId = userRepository.findById(userId);
+            if (byId.isPresent()) {
+                return byId.get();
+            }
+        }
+
+        return userRepository.findByProviderAndSocialId(DEFAULT_PROVIDER, DEFAULT_SOCIAL_ID)
+                .orElseGet(() -> userRepository.save(User.builder()
+                        .provider(DEFAULT_PROVIDER)
+                        .socialId(DEFAULT_SOCIAL_ID)
+                        .build()));
+    }
+
     public List<WatchlistItemResponse> getWatchlistItems(Long userId) {
         Watchlist watchlist = getWatchlist(userId);
         return watchlistItemRepository.findItemsWithSymbol(watchlist.getId());
     }
 
-    /**
-     * 관심 종목 추가
-     */
     @Transactional
     public void addItem(Long userId, WatchlistItemAddRequest request) {
         Watchlist watchlist = getWatchlist(userId);
 
-        // 종목 존재 확인
         Symbol symbol = symbolRepository.findById(request.getSymbolId())
                 .orElseThrow(() -> new BusinessException(WatchlistErrorCode.SYMBOL_NOT_FOUND));
 
-        // 중복 체크
         if (watchlistItemRepository.existsByWatchlistIdAndSymbolId(
                 watchlist.getId(), symbol.getId())) {
             throw new BusinessException(WatchlistErrorCode.ALREADY_IN_WATCHLIST);
@@ -66,9 +89,6 @@ public class WatchlistService {
         watchlistItemRepository.save(item);
     }
 
-    /**
-     * 관심 종목 삭제
-     */
     @Transactional
     public void removeItem(Long userId, Long symbolId) {
         Watchlist watchlist = getWatchlist(userId);

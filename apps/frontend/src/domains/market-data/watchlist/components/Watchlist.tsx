@@ -95,7 +95,7 @@ export default function Watchlist() {
                 onClick={() => {
                   setSelectedSymbolId(item.symbolId);
                   router.push(
-                    `/market-data?symbol=${item.symbolCode}&id=${item.symbolId}&name=${encodeURIComponent(item.symbolName)}`,
+                    `/market-data?symbol=${item.symbolCode}&symbol_id=${item.symbolId}&name=${encodeURIComponent(item.symbolName)}`,
                   );
                 }}
               />

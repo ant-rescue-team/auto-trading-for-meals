@@ -1,6 +1,7 @@
 package com.atm.global.security;
 
 import com.atm.domain.auth.jwt.JwtTokenProvider;
+import com.atm.global.init.DefaultUserInitializer;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -19,29 +20,31 @@ import java.io.IOException;
 @RequiredArgsConstructor
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
-     private final JwtTokenProvider jwtTokenProvider;
+    private final JwtTokenProvider jwtTokenProvider;
+    private final DefaultUserInitializer defaultUserInitializer;
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
 
         try {
+            Long resolvedUserId = defaultUserInitializer.getDefaultUserId();
             String jwt = getJwtFromRequest(request);
 
             if (StringUtils.hasText(jwt) && jwtTokenProvider.validateToken(jwt)) {
-                Long userId = jwtTokenProvider.getUserIdFromToken(jwt);
-
-                // 인가(Authorization) 처리를 위해 SecurityContext에 인증 객체를 저장합니다.
-                // 첫번째 파라미터(Principal)에 userId를 넣게 되면 컨트롤러의 @AuthenticationPrincipal Long userId
-                // 로 받을 수 있습니다.
-                UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
-                        userId, null, null);
-
-                authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
-                SecurityContextHolder.getContext().setAuthentication(authentication);
+                resolvedUserId = jwtTokenProvider.getUserIdFromToken(jwt);
             }
+
+            if (resolvedUserId == null) {
+                filterChain.doFilter(request, response);
+                return;
+            }
+
+            UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
+                    resolvedUserId, null, null);
+            authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+            SecurityContextHolder.getContext().setAuthentication(authentication);
         } catch (Exception ex) {
-            // 토큰 파싱이나 검증 과정에서 오류가 발생한 경우 필터 단에서 처리
             logger.error("Could not set user authentication in security context", ex);
         }
 
