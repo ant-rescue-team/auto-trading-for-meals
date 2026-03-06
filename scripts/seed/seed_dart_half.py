@@ -204,7 +204,7 @@ def parse_half_rows(
     if annual:
         def diff(a, b):
             if a is not None and b is not None:
-                return a - b
+                return float(a) - float(b)
             return None
 
         rows.append({
