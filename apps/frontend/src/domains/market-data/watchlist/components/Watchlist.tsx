@@ -2,12 +2,15 @@
 
 import { useState, useEffect } from 'react';
 
+import { useRouter } from 'next/navigation';
+
 import { Star, RefreshCw } from 'lucide-react';
 
 import useWatchlist from '@/domains/market-data/watchlist/hooks/useWatchlist';
 import WatchlistItem from '@/domains/market-data/watchlist/components/WatchlistItem';
 
 export default function Watchlist() {
+  const router = useRouter();
   const { watchlistItemList, isLoading, error, fetchItems, removeItem } = useWatchlist();
   const [selectedSymbolId, setSelectedSymbolId] = useState<number | null>(null);
 
@@ -86,8 +89,15 @@ export default function Watchlist() {
                 changeRate={item.changeRate}
                 isSelected={selectedSymbolId === item.symbolId}
                 isFavorite={true}
-                onToggleFavorite={() => removeItem(item.symbolId)}
-                onClick={() => setSelectedSymbolId(item.symbolId)}
+                onToggleFavorite={() => {
+                  removeItem(item.symbolId);
+                }}
+                onClick={() => {
+                  setSelectedSymbolId(item.symbolId);
+                  router.push(
+                    `/market-data?symbol=${item.symbolCode}&id=${item.symbolId}&name=${encodeURIComponent(item.symbolName)}`,
+                  );
+                }}
               />
             ))}
           </div>

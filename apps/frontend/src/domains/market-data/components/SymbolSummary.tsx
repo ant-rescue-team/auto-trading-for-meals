@@ -1,27 +1,59 @@
 'use client';
 
+import { useSearchParams } from 'next/navigation';
 import { Star } from 'lucide-react';
 
 import Tooltip from '@/components/ui/Tooltip';
 import InfoTooltip from '@/components/ui/InfoTooltip';
 import useWatchlist from '@/domains/market-data/watchlist/hooks/useWatchlist';
+import MOCK_PRICE_DATA from '@/domains/market-data/watchlist/mock/mockPriceData.json';
 
-// TODO: 현재 보고 있는 종목 정보 (나중에 props 또는 라우터에서 가져오기)
-const CURRENT_SYMBOL_ID = 1;
-const CURRENT_SYMBOL_CODE = '005930';
+type MockPriceInfo = { name: string; sector: string; price: number; changeRate: number };
+const mockDataMap = MOCK_PRICE_DATA as Record<string, MockPriceInfo>;
 
 export default function SymbolSummary() {
+  const searchParams = useSearchParams();
+
+  // URL 쿼리 파라미터에서 종목 정보 읽기 (없으면 기본값: 삼성전자)
+  const symbolCode = searchParams.get('symbol') || '005930';
+  const symbolIdStr = searchParams.get('id');
+  const symbolId = symbolIdStr ? parseInt(symbolIdStr, 10) : 1;
+  const urlName = searchParams.get('name');
+
+  // mock 데이터에서 해당 종목 정보 가져오기
+  const mockInfo = mockDataMap[symbolCode] || mockDataMap['005930'];
+  const symbolName = urlName || mockInfo.name;
+
   const { watchlistItemList, addItem, removeItem } = useWatchlist();
 
-  const isFavorite = watchlistItemList.some((item) => item.symbolCode === CURRENT_SYMBOL_CODE);
+  const isFavorite = watchlistItemList.some((item) => item.symbolCode === symbolCode);
 
   const handleToggleFavorite = () => {
     if (isFavorite) {
-      removeItem(CURRENT_SYMBOL_ID);
+      removeItem(symbolId);
     } else {
-      addItem(CURRENT_SYMBOL_ID);
+      addItem(symbolId);
     }
   };
+
+  /** 등락률 표시 포맷 및 색상 */
+  const formatChangeRate = (rate: number) => {
+    const isPositive = rate > 0;
+    const arrow = isPositive ? '▲' : rate < 0 ? '▼' : '';
+    const sign = isPositive ? '+' : '';
+    const colorClass = isPositive ? 'text-positive' : rate < 0 ? 'text-negative' : 'text-gray-500';
+
+    // 임의의 가격 변동액 (mock)
+    const mockChangeAmount = Math.abs(Math.round((mockInfo.price * rate) / 100));
+
+    return {
+      arrow,
+      text: `${mockChangeAmount.toLocaleString()} (${sign}${rate.toFixed(2)}%)`,
+      colorClass,
+    };
+  };
+
+  const changeInfo = formatChangeRate(mockInfo.changeRate);
 
   return (
     <div className="mb-4 flex w-full flex-col gap-6 rounded-lg border border-gray-100 bg-white p-5 shadow-sm">
@@ -44,19 +76,23 @@ export default function SymbolSummary() {
                 }`}
               />
             </button>
-            <h1 className="text-2xl font-bold tracking-tight text-gray-900">삼성전자</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-gray-900">{symbolName}</h1>
             <span className="rounded border border-gray-300 px-2 py-0.5 text-sm font-medium tracking-wider text-gray-600">
-              005930
+              {symbolCode}
             </span>
             <span className="rounded bg-gray-900 px-2 py-0.5 text-sm font-medium text-white">
-              반도체
+              {mockInfo.sector}
             </span>
           </div>
           <div className="mt-1 flex items-baseline gap-3">
-            <span className="text-4xl font-extrabold tracking-tighter text-gray-900">80,800</span>
-            <div className="text-positive flex items-center text-lg font-semibold tracking-tight">
-              <span>▲</span>
-              <span className="ml-1">1,850 (+2.34%)</span>
+            <span className="text-4xl font-extrabold tracking-tighter text-gray-900">
+              {mockInfo.price.toLocaleString()}
+            </span>
+            <div
+              className={`${changeInfo.colorClass} flex items-center text-lg font-semibold tracking-tight`}
+            >
+              <span>{changeInfo.arrow}</span>
+              <span className="ml-1">{changeInfo.text}</span>
             </div>
           </div>
         </div>

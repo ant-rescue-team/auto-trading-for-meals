@@ -79,20 +79,18 @@ export default function MarketDataPage() {
   };
 
   return (
-    <div className="flex h-screen flex-col bg-[#FDFCF9]">
-      {/* 
-        This is a placeholder for the top navigation / search bar area 
-        spanning the full width.
-      */}
-      <header className="flex h-16 shrink-0 items-center border-b border-gray-200 bg-white px-4">
-        <div className="font-medium text-gray-500">Header Component (Search & Menus)</div>
-      </header>
-
+    <div className="flex flex-col bg-[#FDFCF9]" style={{ height: 'calc(100vh - 3.5rem)' }}>
       {/* Main Content Area */}
       <main className="flex flex-1 overflow-hidden">
         {/* Left Column (Chart & Details) */}
         <section className="flex flex-1 flex-col overflow-y-auto border-r border-gray-200 p-4">
-          <SymbolSummary />
+          <React.Suspense
+            fallback={
+              <div className="mb-4 h-[200px] w-full animate-pulse rounded-lg bg-gray-100" />
+            }
+          >
+            <SymbolSummary />
+          </React.Suspense>
 
           <div ref={chartContainerRef} className="flex min-h-[580px] flex-1 flex-col bg-white p-2">
             <ChartControlBar
