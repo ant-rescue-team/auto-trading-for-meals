@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import InvestmentIndicators from './InvestmentIndicators';
+import SupplyDemandTab from './SupplyDemandTab';
 
 type TabType = '투자지표' | '수급' | '재무';
 
@@ -34,11 +35,7 @@ export default function FinancialTableTabs() {
       {/* Tab Content */}
       <div className="p-4 bg-white/50 rounded-b-lg">
         {activeTab === '투자지표' && <InvestmentIndicators />}
-        {activeTab === '수급' && (
-          <div className="flex h-[300px] items-center justify-center text-gray-400 text-sm">
-            수급 데이터 (준비 중...)
-          </div>
-        )}
+        {activeTab === '수급' && <SupplyDemandTab />}
         {activeTab === '재무' && (
           <div className="flex h-[300px] items-center justify-center text-gray-400 text-sm">
             재무 데이터 (준비 중...)
