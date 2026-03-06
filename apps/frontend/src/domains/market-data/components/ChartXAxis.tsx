@@ -4,6 +4,7 @@ import React, { useMemo, useState, useEffect, useRef } from "react";
 import { CustomCandle } from "./MainChart";
 
 interface ChartXAxisProps {
+    timeframe?: "1D" | "1W" | "1M" | "1m";
     allData: CustomCandle[];
     visibleCount: number;
     startIndex: number;
@@ -13,6 +14,7 @@ interface ChartXAxisProps {
 }
 
 export default function ChartXAxis({
+    timeframe = "1D",
     allData,
     visibleCount,
     startIndex,
@@ -47,6 +49,30 @@ export default function ChartXAxis({
     const innerWidth = width - padding.left - padding.right;
 
     const mapX = (index: number) => padding.left + (index + 0.5) * (innerWidth / data.length);
+
+    const formatMinuteTickLabel = (rawTime: string): string | null => {
+        const matched = rawTime.match(/(?:\d{4}-\d{2}-\d{2}\s+)?(\d{2}):(\d{2}):(\d{2})$/);
+        if (!matched) {
+            return null;
+        }
+
+        const hh = matched[1];
+        const mm = matched[2];
+        const ss = matched[3];
+        if (ss !== "00" || Number(mm) % 15 !== 0) {
+            return null;
+        }
+
+        return `${hh}:${mm}`;
+    };
+
+    const formatMinuteLastLabel = (rawTime: string): string => {
+        const matched = rawTime.match(/(?:\d{4}-\d{2}-\d{2}\s+)?(\d{2}):(\d{2})(?::\d{2})?$/);
+        if (!matched) {
+            return rawTime;
+        }
+        return `${matched[1]}:${matched[2]}`;
+    };
 
     const handleMouseDown = (e: React.MouseEvent) => {
         setIsDragging(true);
@@ -89,11 +115,62 @@ export default function ChartXAxis({
     const isCrosshairVisible = localCrosshairIdx !== null && localCrosshairIdx >= 0 && localCrosshairIdx < data.length;
     const crosshairX = isCrosshairVisible ? mapX(localCrosshairIdx) : 0;
     const crosshairCandle = isCrosshairVisible ? data[localCrosshairIdx] : null;
+    const labelEntries = useMemo(() => {
+        if (data.length === 0) {
+            return [] as Array<{ index: number; x: number; text: string; anchor: "middle" | "end" }>;
+        }
+
+        const isMinute = timeframe === "1m";
+        const step = Math.max(1, Math.floor(visibleCount / 10));
+        const minGapPx = isMinute ? 54 : 86;
+        const lastIndex = data.length - 1;
+
+        const candidates: Array<{ index: number; x: number; text: string; anchor: "middle" | "end" }> = [];
+        const candidateIndices: number[] = [];
+
+        if (isMinute) {
+            for (let i = lastIndex; i >= 0; i--) {
+                const minuteTickLabel = formatMinuteTickLabel(data[i].time);
+                if (minuteTickLabel !== null || i === lastIndex) {
+                    candidateIndices.push(i);
+                }
+            }
+        } else {
+            for (let i = lastIndex; i >= 0; i -= step) {
+                candidateIndices.push(i);
+            }
+            if (candidateIndices[candidateIndices.length - 1] !== 0) {
+                candidateIndices.push(0);
+            }
+        }
+
+        for (const i of candidateIndices) {
+            const isLast = i === lastIndex;
+            const raw = data[i].time;
+            const minuteTickLabel = isMinute ? formatMinuteTickLabel(raw) : null;
+            const text = isMinute ? (minuteTickLabel ?? formatMinuteLastLabel(raw)) : raw;
+            const x = isLast ? width - padding.right : mapX(i);
+            const anchor: "middle" | "end" = isLast ? "end" : "middle";
+            candidates.push({ index: i, x, text, anchor });
+        }
+
+        const accepted: Array<{ index: number; x: number; text: string; anchor: "middle" | "end" }> = [];
+        let rightMostX = Number.POSITIVE_INFINITY;
+        for (const candidate of candidates) {
+            if (rightMostX - candidate.x < minGapPx) {
+                continue;
+            }
+            accepted.push(candidate);
+            rightMostX = candidate.x;
+        }
+
+        return accepted.sort((a, b) => a.index - b.index);
+    }, [data, timeframe, visibleCount, width]);
 
     return (
         <div
             ref={containerRef}
-            className="w-full flex-1 relative overflow-hidden cursor-crosshair select-none bg-white rounded-b-lg border-x border-b border-gray-100 px-4 pb-2"
+            className="w-full flex-1 relative overflow-hidden cursor-crosshair select-none bg-white px-4"
             onMouseUp={handleMouseUp}
             onMouseLeave={handleMouseLeave}
         >
@@ -101,25 +178,19 @@ export default function ChartXAxis({
                 onMouseDown={handleMouseDown}
                 onMouseMove={handleMouseMove}>
 
-                {data.map((d, i) => {
-                    const x = mapX(i);
-                    const showLabel = i % Math.max(1, Math.floor(visibleCount / 10)) === 0;
-
+                {labelEntries.map((entry) => {
                     return (
-                        <g key={`xaxis-${i}`}>
-                            {/* Time Labels */}
-                            {showLabel && (
-                                <text
-                                    x={x}
-                                    y={height / 2 + 4}
-                                    fontSize="11"
-                                    fill="#9CA3AF"
-                                    textAnchor="middle"
-                                    fontFamily="sans-serif"
-                                >
-                                    {d.time}
-                                </text>
-                            )}
+                        <g key={`xaxis-${entry.index}`}>
+                            <text
+                                x={entry.x}
+                                y={height / 2 + 4}
+                                fontSize="11"
+                                fill="#9CA3AF"
+                                textAnchor={entry.anchor}
+                                fontFamily="sans-serif"
+                            >
+                                {entry.text}
+                            </text>
                         </g>
                     );
                 })}
@@ -128,7 +199,7 @@ export default function ChartXAxis({
                 {isCrosshairVisible && crosshairCandle && (
                     <g>
                         {(() => {
-                            const boxWidth = 90;
+                            const boxWidth = timeframe === "1m" ? 150 : 90;
                             const halfBox = boxWidth / 2;
                             // Clamp X position
                             const clampedX = Math.max(
@@ -158,4 +229,3 @@ export default function ChartXAxis({
         </div>
     );
 }
-

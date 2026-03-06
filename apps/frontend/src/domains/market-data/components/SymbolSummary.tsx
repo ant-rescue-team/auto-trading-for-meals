@@ -1,29 +1,70 @@
 'use client';
 
+import { useMemo } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Star } from 'lucide-react';
 
-import Tooltip from '@/components/ui/Tooltip';
 import InfoTooltip from '@/components/ui/InfoTooltip';
 import useWatchlist from '@/domains/market-data/watchlist/hooks/useWatchlist';
 import MOCK_PRICE_DATA from '@/domains/market-data/watchlist/mock/mockPriceData.json';
+import { useRealtimePrice } from '@/domains/market-data/hooks/useRealtimePrice';
+import { useCandles } from '@/domains/market-data/hooks/useCandles';
 
-type MockPriceInfo = { name: string; sector: string; price: number; changeRate: number };
+type MockPriceInfo = {
+  name: string;
+  sector: string;
+  price: number;
+  changeRate: number;
+};
+
 const mockDataMap = MOCK_PRICE_DATA as Record<string, MockPriceInfo>;
 
-export default function SymbolSummary() {
+const parseNumber = (value: string | number | null | undefined): number => {
+  if (value === null || value === undefined) {
+    return 0;
+  }
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : 0;
+  }
+
+  const normalized = value.replace(/,/g, '').trim();
+  if (!normalized) {
+    return 0;
+  }
+
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+
+const parseCandleTime = (time: string): Date => {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(time)) {
+    return new Date(`${time}T00:00:00`);
+  }
+  return new Date(time.replace(' ', 'T'));
+};
+
+interface SymbolSummaryProps {
+  show52w?: boolean;
+}
+
+export default function SymbolSummary({ show52w = true }: SymbolSummaryProps) {
   const searchParams = useSearchParams();
 
-  // URL 쿼리 파라미터에서 종목 정보 읽기 (없으면 기본값: 삼성전자)
-  const symbolCode = searchParams.get('symbol') || '005930';
-  const symbolIdStr = searchParams.get('id');
+  const symbolCode = searchParams.get('symbol') || searchParams.get('code') || '005930';
+  const symbolIdStr = searchParams.get('symbol_id') || searchParams.get('id');
   const symbolId = symbolIdStr ? parseInt(symbolIdStr, 10) : 1;
   const urlName = searchParams.get('name');
 
-  // mock 데이터에서 해당 종목 정보 가져오기
   const mockInfo = mockDataMap[symbolCode] || mockDataMap['005930'];
   const symbolName = urlName || mockInfo.name;
 
+  const { data: realtimePrice } = useRealtimePrice(symbolCode);
+  const {
+    data: dailyCandles,
+    isLoading: isDailyCandlesLoading,
+    isFetching: isDailyCandlesFetching,
+    isPlaceholderData: isDailyCandlesPlaceholder,
+  } = useCandles(symbolId, '1D');
   const { watchlistItemList, addItem, removeItem } = useWatchlist();
 
   const isFavorite = watchlistItemList.some((item) => item.symbolCode === symbolCode);
@@ -36,29 +77,75 @@ export default function SymbolSummary() {
     }
   };
 
-  /** 등락률 표시 포맷 및 색상 */
-  const formatChangeRate = (rate: number) => {
-    const isPositive = rate > 0;
-    const arrow = isPositive ? '▲' : rate < 0 ? '▼' : '';
-    const sign = isPositive ? '+' : '';
-    const colorClass = isPositive ? 'text-positive' : rate < 0 ? 'text-negative' : 'text-gray-500';
+  const hasRealtime = !!(realtimePrice && realtimePrice.currentPrice);
 
-    // 임의의 가격 변동액 (mock)
-    const mockChangeAmount = Math.abs(Math.round((mockInfo.price * rate) / 100));
+  const currentPrice = hasRealtime
+    ? parseNumber(realtimePrice?.currentPrice)
+    : mockInfo.price;
+
+  const fallbackRate = mockInfo.changeRate;
+  const fallbackAmount = Math.round((mockInfo.price * fallbackRate) / 100);
+
+  const changeRate = hasRealtime
+    ? parseNumber(realtimePrice?.changeRate)
+    : fallbackRate;
+
+  const changeAmountRaw = hasRealtime
+    ? parseNumber(realtimePrice?.changeAmount)
+    : fallbackAmount;
+
+  const signCode = realtimePrice?.changeSign ?? '';
+  const isPositive = hasRealtime
+    ? signCode === '1' || signCode === '2' || changeAmountRaw > 0
+    : changeRate > 0;
+  const isNegative = hasRealtime
+    ? signCode === '4' || signCode === '5' || changeAmountRaw < 0
+    : changeRate < 0;
+
+  const changeArrow = isPositive ? '▲' : isNegative ? '▼' : '';
+  const changeColorClass = isPositive ? 'text-positive' : isNegative ? 'text-negative' : 'text-gray-500';
+  const signedRatePrefix = isPositive ? '+' : isNegative ? '-' : '';
+  const changeText = `${Math.abs(Math.round(changeAmountRaw)).toLocaleString()} (${signedRatePrefix}${Math.abs(changeRate).toFixed(2)}%)`;
+
+  const { low52w, high52w } = useMemo(() => {
+    const candles = dailyCandles ?? [];
+    if (candles.length === 0) {
+      return { low52w: null, high52w: null };
+    }
+
+    const from = new Date();
+    from.setDate(from.getDate() - 365);
+
+    const recent = candles.filter((c) => {
+      const parsed = parseCandleTime(c.time);
+      return Number.isFinite(parsed.getTime()) && parsed >= from;
+    });
+    const target = recent.length > 0 ? recent : candles;
+
+    const low = Math.min(...target.map((c) => c.low));
+    const high = Math.max(...target.map((c) => c.high));
 
     return {
-      arrow,
-      text: `${mockChangeAmount.toLocaleString()} (${sign}${rate.toFixed(2)}%)`,
-      colorClass,
+      low52w: Number.isFinite(low) ? low : null,
+      high52w: Number.isFinite(high) ? high : null,
     };
-  };
+  }, [dailyCandles]);
 
-  const changeInfo = formatChangeRate(mockInfo.changeRate);
+  const is52wReady = show52w
+    && !isDailyCandlesLoading
+    && !isDailyCandlesFetching
+    && !isDailyCandlesPlaceholder
+    && low52w !== null
+    && high52w !== null;
+
+  const range = is52wReady ? Math.max(0, high52w - low52w) : 0;
+  const currentPos = is52wReady && range !== 0 ? ((currentPrice - low52w) / range) * 100 : 50;
+  const currentPosClamped = Math.max(0, Math.min(100, currentPos));
+  const currentDotClass = isPositive ? 'bg-positive' : isNegative ? 'bg-negative' : 'bg-gray-500';
 
   return (
-    <div className="mb-4 flex w-full flex-col gap-6 rounded-lg border border-gray-100 bg-white p-5 shadow-sm">
+    <div className="flex w-full flex-col gap-6 border-b border-gray-200 bg-white px-5 py-4">
       <div className="flex items-start justify-between">
-        {/* Left: Name, Code, Price */}
         <div className="flex flex-col gap-2">
           <div className="flex items-center gap-2">
             <button
@@ -84,25 +171,23 @@ export default function SymbolSummary() {
               {mockInfo.sector}
             </span>
           </div>
+
           <div className="mt-1 flex items-baseline gap-3">
             <span className="text-4xl font-extrabold tracking-tighter text-gray-900">
-              {mockInfo.price.toLocaleString()}
+              {Math.round(currentPrice).toLocaleString()}
             </span>
-            <div
-              className={`${changeInfo.colorClass} flex items-center text-lg font-semibold tracking-tight`}
-            >
-              <span>{changeInfo.arrow}</span>
-              <span className="ml-1">{changeInfo.text}</span>
+            <div className={`${changeColorClass} flex items-center text-lg font-semibold tracking-tight`}>
+              <span>{changeArrow}</span>
+              <span className="ml-1">{changeText}</span>
             </div>
           </div>
         </div>
 
-        {/* Right: Stats Grid */}
         <div className="mt-1 grid grid-cols-3 gap-x-10 gap-y-3 text-sm">
           <div className="flex w-full items-center justify-between">
             <span className="flex items-center gap-1 font-medium text-gray-400">
               시가총액
-              <InfoTooltip content="발행 주식수 × 현재 주가 (기업의 시장 가치)" />
+              <InfoTooltip content="기업의 시장 가치" />
             </span>
             <span className="font-semibold text-gray-800">482.5조</span>
           </div>
@@ -110,19 +195,7 @@ export default function SymbolSummary() {
           <div className="flex w-full items-center justify-between">
             <span className="flex items-center gap-1 font-medium text-gray-400">
               PER
-              <InfoTooltip
-                content={
-                  <span className="flex items-center gap-1">
-                    주가수익비율 (주가를
-                    <Tooltip content="당기순이익을 주식수로 나눈 값 (EPS)" isNested>
-                      <span className="cursor-help underline decoration-gray-400 decoration-dashed underline-offset-[3px]">
-                        주당순이익
-                      </span>
-                    </Tooltip>
-                    으로 나눈 값)
-                  </span>
-                }
-              />
+              <InfoTooltip content="주가수익비율" />
             </span>
             <span className="font-semibold text-gray-800">12.8</span>
           </div>
@@ -130,7 +203,7 @@ export default function SymbolSummary() {
           <div className="flex w-full items-center justify-between">
             <span className="flex items-center gap-1 font-medium text-gray-400">
               외국인
-              <InfoTooltip content="외국인 투자자의 보유 주식 비율" />
+              <InfoTooltip content="외국인 보유 비중" />
             </span>
             <span className="font-semibold text-gray-800">55.2%</span>
           </div>
@@ -138,7 +211,7 @@ export default function SymbolSummary() {
           <div className="flex w-full items-center justify-between">
             <span className="flex items-center gap-1 font-medium text-gray-400">
               거래량
-              <InfoTooltip content="하루 동안 거래된 주식의 총 수량" />
+              <InfoTooltip content="당일 누적 거래량" />
             </span>
             <span className="font-semibold text-gray-800">15,420K</span>
           </div>
@@ -146,19 +219,7 @@ export default function SymbolSummary() {
           <div className="flex w-full items-center justify-between">
             <span className="flex items-center gap-1 font-medium text-gray-400">
               PBR
-              <InfoTooltip
-                content={
-                  <span className="flex items-center gap-1">
-                    주가순자산비율 (주가를
-                    <Tooltip content="순자산을 주식수로 나눈 값 (BPS)" isNested>
-                      <span className="cursor-help underline decoration-gray-400 decoration-dashed underline-offset-[3px]">
-                        주당순자산
-                      </span>
-                    </Tooltip>
-                    으로 나눈 값)
-                  </span>
-                }
-              />
+              <InfoTooltip content="주가순자산비율" />
             </span>
             <span className="font-semibold text-gray-800">1.21</span>
           </div>
@@ -166,45 +227,47 @@ export default function SymbolSummary() {
           <div className="flex w-full items-center justify-between">
             <span className="flex items-center gap-1 font-medium text-gray-400">
               EPS
-              <InfoTooltip
-                content={
-                  <span className="flex items-center gap-1">
-                    주당순이익 (
-                    <Tooltip content="기업이 경영 활동을 통해 얻은 최종 순수익" isNested>
-                      <span className="cursor-help underline decoration-gray-400 decoration-dashed underline-offset-[3px]">
-                        당기순이익
-                      </span>
-                    </Tooltip>
-                    을 주식수로 나눈 값)
-                  </span>
-                }
-              />
+              <InfoTooltip content="주당순이익" />
             </span>
             <span className="font-semibold text-gray-800">6,312</span>
           </div>
         </div>
       </div>
 
-      {/* Bottom: 52-Week Range */}
       <div className="flex w-full items-center gap-4">
         <span className="w-8 text-xs font-bold text-gray-300">52W</span>
-        <span className="text-negative w-14 text-right text-sm font-semibold">59,000</span>
+        {is52wReady ? (
+          <span className="text-negative w-14 text-right text-sm font-semibold">{Math.round(low52w).toLocaleString()}</span>
+        ) : (
+          <span className="w-14 select-none text-right text-sm font-semibold text-transparent">000,000</span>
+        )}
 
-        {/* Range Slider Visualization */}
         <div className="relative mx-2 flex h-1.5 flex-1 items-center rounded-full bg-gray-100">
-          {/* Filled bar representing current price position */}
-          <div
-            className="bg-positive absolute top-0 left-0 h-full rounded-l-full"
-            style={{ width: '73%' }}
-          />
-          {/* Position Knob */}
-          <div
-            className="bg-positive absolute h-3 w-3 rounded-full border-2 border-white shadow-sm"
-            style={{ left: '73%', transform: 'translate(-50%, 0)' }}
-          />
+          {is52wReady && (
+            <>
+              <div
+                className={`absolute top-0 left-0 h-full rounded-l-full ${currentDotClass}`}
+                style={{ width: `${currentPosClamped}%` }}
+              />
+              <div
+                className={`absolute -top-6 -translate-x-1/2 rounded px-1.5 py-0.5 text-[10px] font-semibold text-white ${currentDotClass}`}
+                style={{ left: `${currentPosClamped}%` }}
+              >
+                {Math.round(currentPrice).toLocaleString()}
+              </div>
+              <div
+                className={`absolute h-3 w-3 rounded-full border-2 border-white shadow-sm ${currentDotClass}`}
+                style={{ left: `${currentPosClamped}%`, transform: 'translate(-50%, 0)' }}
+              />
+            </>
+          )}
         </div>
 
-        <span className="text-positive w-14 text-sm font-semibold">88,900</span>
+        {is52wReady ? (
+          <span className="text-positive w-14 text-sm font-semibold">{Math.round(high52w).toLocaleString()}</span>
+        ) : (
+          <span className="w-14 select-none text-sm font-semibold text-transparent">000,000</span>
+        )}
       </div>
     </div>
   );

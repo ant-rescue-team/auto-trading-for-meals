@@ -12,7 +12,7 @@ export default function FinancialTableTabs() {
   const [activeTab, setActiveTab] = useState<TabType>('투자지표');
 
   return (
-    <div className="w-full mt-6 mb-4">
+    <div className="w-full border-t border-gray-200">
       {/* Tabs Header */}
       <div className="flex items-center gap-6 border-b border-gray-200 px-4">
         {TABS.map((tab) => (
@@ -33,7 +33,7 @@ export default function FinancialTableTabs() {
       </div>
 
       {/* Tab Content */}
-      <div className="p-4 bg-white/50 rounded-b-lg">
+      <div className="bg-white p-4">
         {activeTab === '투자지표' && <InvestmentIndicators />}
         {activeTab === '수급' && <SupplyDemandTab />}
         {activeTab === '재무' && (

@@ -12,26 +12,13 @@ export interface CustomCandle {
     volume: number;
 }
 
-import dailyMockData from "../mock/dailyData.json";
-import weeklyMockData from "../mock/weeklyData.json";
-import monthlyMockData from "../mock/monthlyData.json";
-
-export const getMockDataByTimeframe = (tf: "1D" | "1W" | "1M"): CustomCandle[] => {
-    switch (tf) {
-        case "1W": return weeklyMockData;
-        case "1M": return monthlyMockData;
-        default: return dailyMockData;
-    }
-};
-
-export const mockData: CustomCandle[] = dailyMockData; // kept for backwards compatibility during refactor
-
 interface MainChartProps {
-    timeframe?: "1D" | "1W" | "1M";
+    timeframe?: "1D" | "1W" | "1M" | "1m";
     allData: CustomCandle[];
     visibleCount: number;
     startIndex: number;
     onPan: (shift: number) => void;
+    onZoom?: (deltaY: number, anchorIndex: number) => void;
     crosshairIdx: number | null;
     onCrosshairChange: (idx: number | null) => void;
     activeIndicators: {
@@ -39,6 +26,7 @@ interface MainChartProps {
         ema12: boolean; ema26: boolean; bb: boolean; vwap: boolean;
     };
     onToggleIndicator?: (key: 'ma5' | 'ma20' | 'ma60' | 'ema12' | 'ema26' | 'bb' | 'vwap') => void;
+    onChartReadyChange?: (ready: boolean) => void;
 }
 
 const ChevronDown = () => <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>;
@@ -51,13 +39,17 @@ export default function MainChart({
     visibleCount,
     startIndex,
     onPan,
+    onZoom,
     crosshairIdx,
     onCrosshairChange,
     activeIndicators,
-    onToggleIndicator
+    onToggleIndicator,
+    onChartReadyChange
 }: MainChartProps) {
+    const rootRef = useRef<HTMLDivElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
     const [dimensions, setDimensions] = useState({ width: 800, height: 350 });
+    const [hasMeasured, setHasMeasured] = useState(false);
 
     // Local Drag State
     const [isDragging, setIsDragging] = useState(false);
@@ -97,6 +89,9 @@ export default function MainChart({
             const { width, height } = entries[0].contentRect;
             // Prevent setting height to 0 when rendering
             setDimensions({ width: width || 800, height: height || 350 });
+            if (width > 0 && height > 0) {
+                setHasMeasured(true);
+            }
         });
         resizeObserver.observe(containerRef.current);
 
@@ -108,6 +103,22 @@ export default function MainChart({
         });
 
         return () => resizeObserver.disconnect();
+    }, []);
+
+    useEffect(() => {
+        const element = rootRef.current;
+        if (!element) {
+            return;
+        }
+
+        const preventWheelDefault = (event: WheelEvent) => {
+            event.preventDefault();
+        };
+
+        element.addEventListener("wheel", preventWheelDefault, { passive: false });
+        return () => {
+            element.removeEventListener("wheel", preventWheelDefault);
+        };
     }, []);
 
     const { width, height } = dimensions;
@@ -127,6 +138,16 @@ export default function MainChart({
             maxPrice: maxP + paddingP,
         };
     }, [data]);
+    const isScaleReady =
+        hasMeasured &&
+        data.length > 0 &&
+        Number.isFinite(minPrice) &&
+        Number.isFinite(maxPrice) &&
+        maxPrice >= minPrice;
+
+    useEffect(() => {
+        onChartReadyChange?.(isScaleReady);
+    }, [isScaleReady, onChartReadyChange]);
 
     // Scaling helpers
     const mapY = (price: number) => {
@@ -134,7 +155,7 @@ export default function MainChart({
         return padding.top + (1 - (price - minPrice) / (maxPrice - minPrice)) * innerHeight;
     };
 
-    const candleWidth = (innerWidth / data.length) * 0.6;
+    const candleWidth = (innerWidth / data.length) * 0.72;
     const mapX = (index: number) => {
         return padding.left + (index + 0.5) * (innerWidth / data.length);
     };
@@ -266,6 +287,32 @@ export default function MainChart({
         }
     };
 
+    const handleWheel = (e: React.WheelEvent) => {
+        e.preventDefault();
+        e.stopPropagation();
+
+        if (!containerRef.current || !onZoom || data.length === 0) {
+            return;
+        }
+
+        const rect = containerRef.current.getBoundingClientRect();
+        const mouseX = e.clientX - rect.left;
+        const mouseY = e.clientY - rect.top;
+
+        if (
+            mouseX < padding.left || mouseX > width - padding.right ||
+            mouseY < padding.top || mouseY > height - padding.bottom
+        ) {
+            return;
+        }
+
+        const rawIndex = Math.floor(((mouseX - padding.left) / innerWidth) * data.length);
+        const clampedIndex = Math.max(0, Math.min(data.length - 1, rawIndex));
+        const anchorIndex = startIndex + clampedIndex;
+        onCrosshairChange(anchorIndex);
+        onZoom(e.deltaY, anchorIndex);
+    };
+
     const handleMouseUp = () => {
         setIsDragging(false);
     };
@@ -281,13 +328,21 @@ export default function MainChart({
     const isCrosshairVisible = localCrosshairIdx !== null && localCrosshairIdx >= 0 && localCrosshairIdx < data.length;
     const crosshairX = isCrosshairVisible ? mapX(localCrosshairIdx) : 0;
     const crosshairCandle = isCrosshairVisible ? data[localCrosshairIdx] : null;
+    const latestCandle = data.length > 0 ? data[data.length - 1] : null;
+    const latestLineColor = latestCandle
+        ? (latestCandle.close >= latestCandle.open ? themeColors.positive : themeColors.negative)
+        : "#111111";
+    const latestPriceYRaw = latestCandle ? mapY(latestCandle.close) : null;
+    const latestPriceY = latestPriceYRaw === null
+        ? null
+        : Math.max(padding.top + 11, Math.min(height - padding.bottom - 11, latestPriceYRaw));
 
     // Derived Legend Data (fallback to latest visible candle if not hovering)
     const legendIdx = (isCrosshairVisible && localCrosshairIdx !== null) ? localCrosshairIdx : data.length - 1;
     const legendCandle = data[legendIdx];
 
     return (
-        <div className="bg-white rounded-lg flex-1 flex flex-col w-full mb-2 border border-gray-100 p-4 relative pt-6 select-none"
+        <div ref={rootRef} className="bg-white flex-1 flex flex-col w-full p-4 relative pt-6 select-none"
             onMouseUp={handleMouseUp}
             onMouseLeave={handleMouseLeave}>
 
@@ -295,7 +350,8 @@ export default function MainChart({
             <div ref={containerRef} className="flex-1 w-full relative overflow-hidden cursor-crosshair">
                 <svg width={width} height={height} className="absolute inset-0"
                     onMouseDown={handleMouseDown}
-                    onMouseMove={handleMouseMove}>
+                    onMouseMove={handleMouseMove}
+                    onWheel={handleWheel}>
                     {/* Y-Axis Guidelines & Labels */}
                     {yTicks.map((tick, i) => {
                         const y = mapY(tick);
@@ -398,7 +454,7 @@ export default function MainChart({
                         const bodyTop = Math.min(mapY(d.open), mapY(d.close));
                         const bodyBottom = Math.max(mapY(d.open), mapY(d.close));
                         const bodyHeight = Math.max(1.5, bodyBottom - bodyTop); // Must have at least 1px height
-                        const candleWidth = (innerWidth / data.length) * 0.6;
+                        const candleWidth = (innerWidth / data.length) * 0.72;
 
                         // Show X label less frequently
                         const showLabel = i % Math.max(1, Math.floor(visibleCount / 10)) === 0;
@@ -428,6 +484,40 @@ export default function MainChart({
                         );
                     })}
 
+                    {/* Always-on Latest Price Line + Left Tag */}
+                    {latestCandle && latestPriceY !== null && (
+                        <g>
+                            <line
+                                x1={padding.left}
+                                y1={latestPriceY}
+                                x2={width - padding.right}
+                                y2={latestPriceY}
+                                stroke={latestLineColor}
+                                strokeWidth="2.2"
+                                opacity="0.95"
+                            />
+                            <rect
+                                x={0}
+                                y={latestPriceY - 11}
+                                width={padding.left - 4}
+                                height={22}
+                                fill={latestLineColor}
+                                rx="2"
+                            />
+                            <text
+                                x={padding.left - 8}
+                                y={latestPriceY + 4}
+                                fill="#FFFFFF"
+                                fontSize="11"
+                                fontFamily="sans-serif"
+                                textAnchor="end"
+                                fontWeight="600"
+                            >
+                                {Math.round(latestCandle.close).toLocaleString()}
+                            </text>
+                        </g>
+                    )}
+
                     {/* Interactive Crosshair overlay */}
                     {isCrosshairVisible && crosshairCandle && (
                         <g>
@@ -449,12 +539,15 @@ export default function MainChart({
                             {/* Horizontal Price Tag (Left Y-Axis, Exact Mouse Y) */}
                             {localMouseY !== null && (() => {
                                 const priceAtY = maxPrice - ((localMouseY - padding.top) / innerHeight) * (maxPrice - minPrice);
+                                const hoverPriceTagColor = crosshairCandle
+                                    ? (crosshairCandle.close >= crosshairCandle.open ? themeColors.positive : themeColors.negative)
+                                    : "#111111";
                                 return (
                                     <g>
                                         <rect
                                             x={0} y={localMouseY - 10}
                                             width={padding.left - 4} height={20}
-                                            fill="#111111" rx="2"
+                                            fill={hoverPriceTagColor} rx="2"
                                         />
                                         <text
                                             x={padding.left - 8} y={localMouseY + 4}

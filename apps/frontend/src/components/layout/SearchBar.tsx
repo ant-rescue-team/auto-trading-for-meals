@@ -58,7 +58,7 @@ export default function SearchBar() {
       setIsOpen(false);
       setResults([]);
       router.push(
-        `/market-data?symbol=${symbol.code}&id=${symbol.id}&name=${encodeURIComponent(symbol.name)}`,
+        `/market-data?symbol=${symbol.code}&symbol_id=${symbol.id}&name=${encodeURIComponent(symbol.name)}`,
       );
     },
     [router],

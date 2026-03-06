@@ -14,4 +14,8 @@ public class KisProperties {
     private String key;
     private String secret;
     private String manualToken;
+    private String wsUrl;
+    private String wsTrId;
+    private String wsCustType;
+    private Long wsReconnectDelayMs;
 }

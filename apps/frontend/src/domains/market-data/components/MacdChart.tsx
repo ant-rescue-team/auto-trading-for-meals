@@ -5,7 +5,7 @@ import Tooltip from "@/components/ui/Tooltip";
 import { CustomCandle } from "./MainChart";
 
 interface MacdChartProps {
-    timeframe: "1D" | "1W" | "1M";
+    timeframe: "1D" | "1W" | "1M" | "1m";
     allData: CustomCandle[];
     visibleCount: number;
     startIndex: number;
@@ -123,19 +123,46 @@ export default function MacdChart({
     const innerWidth = width - padding.left - padding.right;
     const innerHeight = Math.max(1, height - padding.top - padding.bottom);
 
-    // Dynamic Y Scale based on max absolute value
-    const maxAbsValue = useMemo(() => {
-        let max = 0.0001; // prevent div by 0
-        visibleMACD.macd.forEach((v, i) => {
-            if (v !== null && Math.abs(v) > max) max = Math.abs(v);
-            if (visibleMACD.signal[i] !== null && Math.abs(visibleMACD.signal[i]!) > max) max = Math.abs(visibleMACD.signal[i]!);
-            if (visibleMACD.hist[i] !== null && Math.abs(visibleMACD.hist[i]!) > max) max = Math.abs(visibleMACD.hist[i]!);
-        });
-        return max * 1.1; // 10% padding
+    // Y Scale:
+    // - Mixed +/- values: symmetric around 0 (current behavior)
+    // - All positive: move 0-line near bottom (about lower 1/5)
+    // - All negative: move 0-line near top (about upper 1/5)
+    const yDomain = useMemo(() => {
+        const values: number[] = [];
+        visibleMACD.macd.forEach((v) => { if (v !== null) values.push(v); });
+        visibleMACD.signal.forEach((v) => { if (v !== null) values.push(v); });
+        visibleMACD.hist.forEach((v) => { if (v !== null) values.push(v); });
+
+        if (values.length === 0) {
+            return { min: -1, max: 1 };
+        }
+
+        const minRaw = Math.min(...values);
+        const maxRaw = Math.max(...values);
+
+        // All positive: give small negative space to push 0-line downward.
+        if (minRaw >= 0) {
+            const upper = maxRaw === 0 ? 1 : maxRaw * 1.08;
+            const lower = -upper * 0.25;
+            return { min: lower, max: upper };
+        }
+
+        // All negative: give small positive space to push 0-line upward.
+        if (maxRaw <= 0) {
+            const lower = minRaw * 1.08;
+            const upper = Math.abs(lower) * 0.25;
+            return { min: lower, max: upper };
+        }
+
+        const absMax = Math.max(Math.abs(minRaw), Math.abs(maxRaw)) * 1.08;
+        return { min: -absMax, max: absMax };
     }, [visibleMACD]);
 
     const mapX = (index: number) => padding.left + (index + 0.5) * (innerWidth / data.length);
-    const mapY = (val: number) => padding.top + (innerHeight / 2) - (val / maxAbsValue) * (innerHeight / 2);
+    const mapY = (val: number) => {
+        const range = yDomain.max - yDomain.min || 1;
+        return padding.top + ((yDomain.max - val) / range) * innerHeight;
+    };
 
     const handleMouseDown = (e: React.MouseEvent) => {
         setIsDragging(true);
@@ -186,7 +213,7 @@ export default function MacdChart({
     const candleWidth = (innerWidth / data.length) * 0.6;
 
     return (
-        <div className="bg-white rounded-lg flex-1 flex flex-col w-full mb-1 border border-gray-100 px-4 py-2 relative select-none"
+        <div className="bg-white flex-1 flex flex-col w-full px-4 py-0 relative select-none"
             onMouseUp={handleMouseUp}
             onMouseLeave={handleMouseLeave}>
 
@@ -223,8 +250,6 @@ export default function MacdChart({
                     </div>
                 </div>
             </div>
-
-            <div className="flex justify-between items-center mb-0 z-10 shrink-0 h-4"></div>
 
             <div ref={containerRef} className="flex-1 w-full relative overflow-hidden cursor-crosshair">
                 <svg width={width} height={height} className="absolute inset-0"

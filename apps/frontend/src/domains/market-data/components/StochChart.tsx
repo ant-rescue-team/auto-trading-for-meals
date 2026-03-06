@@ -4,7 +4,7 @@ import React, { useMemo, useState, useEffect, useRef } from "react";
 import { CustomCandle } from "./MainChart";
 
 interface StochChartProps {
-    timeframe: "1D" | "1W" | "1M";
+    timeframe: "1D" | "1W" | "1M" | "1m";
     allData: CustomCandle[];
     visibleCount: number;
     startIndex: number;
@@ -163,7 +163,7 @@ export default function StochChart({
     const legendD = visibleStochD[legendIdx];
 
     return (
-        <div className="bg-white rounded-lg flex-1 flex flex-col w-full mb-1 border border-gray-100 px-4 py-2 relative select-none"
+        <div className="bg-white flex-1 flex flex-col w-full px-4 py-0 relative select-none"
             onMouseUp={handleMouseUp}
             onMouseLeave={handleMouseLeave}>
 
@@ -187,8 +187,6 @@ export default function StochChart({
                     </div>
                 </div>
             </div>
-
-            <div className="flex justify-between items-center mb-0 z-10 shrink-0 h-4"></div>
 
             <div ref={containerRef} className="flex-1 w-full relative overflow-hidden cursor-crosshair">
                 <svg width={width} height={height} className="absolute inset-0"

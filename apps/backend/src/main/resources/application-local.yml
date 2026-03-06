@@ -53,6 +53,10 @@ kis:
     key: ${KIS_APP_KEY:${KIS_API_KEY:}}
     secret: ${KIS_APP_SECRET:${KIS_API_SECRET:}}
     manual-token: ${KIS_MANUAL_TOKEN:}
+    ws-url: ${KIS_WS_URL:ws://ops.koreainvestment.com:21000}
+    ws-tr-id: ${KIS_WS_TR_ID:H0STCNT0,H0STOUP0,H0STANC0}
+    ws-cust-type: ${KIS_WS_CUST_TYPE:P}
+    ws-reconnect-delay-ms: ${KIS_WS_RECONNECT_DELAY_MS:5000}
 
 jwt:
   secret: very-strong-production-secret-key

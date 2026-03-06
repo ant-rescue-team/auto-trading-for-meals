@@ -40,6 +40,18 @@ body {
   padding: 0;
 }
 
+.market-fullscreen-surface:fullscreen,
+.market-fullscreen-surface:-webkit-full-screen {
+  width: 100vw;
+  height: 100vh;
+  background: #FDFCF9;
+}
+
+.market-fullscreen-surface:fullscreen::backdrop,
+.market-fullscreen-surface:-webkit-full-screen::backdrop {
+  background: #FDFCF9;
+}
+
 /* Custom Scrollbar Styles */
 ::-webkit-scrollbar {
   width: 10px;

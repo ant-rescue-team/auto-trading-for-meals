@@ -5,8 +5,9 @@ import Tooltip from "@/components/ui/Tooltip";
 
 interface ChartControlBarProps {
     isFullscreen?: boolean;
-    selectedTimeframe: "1D" | "1W" | "1M";
-    onTimeframeChange: (tf: "1D" | "1W" | "1M") => void;
+    compact?: boolean;
+    selectedTimeframe: "1D" | "1W" | "1M" | "1m";
+    onTimeframeChange: (tf: "1D" | "1W" | "1M" | "1m") => void;
     onToggleFullscreen?: () => void;
     showVolume: boolean;
     onToggleVolume: () => void;
@@ -25,6 +26,7 @@ interface ChartControlBarProps {
 
 export default function ChartControlBar({
     isFullscreen = false,
+    compact = false,
     selectedTimeframe, onTimeframeChange, onToggleFullscreen,
     showVolume, onToggleVolume,
     showMacd, onToggleMacd,
@@ -32,12 +34,17 @@ export default function ChartControlBar({
     showStoch, onToggleStoch,
     activeIndicators, onToggleIndicator
 }: ChartControlBarProps) {
-    const timeframes: ("1D" | "1W" | "1M")[] = ["1D", "1W", "1M"];
+    const timeframes: ("1D" | "1W" | "1M" | "1m")[] = ["1D", "1W", "1M", "1m"];
+    const wrapperClassName = compact
+        ? "flex items-center gap-3 min-h-0 bg-transparent p-0 mb-0 border-0 flex-nowrap overflow-x-auto hide-scrollbar"
+        : `flex items-center gap-4 bg-gray-50 p-3 min-h-[56px] rounded-lg border border-gray-100 mb-2 ${
+            isFullscreen ? "flex-wrap" : "flex-nowrap overflow-x-auto hide-scrollbar"
+        }`;
 
     return (
-        <div className="flex items-center gap-4 bg-gray-50 p-3 min-h-[56px] rounded-lg border border-gray-100 mb-2 flex-wrap">
+        <div className={wrapperClassName}>
             {/* Timeframe Selector */}
-            <div className="flex items-center bg-gray-900 rounded-lg p-1 gap-1 shadow-sm">
+            <div className="flex items-center bg-gray-900 rounded-lg p-1 gap-1 shadow-sm shrink-0">
                 {timeframes.map((tf) => (
                     <button
                         key={tf}
@@ -55,7 +62,7 @@ export default function ChartControlBar({
             <div className="w-px h-5 bg-gray-300 mx-3 flex-shrink-0" />
 
             {/* Indicators */}
-            <div className="flex items-center gap-1.5 select-none overflow-x-auto hide-scrollbar">
+            <div className="flex items-center gap-1.5 select-none overflow-x-auto hide-scrollbar shrink-0">
                 <Tooltip position={isFullscreen ? "bottom" : "top"} content={<div className="font-sans"><strong>5일선</strong><br />단기 생명선. 단기적인 추세 방향을 나타냅니다.</div>}>
                     <button
                         onClick={() => onToggleIndicator('ma5')}
@@ -120,7 +127,7 @@ export default function ChartControlBar({
             <div className="w-px h-5 bg-gray-300 mx-1 flex-shrink-0" />
 
             {/* Indicators */}
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 shrink-0">
                 <Tooltip position={isFullscreen ? "bottom" : "top"} content={<div className="font-sans"><strong>MACD (이동평균 수렴발산)</strong><br />단/장기 이평선의 교차와 이격도를 통해 새로운 추세의 시작과 강도를 포착합니다.</div>}>
                     <button
                         onClick={onToggleMacd}
@@ -161,10 +168,8 @@ export default function ChartControlBar({
                 </Tooltip>
             </div>
 
-            <div className="flex-1" />
-
             {/* Right Tools Icons */}
-            <div className="flex items-center gap-3 pr-2 text-gray-400">
+            <div className="flex items-center gap-3 pr-2 text-gray-400 shrink-0 ml-auto">
                 <button className="hover:text-gray-700 transition" onClick={onToggleFullscreen} title="전체화면">
                     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 14v6h6m10-10V4h-6m-4 10l8-8" />

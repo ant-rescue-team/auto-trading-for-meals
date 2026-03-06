@@ -1,10 +1,10 @@
 "use client";
 
 import React, { useMemo, useState, useEffect, useRef } from "react";
-import { getMockDataByTimeframe, CustomCandle } from "./MainChart";
+import { CustomCandle } from "./MainChart";
 
 interface VolumeChartProps {
-    timeframe?: "1D" | "1W" | "1M";
+    timeframe?: "1D" | "1W" | "1M" | "1m";
     allData: CustomCandle[];
     visibleCount: number;
     startIndex: number;
@@ -170,7 +170,7 @@ export default function VolumeChart({
     const legendVolMA = visibleVolumeMA[legendIdx];
 
     return (
-        <div className="bg-white rounded-lg flex-1 flex flex-col w-full mb-1 border border-gray-100 px-4 py-2 relative select-none"
+        <div className="bg-white flex-1 flex flex-col w-full px-4 py-0 relative select-none"
             onMouseUp={handleMouseUp}
             onMouseLeave={handleMouseLeave}>
 
@@ -194,8 +194,6 @@ export default function VolumeChart({
                     </div>
                 </div>
             </div>
-
-            <div className="flex justify-between items-center mb-0 z-10 shrink-0 h-4"></div>
 
             <div ref={containerRef} className="flex-1 w-full relative overflow-hidden cursor-crosshair">
                 <svg width={width} height={height} className="absolute inset-0"
@@ -234,14 +232,11 @@ export default function VolumeChart({
                         const isUp = d.close >= d.open;
                         // Hex + opacity: append '66' for 40% opacity
                         const volColor = isUp ? `${themeColors.positive}66` : `${themeColors.negative}66`;
-                        const candleWidth = (innerWidth / data.length) * 0.6;
+                        const candleWidth = (innerWidth / data.length) * 0.72;
 
                         // Height of the bar is simply the mapped scale subtracted from bottom
                         const yPos = mapVolY(d.volume);
                         const volH = (padding.top + innerHeight) - yPos;
-
-                        // Show X label less frequently
-                        const showLabel = i % Math.max(1, Math.floor(visibleCount / 10)) === 0;
 
                         return (
                             <g key={`vol-${i}`}>
@@ -252,20 +247,6 @@ export default function VolumeChart({
                                     height={Math.max(1, volH)}
                                     fill={volColor}
                                 />
-
-                                {/* Time Labels for sync with MainChart */}
-                                {showLabel && (
-                                    <text
-                                        x={x}
-                                        y={height - padding.bottom + 15}
-                                        fontSize="11"
-                                        fill="#9CA3AF"
-                                        textAnchor="middle"
-                                        fontFamily="sans-serif"
-                                    >
-                                        {d.time}
-                                    </text>
-                                )}
                             </g>
                         );
                     })}
