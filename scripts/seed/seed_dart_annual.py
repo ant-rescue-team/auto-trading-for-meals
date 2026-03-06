@@ -19,6 +19,7 @@ fundamentals_annual 테이블에 UPSERT 합니다.
     KOSPI+KOSDAQ 약 2,500종목 × 1건 = 2,500건 → 하루 1회 실행 문제없음
 """
 
+import itertools
 import json
 import logging
 import os
@@ -117,6 +118,44 @@ def call_dart_financial(api_key: str, corp_code: str, year: int) -> list[dict]:
     except Exception as e:
         log.warning(f"DART API 오류 (corp_code={corp_code}, year={year}): {e}")
         return []
+
+
+def load_api_keys() -> list[str]:
+    """DART API 키를 아래 우선순위로 로드합니다.
+    1. DART_API_KEYS=key1,key2,key3  (쉼표 구분)
+    2. DART_API_KEY1, DART_API_KEY2, DART_API_KEY3  (번호 방식)
+    3. DART_API_KEY  (단일 키 하위 호환)
+    """
+    load_dotenv()
+
+    # 1순위: 쉼표 구분
+    raw = os.getenv("DART_API_KEYS", "").strip()
+    if raw:
+        keys = [k.strip() for k in raw.split(",") if k.strip()]
+        if keys:
+            log.info(f"DART API 키 {len(keys)}개 로드 (DART_API_KEYS)")
+            return keys
+
+    # 2순위: DART_API_KEY1/2/3/... (있는 것만 수집)
+    numbered = []
+    for i in range(1, 10):
+        k = os.getenv(f"DART_API_KEY{i}", "").strip()
+        if k:
+            numbered.append(k)
+        else:
+            break  # 번호가 연속해야 함
+    if numbered:
+        log.info(f"DART API 키 {len(numbered)}개 로드 (DART_API_KEY1~{len(numbered)})")
+        return numbered
+
+    # 3순위: 단일 키
+    single = os.getenv("DART_API_KEY", "").strip()
+    if single:
+        log.info("DART API 키 1개 로드 (DART_API_KEY)")
+        return [single]
+
+    log.error("DART API 키를 찾을 수 없습니다. .env에 DART_API_KEY1/2/3 또는 DART_API_KEYS를 설정하세요.")
+    sys.exit(1)
 
 
 def extract_value(items: list[dict], candidates: list[str]) -> float | None:
@@ -223,11 +262,14 @@ def main():
     years = list(range(start_year, end_year + 1))
     log.info(f"=== 연간 재무지표 적재 시작 | 대상 연도: {years} ===")
 
-    load_dotenv()
-    api_key = os.getenv("DART_API_KEY")
-    if not api_key:
-        log.error("DART_API_KEY가 .env에 없습니다.")
-        sys.exit(1)
+    # 다중 API 키 로드 및 라운드 로빈 설정
+    api_keys = load_api_keys()
+    key_cycle = itertools.cycle(api_keys)
+    # 키당 900회/분 기준 → N개 키 라운드 로빈 시 호출 간격
+    # 예) 1개 키: 60/900 ≈ 0.067초, 3개 키: 60/900/3 ≈ 0.022초
+    CALLS_PER_MIN_PER_KEY = 967
+    sleep_sec = round(60.0 / (CALLS_PER_MIN_PER_KEY * len(api_keys)), 3)
+    log.info(f"API 호출 간격: {sleep_sec:.3f}초 (키 {len(api_keys)}개 × {CALLS_PER_MIN_PER_KEY}회/분, 총 {CALLS_PER_MIN_PER_KEY * len(api_keys)}회/분)")
 
     # corp_code 매핑 로드
     if not os.path.exists(CORP_MAP_FILE):
@@ -254,12 +296,12 @@ def main():
 
         rows_to_insert = []
         for year in years:
+            api_key = next(key_cycle)  # 라운드 로빈으로 키 선택
             items = call_dart_financial(api_key, corp_code, year)
             row   = parse_financials(symbol_id, year, items)
             if row:
                 rows_to_insert.append(row)
-            # DART API 부하 방지 (0.2초 대기)
-            time.sleep(0.1)
+            time.sleep(sleep_sec)
 
         if rows_to_insert:
             try:
