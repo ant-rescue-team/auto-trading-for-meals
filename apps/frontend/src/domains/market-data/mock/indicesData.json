@@ -1,0 +1,17 @@
+[
+  {
+    "name": "KOSPI",
+    "value": 2687.45,
+    "changeRate": 1.24
+  },
+  {
+    "name": "KOSDAQ",
+    "value": 872.31,
+    "changeRate": -0.32
+  },
+  {
+    "name": "KOSPI200",
+    "value": 364.82,
+    "changeRate": 1.08
+  }
+]
