@@ -21,7 +21,7 @@ export default function MarketDataPage() {
 
   // Shared Chart State
   const allData = React.useMemo(() => getMockDataByTimeframe(timeframe), [timeframe]);
-  const [visibleCount, setVisibleCount] = useState(60);
+  const [visibleCount] = useState(60);
   const [startIndex, setStartIndex] = useState(Math.max(0, allData.length - 60));
   const [crosshairIdx, setCrosshairIdx] = useState<number | null>(null);
   const [showVolume, setShowVolume] = useState(true);
