@@ -44,6 +44,7 @@ bin/
 *.log
 *.jar
 *.war
+.kis_token.txt
 
 # Python / AI Server
 __pycache__/
