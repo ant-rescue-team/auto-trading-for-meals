@@ -1,5 +1,6 @@
 package com.atm.global.security;
 
+import com.atm.domain.auth.jwt.JwtTokenProvider;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -18,8 +19,7 @@ import java.io.IOException;
 @RequiredArgsConstructor
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
-    // private final JwtTokenProvider jwtTokenProvider; // 토큰 검증, 추출 역할을 하는 클래스(별도
-    // 구현 필요)
+     private final JwtTokenProvider jwtTokenProvider;
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
@@ -28,18 +28,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         try {
             String jwt = getJwtFromRequest(request);
 
-            // if (StringUtils.hasText(jwt) && jwtTokenProvider.validateToken(jwt)) {
-            // Long userId = jwtTokenProvider.getUserIdFromToken(jwt);
-            if (StringUtils.hasText(jwt)) {
-
-                // --- 뼈대: 여기서 실제로는 위 주석처럼 TokenProvider를 통해 유효성 검증 후 userId를 꺼냅니다 ---
-                Long dummyUserId = 1L; // (테스트용) 실제로는 토큰 파싱 후 나온 userId를 넣습니다.
+            if (StringUtils.hasText(jwt) && jwtTokenProvider.validateToken(jwt)) {
+                Long userId = jwtTokenProvider.getUserIdFromToken(jwt);
 
                 // 인가(Authorization) 처리를 위해 SecurityContext에 인증 객체를 저장합니다.
                 // 첫번째 파라미터(Principal)에 userId를 넣게 되면 컨트롤러의 @AuthenticationPrincipal Long userId
                 // 로 받을 수 있습니다.
                 UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
-                        dummyUserId, null, null); // 권한(Authorities) 자리엔 null 혹은 사용자의 권한 리스트(ROLE_USER 등) 입력
+                        userId, null, null);
 
                 authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                 SecurityContextHolder.getContext().setAuthentication(authentication);
