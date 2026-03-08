@@ -3,6 +3,7 @@ package com.atm.domain.auth.repository;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.oauth2.client.web.AuthorizationRequestRepository;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
 import org.springframework.stereotype.Component;
@@ -11,8 +12,10 @@ import java.io.*;
 import java.util.Base64;
 import java.util.Optional;
 
+@Slf4j
 @Component
-public class HttpCookieOAuth2AuthorizationRequestRepository implements AuthorizationRequestRepository<OAuth2AuthorizationRequest> {
+public class HttpCookieOAuth2AuthorizationRequestRepository
+        implements AuthorizationRequestRepository<OAuth2AuthorizationRequest> {
 
     public static final String OAUTH2_AUTHORIZATION_REQUEST_COOKIE_NAME = "oauth2_auth_request";
     public static final String REDIRECT_URI_PARAM_COOKIE_NAME = "redirect_uri";
@@ -26,7 +29,8 @@ public class HttpCookieOAuth2AuthorizationRequestRepository implements Authoriza
     }
 
     @Override
-    public void saveAuthorizationRequest(OAuth2AuthorizationRequest authorizationRequest, HttpServletRequest request, HttpServletResponse response) {
+    public void saveAuthorizationRequest(OAuth2AuthorizationRequest authorizationRequest, HttpServletRequest request,
+            HttpServletResponse response) {
         if (authorizationRequest == null) {
             deleteCookie(request, response, OAUTH2_AUTHORIZATION_REQUEST_COOKIE_NAME);
             deleteCookie(request, response, REDIRECT_URI_PARAM_COOKIE_NAME);
@@ -43,7 +47,8 @@ public class HttpCookieOAuth2AuthorizationRequestRepository implements Authoriza
     }
 
     @Override
-    public OAuth2AuthorizationRequest removeAuthorizationRequest(HttpServletRequest request, HttpServletResponse response) {
+    public OAuth2AuthorizationRequest removeAuthorizationRequest(HttpServletRequest request,
+            HttpServletResponse response) {
         OAuth2AuthorizationRequest authRequest = loadAuthorizationRequest(request);
         if (authRequest != null) {
             deleteCookie(request, response, OAUTH2_AUTHORIZATION_REQUEST_COOKIE_NAME);
@@ -97,7 +102,7 @@ public class HttpCookieOAuth2AuthorizationRequestRepository implements Authoriza
 
     private String serialize(OAuth2AuthorizationRequest request) {
         try (ByteArrayOutputStream baos = new ByteArrayOutputStream();
-             ObjectOutputStream oos = new ObjectOutputStream(baos)) {
+                ObjectOutputStream oos = new ObjectOutputStream(baos)) {
             oos.writeObject(request);
             return Base64.getUrlEncoder().encodeToString(baos.toByteArray());
         } catch (IOException e) {
@@ -109,10 +114,11 @@ public class HttpCookieOAuth2AuthorizationRequestRepository implements Authoriza
         try {
             byte[] bytes = Base64.getUrlDecoder().decode(value);
             try (ByteArrayInputStream bais = new ByteArrayInputStream(bytes);
-                 ObjectInputStream ois = new ObjectInputStream(bais)) {
+                    ObjectInputStream ois = new ObjectInputStream(bais)) {
                 return (OAuth2AuthorizationRequest) ois.readObject();
             }
         } catch (IOException | ClassNotFoundException e) {
+            log.warn("OAuth2AuthorizationRequest 역직렬화 실패: {}", e.getMessage());
             return null;
         }
     }

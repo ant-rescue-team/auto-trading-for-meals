@@ -59,6 +59,6 @@ kis:
     ws-reconnect-delay-ms: ${KIS_WS_RECONNECT_DELAY_MS:5000}
 
 jwt:
-  secret: very-strong-production-secret-key
+  secret: ${JWT_SECRET}
   access-token-expiration: 3600000 # 1시간
   refresh-token-expiration: 1209600000 # 14일
