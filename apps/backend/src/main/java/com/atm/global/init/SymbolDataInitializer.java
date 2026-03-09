@@ -4,46 +4,91 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
-import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.springframework.core.io.support.ResourcePatternResolver;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StreamUtils;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
 
 /**
- * 애플리케이션 시작 시 symbols 테이블이 비어있으면
- * db/seed/symbols.sql을 실행해 종목 마스터 데이터를 적재합니다.
+ * Seeds core tables when they are empty at application startup.
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class SymbolDataInitializer implements ApplicationRunner {
 
-    private static final String SEED_SQL_PATH = "db/seed/symbols.sql";
+    private static final String SEED_FILE_PATTERN = "classpath:db/seed/%s*.sql";
+    private static final List<SeedSpec> SEED_SPECS = List.of(
+            new SeedSpec("symbols", "symbols"),
+            new SeedSpec("fundamentals_annual", "fundamentals_annual"),
+            new SeedSpec("fundamentals_half", "fundamentals_half")
+    );
 
     private final JdbcTemplate jdbcTemplate;
+    private final ResourcePatternResolver resourcePatternResolver = new PathMatchingResourcePatternResolver();
 
     @Override
     public void run(ApplicationArguments args) {
+        for (SeedSpec seedSpec : SEED_SPECS) {
+            seedIfTableEmpty(seedSpec);
+        }
+    }
+
+    private void seedIfTableEmpty(SeedSpec seedSpec) {
         Integer count = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM symbols", Integer.class);
+                "SELECT COUNT(*) FROM " + seedSpec.tableName(), Integer.class);
 
         if (count != null && count > 0) {
-            log.info("[SymbolInit] symbols 테이블에 이미 {}건 존재. 초기화 생략.", count);
+            log.info("[SeedInit] Skip {}: already has {} rows.", seedSpec.tableName(), count);
             return;
         }
 
-        log.info("[SymbolInit] symbols 테이블이 비어있음. {} 실행 중...", SEED_SQL_PATH);
+        Optional<Resource> latestSeedResource = findLatestSeedResource(seedSpec.filePrefix());
+        if (latestSeedResource.isEmpty()) {
+            log.warn("[SeedInit] Skip {}: no matching seed file found.", seedSpec.tableName());
+            return;
+        }
+
+        Resource seedResource = latestSeedResource.get();
+        String seedFileName = Objects.requireNonNullElse(seedResource.getFilename(), "unknown.sql");
+        log.info("[SeedInit] Seeding {} using {}", seedSpec.tableName(), seedFileName);
+
         try {
-            ClassPathResource resource = new ClassPathResource(SEED_SQL_PATH);
-            String sql = StreamUtils.copyToString(resource.getInputStream(), StandardCharsets.UTF_8);
+            String sql = StreamUtils.copyToString(seedResource.getInputStream(), StandardCharsets.UTF_8);
             jdbcTemplate.execute(sql);
             Integer inserted = jdbcTemplate.queryForObject(
-                    "SELECT COUNT(*) FROM symbols", Integer.class);
-            log.info("[SymbolInit] 초기화 완료. {}건 적재됨.", inserted);
+                    "SELECT COUNT(*) FROM " + seedSpec.tableName(), Integer.class);
+            log.info("[SeedInit] Completed {}: {} rows.", seedSpec.tableName(), inserted);
         } catch (Exception e) {
-            log.error("[SymbolInit] 초기화 실패: {}", e.getMessage(), e);
+            log.error("[SeedInit] Failed {}: {}", seedSpec.tableName(), e.getMessage(), e);
         }
     }
+
+    private Optional<Resource> findLatestSeedResource(String filePrefix) {
+        try {
+            Resource[] resources = resourcePatternResolver.getResources(
+                    String.format(SEED_FILE_PATTERN, filePrefix));
+
+            return Arrays.stream(resources)
+                    .filter(Resource::exists)
+                    .filter(Resource::isReadable)
+                    .max(Comparator.comparing(resource ->
+                            Objects.requireNonNullElse(resource.getFilename(), "")));
+        } catch (IOException e) {
+            log.error("[SeedInit] Seed lookup failed for {}: {}", filePrefix, e.getMessage(), e);
+            return Optional.empty();
+        }
+    }
+
+    private record SeedSpec(String tableName, String filePrefix) {}
 }
