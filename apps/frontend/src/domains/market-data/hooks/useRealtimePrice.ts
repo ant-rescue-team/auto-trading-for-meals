@@ -8,11 +8,10 @@ import {
 
 export const useRealtimePrice = (code: string | null) => {
   const normalizedCode = (code ?? "").trim().toUpperCase();
-  const [data, setData] = useState<RealtimePriceDto | null>(null);
+  const [latest, setLatest] = useState<{ code: string; data: RealtimePriceDto } | null>(null);
 
   useEffect(() => {
     if (!normalizedCode) {
-      setData(null);
       return;
     }
 
@@ -21,7 +20,7 @@ export const useRealtimePrice = (code: string | null) => {
     void getRealtimePriceSnapshot(normalizedCode)
       .then((snapshot) => {
         if (!cancelled && snapshot) {
-          setData(snapshot);
+          setLatest({ code: normalizedCode, data: snapshot });
         }
       })
       .catch(() => {
@@ -36,7 +35,7 @@ export const useRealtimePrice = (code: string | null) => {
       try {
         const payload = JSON.parse(event.data) as RealtimeSseEnvelope;
         if (payload?.data) {
-          setData(payload.data);
+          setLatest({ code: normalizedCode, data: payload.data });
         }
       } catch {
         // no-op
@@ -55,6 +54,8 @@ export const useRealtimePrice = (code: string | null) => {
       eventSource.close();
     };
   }, [normalizedCode]);
+
+  const data = latest?.code === normalizedCode ? latest.data : null;
 
   return { data };
 };

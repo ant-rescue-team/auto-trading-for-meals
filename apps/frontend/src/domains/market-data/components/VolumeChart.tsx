@@ -43,11 +43,10 @@ export default function VolumeChart({
         return allData.slice(start, start + visibleCount);
     }, [allData, startIndex, visibleCount]);
 
-    // Custom Colors from globals.css
-    const [themeColors, setThemeColors] = useState({
-        positive: "#f02828", // fallback
-        negative: "#2b28f0"  // fallback
-    });
+    const themeColors = {
+        positive: "var(--color-positive, #f02828)",
+        negative: "var(--color-negative, #2b28f0)",
+    };
 
     useEffect(() => {
         if (!containerRef.current) return;
@@ -57,13 +56,6 @@ export default function VolumeChart({
             setDimensions({ width: width || 800, height: height || 150 });
         });
         resizeObserver.observe(containerRef.current);
-
-        // Read CSS variables
-        const rootStyle = getComputedStyle(document.documentElement);
-        setThemeColors({
-            positive: rootStyle.getPropertyValue('--color-positive').trim() || "#f02828",
-            negative: rootStyle.getPropertyValue('--color-negative').trim() || "#2b28f0"
-        });
 
         return () => resizeObserver.disconnect();
     }, []);
@@ -230,8 +222,7 @@ export default function VolumeChart({
                     {data.map((d, i) => {
                         const x = mapX(i);
                         const isUp = d.close >= d.open;
-                        // Hex + opacity: append '66' for 40% opacity
-                        const volColor = isUp ? `${themeColors.positive}66` : `${themeColors.negative}66`;
+                        const volColor = isUp ? themeColors.positive : themeColors.negative;
                         const candleWidth = (innerWidth / data.length) * 0.72;
 
                         // Height of the bar is simply the mapped scale subtracted from bottom
@@ -246,6 +237,7 @@ export default function VolumeChart({
                                     width={candleWidth}
                                     height={Math.max(1, volH)}
                                     fill={volColor}
+                                    fillOpacity={0.4}
                                 />
                             </g>
                         );

@@ -76,11 +76,10 @@ export default function MainChart({
         return allData.slice(start, start + visibleCount);
     }, [allData, startIndex, visibleCount]);
 
-    // Custom Colors from globals.css
-    const [themeColors, setThemeColors] = useState({
-        positive: "#f02828",
-        negative: "#2b28f0"
-    });
+    const themeColors = {
+        positive: "var(--color-positive, #f02828)",
+        negative: "var(--color-negative, #2b28f0)",
+    };
 
     useEffect(() => {
         if (!containerRef.current) return;
@@ -94,13 +93,6 @@ export default function MainChart({
             }
         });
         resizeObserver.observe(containerRef.current);
-
-        // Read CSS variables once mounted
-        const rootStyle = getComputedStyle(document.documentElement);
-        setThemeColors({
-            positive: rootStyle.getPropertyValue('--color-positive').trim() || "#f02828",
-            negative: rootStyle.getPropertyValue('--color-negative').trim() || "#2b28f0"
-        });
 
         return () => resizeObserver.disconnect();
     }, []);
