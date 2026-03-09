@@ -1,13 +1,13 @@
-﻿import axios from "axios";
-import { clearAccessToken, getAccessToken } from "./authToken";
+﻿import axios from 'axios';
+import { clearAccessToken, getAccessToken, setAccessToken } from './authToken';
 
-const BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080";
+const BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080';
 
 const apiClient = axios.create({
   baseURL: BASE_URL,
   withCredentials: true,
   headers: {
-    "Content-Type": "application/json",
+    'Content-Type': 'application/json',
   },
 });
 
@@ -25,16 +25,33 @@ apiClient.interceptors.request.use(
 
 apiClient.interceptors.response.use(
   (response) => response,
-  (error) => {
+  async (error) => {
     const status = error?.response?.status;
-    const method = error?.config?.method?.toUpperCase?.() || "UNKNOWN";
-    const url = error?.config?.url || "UNKNOWN_URL";
+    const method = error?.config?.method?.toUpperCase?.() || 'UNKNOWN';
+    const url = error?.config?.url || 'UNKNOWN_URL';
+    const originalRequest = error?.config;
 
-    if (status === 401) {
-      clearAccessToken();
+    // 401이고, /api/auth/refresh 요청 자체가 실패한 게 아닌 경우에만 재시도
+    if (status === 401 && !originalRequest._retry && url !== '/api/auth/refresh') {
+      originalRequest._retry = true;
+      try {
+        const response = await apiClient.post<{ data: { accessToken: string } }>(
+          '/api/auth/refresh',
+        );
+        const newToken = response.data.data.accessToken;
+        setAccessToken(newToken);
+        originalRequest.headers.Authorization = `Bearer ${newToken}`;
+        return apiClient(originalRequest);
+      } catch {
+        // 재발급도 실패하면 로그인 페이지로
+        clearAccessToken();
+        if (typeof window !== 'undefined') {
+          window.location.href = '/login';
+        }
+      }
     }
 
-    console.error("[API Error]", status, error?.message, `${method} ${url}`);
+    console.error('[API Error]', status, error?.message, `${method} ${url}`);
     return Promise.reject(error);
   },
 );

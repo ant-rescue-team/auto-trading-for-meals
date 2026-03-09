@@ -1,6 +1,7 @@
 package com.atm.domain.user.controller;
 
 import com.atm.domain.user.dto.request.NicknameUpdateRequest;
+import com.atm.domain.user.dto.response.UserProfileResponse;
 import com.atm.domain.user.service.UserService;
 import com.atm.global.dto.ApiResponse;
 import lombok.RequiredArgsConstructor;
@@ -13,6 +14,12 @@ import org.springframework.web.bind.annotation.*;
 public class UserController {
 
     private final UserService userService;
+
+    // 내 프로필 조회 API
+    @GetMapping("/me")
+    public ApiResponse<UserProfileResponse> getMyProfile(@AuthenticationPrincipal Long userId) {
+        return ApiResponse.success(userService.getMyProfile(userId));
+    }
 
     // 닉네임 중복 확인 API
     @GetMapping("/check-nickname")

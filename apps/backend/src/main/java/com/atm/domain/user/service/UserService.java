@@ -1,5 +1,6 @@
 package com.atm.domain.user.service;
 
+import com.atm.domain.user.dto.response.UserProfileResponse;
 import com.atm.domain.user.entity.User;
 import com.atm.domain.user.exception.UserErrorCode;
 import com.atm.domain.user.repository.UserRepository;
@@ -13,6 +14,12 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class UserService {
     private final UserRepository userRepository;
+
+    public UserProfileResponse getMyProfile(Long userId) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new BusinessException(UserErrorCode.USER_NOT_FOUND));
+        return new UserProfileResponse(user.getId(), user.getNickname(), user.getProvider());
+    }
 
     public boolean isNicknameDuplicate(String nickname) {
         return userRepository.existsByNickname(nickname);
