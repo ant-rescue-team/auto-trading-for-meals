@@ -1,14 +1,13 @@
 'use client';
 
-import { Star } from 'lucide-react';
+import { Star, TrendingUp, TrendingDown } from 'lucide-react';
+import { useRealtimePrice } from '@/domains/market-data/hooks/useRealtimePrice';
 
 interface WatchlistItemProps {
   symbolName: string;
   symbolCode: string;
   market: string;
   sector: string;
-  price: number;
-  changeRate: number;
   isSelected: boolean;
   isFavorite: boolean;
   onToggleFavorite: () => void;
@@ -19,13 +18,14 @@ export default function WatchlistItem({
   symbolName,
   symbolCode,
   sector,
-  price,
-  changeRate,
   isSelected,
   isFavorite,
   onToggleFavorite,
   onClick,
 }: WatchlistItemProps) {
+  const { data: realtimeData } = useRealtimePrice(symbolCode);
+  const price = parseFloat(realtimeData?.currentPrice || '0');
+  const changeRate = parseFloat(realtimeData?.changeRate || '0');
   const getChangeColor = (rate: number) => {
     if (rate > 0) return 'text-[var(--color-positive)]';
     if (rate < 0) return 'text-[var(--color-negative)]';

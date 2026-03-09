@@ -4,11 +4,11 @@ import {
   fetchWatchlistItems,
   addWatchlistItem,
   removeWatchlistItem,
-  WatchlistItemResponse,
+  WatchlistApiItem,
 } from '@/domains/market-data/watchlist/api/watchlistApi';
 
 interface WatchlistState {
-  watchlistItemList: WatchlistItemResponse[];
+  watchlistItemList: WatchlistApiItem[];
   isLoading: boolean;
   error: string | null;
   fetchItems: () => Promise<void>;
@@ -19,7 +19,6 @@ interface WatchlistState {
 /**
  * 관심종목 상태 관리
  * - 종목 목록: 백엔드 API에서 조회
- * - 가격/등락률/섹터: 시세 API 연동 전까지 기본값 사용
  */
 const useWatchlist = create<WatchlistState>((set, get) => ({
   watchlistItemList: [],
@@ -31,13 +30,7 @@ const useWatchlist = create<WatchlistState>((set, get) => ({
     set({ isLoading: true, error: null });
     try {
       const apiItems = await fetchWatchlistItems();
-      const normalizedItems: WatchlistItemResponse[] = apiItems.map((item) => ({
-        ...item,
-        sector: '-',
-        price: 0,
-        changeRate: 0,
-      }));
-      set({ watchlistItemList: normalizedItems, isLoading: false });
+      set({ watchlistItemList: apiItems, isLoading: false });
     } catch (error) {
       console.error('[useWatchlist] 관심종목 조회 실패:', error);
       set({ error: '관심종목을 불러올 수 없습니다.', isLoading: false });

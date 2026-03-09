@@ -1,18 +1,18 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-
-import { useRouter } from 'next/navigation';
-
+import { useEffect } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Star, RefreshCw } from 'lucide-react';
-
 import useWatchlist from '@/domains/market-data/watchlist/hooks/useWatchlist';
 import WatchlistItem from '@/domains/market-data/watchlist/components/WatchlistItem';
 
 export default function Watchlist() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { watchlistItemList, isLoading, error, fetchItems, removeItem } = useWatchlist();
-  const [selectedSymbolId, setSelectedSymbolId] = useState<number | null>(null);
+
+  const currentSymbolIdStr = searchParams.get('symbol_id');
+  const selectedSymbolId = currentSymbolIdStr ? parseInt(currentSymbolIdStr, 10) : 782;
 
   useEffect(() => {
     fetchItems();
@@ -85,15 +85,12 @@ export default function Watchlist() {
                 symbolCode={item.symbolCode}
                 market={item.market}
                 sector={item.sector}
-                price={item.price}
-                changeRate={item.changeRate}
                 isSelected={selectedSymbolId === item.symbolId}
                 isFavorite={true}
                 onToggleFavorite={() => {
                   removeItem(item.symbolId);
                 }}
                 onClick={() => {
-                  setSelectedSymbolId(item.symbolId);
                   router.push(
                     `/market-data?symbol=${item.symbolCode}&symbol_id=${item.symbolId}&name=${encodeURIComponent(item.symbolName)}`,
                   );

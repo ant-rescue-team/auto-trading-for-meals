@@ -1,22 +1,22 @@
-﻿"use client";
+﻿'use client';
 
-import React, { useState } from "react";
-import { useSearchParams } from "next/navigation";
-import SymbolSummary from "@/domains/market-data/components/SymbolSummary";
-import MainChart from "@/domains/market-data/components/MainChart";
-import VolumeChart from "@/domains/market-data/components/VolumeChart";
-import MacdChart from "@/domains/market-data/components/MacdChart";
-import RsiChart from "@/domains/market-data/components/RsiChart";
-import StochChart from "@/domains/market-data/components/StochChart";
-import ChartXAxis from "@/domains/market-data/components/ChartXAxis";
-import FinancialTableTabs from "@/domains/market-data/components/FinancialTableTabs";
-import IndicesBar from "@/domains/market-data/components/IndicesBar";
-import Watchlist from "@/domains/market-data/watchlist/components/Watchlist";
-import ChartControlBar from "@/domains/market-data/components/ChartControlBar";
-import { CustomCandle } from "@/domains/market-data/components/MainChart";
-import { useCandles } from "@/domains/market-data/hooks/useCandles";
-import { useRealtimePrice } from "@/domains/market-data/hooks/useRealtimePrice";
-import { useAuthStore } from "@/domains/auth/store/authStore";
+import React, { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import SymbolSummary from '@/domains/market-data/components/SymbolSummary';
+import MainChart from '@/domains/market-data/components/MainChart';
+import VolumeChart from '@/domains/market-data/components/VolumeChart';
+import MacdChart from '@/domains/market-data/components/MacdChart';
+import RsiChart from '@/domains/market-data/components/RsiChart';
+import StochChart from '@/domains/market-data/components/StochChart';
+import ChartXAxis from '@/domains/market-data/components/ChartXAxis';
+import FinancialTableTabs from '@/domains/market-data/components/FinancialTableTabs';
+import IndicesBar from '@/domains/market-data/components/IndicesBar';
+import Watchlist from '@/domains/market-data/watchlist/components/Watchlist';
+import ChartControlBar from '@/domains/market-data/components/ChartControlBar';
+import { CustomCandle } from '@/domains/market-data/components/MainChart';
+import { useCandles } from '@/domains/market-data/hooks/useCandles';
+import { useRealtimePrice } from '@/domains/market-data/hooks/useRealtimePrice';
+import { useAuthStore } from '@/domains/auth/store/authStore';
 
 const DEFAULT_SYMBOL_ID = 782;
 const DEFAULT_VISIBLE_COUNT = 60;
@@ -24,363 +24,365 @@ const MIN_VISIBLE_COUNT = 20;
 const MAX_VISIBLE_COUNT = 240;
 const ZOOM_STEP = 10;
 
-export type TimeframeType = "1D" | "1W" | "1M" | "1m";
+export type TimeframeType = '1D' | '1W' | '1M' | '1m';
 
 export default function MarketDataPage() {
-    return (
-        <React.Suspense
-            fallback={
-                <div className="flex h-[calc(100vh-3.5rem)] items-center justify-center bg-[#FDFCF9] text-gray-400">
-                    Loading market data...
-                </div>
-            }
-        >
-            <MarketDataPageContent />
-        </React.Suspense>
-    );
+  return (
+    <React.Suspense
+      fallback={
+        <div className="flex h-[calc(100vh-3.5rem)] items-center justify-center bg-[#FDFCF9] text-gray-400">
+          Loading market data...
+        </div>
+      }
+    >
+      <MarketDataPageContent />
+    </React.Suspense>
+  );
 }
 
 function MarketDataPageContent() {
-    const searchParams = useSearchParams();
-    const user = useAuthStore((state) => state.user);
-    const fallbackSymbolId =
-        typeof user?.lastViewedSymbolId === "number" && user.lastViewedSymbolId > 0
-            ? user.lastViewedSymbolId
-            : DEFAULT_SYMBOL_ID;
-    const symbolIdParam = Number(searchParams.get("symbol_id") ?? searchParams.get("id"));
-    const symbolId = Number.isFinite(symbolIdParam) && symbolIdParam > 0
-        ? symbolIdParam
-        : fallbackSymbolId;
-    const symbolCodeParam = searchParams.get("symbol") ?? searchParams.get("code") ?? undefined;
-    const symbolNameParam = searchParams.get("name") ?? undefined;
-    const [timeframe, setTimeframe] = useState<TimeframeType>("1D");
-    const {
-        data: apiCandles,
-        isLoading: isCandlesLoading,
-        isFetching: isCandlesFetching,
-    } = useCandles(symbolId, timeframe);
-    const { data: realtimePrice } = useRealtimePrice(symbolId);
-    const isCandlesPending = isCandlesLoading || isCandlesFetching;
-    const realtimeCurrentPrice = realtimePrice?.currentPrice ?? null;
+  const searchParams = useSearchParams();
+  const user = useAuthStore((state) => state.user);
+  const fallbackSymbolId =
+    typeof user?.lastViewedSymbolId === 'number' && user.lastViewedSymbolId > 0
+      ? user.lastViewedSymbolId
+      : DEFAULT_SYMBOL_ID;
+  const symbolIdParam = Number(searchParams.get('symbol_id') ?? searchParams.get('id'));
+  const symbolId =
+    Number.isFinite(symbolIdParam) && symbolIdParam > 0 ? symbolIdParam : fallbackSymbolId;
+  const symbolCodeParam = searchParams.get('symbol') ?? searchParams.get('code') ?? '005930';
+  const symbolNameParam = searchParams.get('name') ?? undefined;
+  const [timeframe, setTimeframe] = useState<TimeframeType>('1D');
+  const {
+    data: apiCandles,
+    isLoading: isCandlesLoading,
+    isFetching: isCandlesFetching,
+  } = useCandles(symbolId, timeframe);
+  const { data: realtimePrice } = useRealtimePrice(symbolCodeParam);
+  const isCandlesPending = isCandlesLoading || isCandlesFetching;
+  const realtimeCurrentPrice = realtimePrice?.currentPrice ?? null;
 
-    const allData = React.useMemo((): CustomCandle[] => {
-        const baseData = ((apiCandles || []) as CustomCandle[]).map((item) => ({ ...item }));
-        if (baseData.length === 0 || !realtimeCurrentPrice) {
-            return baseData;
-        }
+  const allData = React.useMemo((): CustomCandle[] => {
+    const baseData = ((apiCandles || []) as CustomCandle[]).map((item) => ({ ...item }));
+    if (baseData.length === 0 || !realtimeCurrentPrice) {
+      return baseData;
+    }
 
-        const latestPrice = Number(realtimeCurrentPrice.replace(/,/g, "").trim());
-        if (!Number.isFinite(latestPrice)) {
-            return baseData;
-        }
+    const latestPrice = Number(realtimeCurrentPrice.replace(/,/g, '').trim());
+    if (!Number.isFinite(latestPrice)) {
+      return baseData;
+    }
 
-        const lastIdx = baseData.length - 1;
-        const last = baseData[lastIdx];
-        baseData[lastIdx] = {
-            ...last,
-            close: latestPrice,
-            high: Math.max(last.high, latestPrice),
-            low: Math.min(last.low, latestPrice),
-        };
-
-        return baseData;
-    }, [apiCandles, realtimeCurrentPrice]);
-
-    const [visibleCount, setVisibleCount] = useState(DEFAULT_VISIBLE_COUNT);
-    const [startIndex, setStartIndex] = useState(Math.max(0, allData.length - DEFAULT_VISIBLE_COUNT));
-    const [crosshairIdx, setCrosshairIdx] = useState<number | null>(null);
-    const [showVolume, setShowVolume] = useState(true);
-    const [showMacd, setShowMacd] = useState(false);
-    const [showRsi, setShowRsi] = useState(false);
-    const [showStoch, setShowStoch] = useState(false);
-    const [isWindowReady, setIsWindowReady] = useState(false);
-    const startIndexRef = React.useRef(startIndex);
-    const visibleCountRef = React.useRef(visibleCount);
-
-    const [activeIndicators, setActiveIndicators] = useState({
-        ma5: true,
-        ma20: true,
-        ma60: false,
-        ema12: false,
-        ema26: false,
-        bb: false,
-        vwap: false,
-    });
-
-    const toggleIndicator = (key: keyof typeof activeIndicators) => {
-        setActiveIndicators((prev) => ({ ...prev, [key]: !prev[key] }));
+    const lastIdx = baseData.length - 1;
+    const last = baseData[lastIdx];
+    baseData[lastIdx] = {
+      ...last,
+      close: latestPrice,
+      high: Math.max(last.high, latestPrice),
+      low: Math.min(last.low, latestPrice),
     };
 
-    React.useEffect(() => {
-        startIndexRef.current = startIndex;
-    }, [startIndex]);
+    return baseData;
+  }, [apiCandles, realtimeCurrentPrice]);
 
-    React.useEffect(() => {
-        visibleCountRef.current = visibleCount;
-    }, [visibleCount]);
+  const [visibleCount, setVisibleCount] = useState(DEFAULT_VISIBLE_COUNT);
+  const [startIndex, setStartIndex] = useState(Math.max(0, allData.length - DEFAULT_VISIBLE_COUNT));
+  const [crosshairIdx, setCrosshairIdx] = useState<number | null>(null);
+  const [showVolume, setShowVolume] = useState(true);
+  const [showMacd, setShowMacd] = useState(false);
+  const [showRsi, setShowRsi] = useState(false);
+  const [showStoch, setShowStoch] = useState(false);
+  const [isWindowReady, setIsWindowReady] = useState(false);
+  const startIndexRef = React.useRef(startIndex);
+  const visibleCountRef = React.useRef(visibleCount);
 
-    React.useEffect(() => {
-        setIsWindowReady(false);
-        setCrosshairIdx(null);
-    }, [symbolId, timeframe]);
+  const [activeIndicators, setActiveIndicators] = useState({
+    ma5: true,
+    ma20: true,
+    ma60: false,
+    ema12: false,
+    ema26: false,
+    bb: false,
+    vwap: false,
+  });
 
-    React.useEffect(() => {
-        if (isCandlesPending) {
-            return;
-        }
-        const candleCount = apiCandles?.length ?? 0;
-        const normalizedVisibleCount = Math.max(
-            MIN_VISIBLE_COUNT,
-            Math.min(visibleCountRef.current, Math.max(MIN_VISIBLE_COUNT, candleCount)),
-        );
-        setVisibleCount(normalizedVisibleCount);
-        setStartIndex(Math.max(0, candleCount - normalizedVisibleCount));
-        setIsWindowReady(true);
-    }, [isCandlesPending, apiCandles?.length]);
+  const toggleIndicator = (key: keyof typeof activeIndicators) => {
+    setActiveIndicators((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
-    React.useEffect(() => {
-        const maxStart = Math.max(0, allData.length - visibleCount);
-        setStartIndex((prev) => Math.max(0, Math.min(prev, maxStart)));
-    }, [allData.length, visibleCount]);
+  React.useEffect(() => {
+    startIndexRef.current = startIndex;
+  }, [startIndex]);
 
-    const handlePan = (shiftDataCount: number) => {
-        setStartIndex((prev) =>
-            Math.max(0, Math.min(allData.length - visibleCount, prev - shiftDataCount)),
-        );
-    };
+  React.useEffect(() => {
+    visibleCountRef.current = visibleCount;
+  }, [visibleCount]);
 
-    const handleZoom = (deltaY: number, anchorIndex: number) => {
-        if (allData.length === 0) {
-            return;
-        }
+  React.useEffect(() => {
+    setIsWindowReady(false);
+    setCrosshairIdx(null);
+  }, [symbolId, timeframe]);
 
-        const currentVisibleCount = visibleCountRef.current;
-        const maxVisibleByData = Math.max(MIN_VISIBLE_COUNT, Math.min(MAX_VISIBLE_COUNT, allData.length));
-        const nextVisibleCount = Math.max(
-            MIN_VISIBLE_COUNT,
-            Math.min(
-                maxVisibleByData,
-                currentVisibleCount + (deltaY < 0 ? -ZOOM_STEP : ZOOM_STEP),
-            ),
-        );
+  React.useEffect(() => {
+    if (isCandlesPending) {
+      return;
+    }
+    const candleCount = apiCandles?.length ?? 0;
+    const normalizedVisibleCount = Math.max(
+      MIN_VISIBLE_COUNT,
+      Math.min(visibleCountRef.current, Math.max(MIN_VISIBLE_COUNT, candleCount)),
+    );
+    setVisibleCount(normalizedVisibleCount);
+    setStartIndex(Math.max(0, candleCount - normalizedVisibleCount));
+    setIsWindowReady(true);
+  }, [isCandlesPending, apiCandles?.length]);
 
-        if (nextVisibleCount === currentVisibleCount) {
-            return;
-        }
+  React.useEffect(() => {
+    const maxStart = Math.max(0, allData.length - visibleCount);
+    setStartIndex((prev) => Math.max(0, Math.min(prev, maxStart)));
+  }, [allData.length, visibleCount]);
 
-        const currentStart = startIndexRef.current;
-        const rel = (anchorIndex - currentStart) / Math.max(1, currentVisibleCount - 1);
-        const targetStart = anchorIndex - Math.round(rel * Math.max(1, nextVisibleCount - 1));
-        const maxStart = Math.max(0, allData.length - nextVisibleCount);
-        const clampedStart = Math.max(0, Math.min(maxStart, targetStart));
+  const handlePan = (shiftDataCount: number) => {
+    setStartIndex((prev) =>
+      Math.max(0, Math.min(allData.length - visibleCount, prev - shiftDataCount)),
+    );
+  };
 
-        setVisibleCount(nextVisibleCount);
-        setStartIndex(clampedStart);
-    };
+  const handleZoom = (deltaY: number, anchorIndex: number) => {
+    if (allData.length === 0) {
+      return;
+    }
 
-    const chartContainerRef = React.useRef<HTMLDivElement>(null);
-    const [isFullscreen, setIsFullscreen] = useState(false);
-
-    React.useEffect(() => {
-        const handleFullscreenChange = () => {
-            setIsFullscreen(!!document.fullscreenElement);
-        };
-        document.addEventListener("fullscreenchange", handleFullscreenChange);
-        return () => document.removeEventListener("fullscreenchange", handleFullscreenChange);
-    }, []);
-
-    const handleToggleFullscreen = () => {
-        if (!document.fullscreenElement) {
-            chartContainerRef.current?.requestFullscreen().catch((err) => {
-                console.error(`Error attempting to enable fullscreen: ${err.message}`);
-            });
-        } else {
-            document.exitFullscreen();
-        }
-    };
-
-    const controlBar = (
-        <ChartControlBar
-            isFullscreen={isFullscreen}
-            compact={!isFullscreen}
-            selectedTimeframe={timeframe}
-            onTimeframeChange={setTimeframe}
-            onToggleFullscreen={handleToggleFullscreen}
-            showVolume={showVolume}
-            onToggleVolume={() => setShowVolume(!showVolume)}
-            showMacd={showMacd}
-            onToggleMacd={() => setShowMacd(!showMacd)}
-            showRsi={showRsi}
-            onToggleRsi={() => setShowRsi(!showRsi)}
-            showStoch={showStoch}
-            onToggleStoch={() => setShowStoch(!showStoch)}
-            activeIndicators={activeIndicators}
-            onToggleIndicator={toggleIndicator}
-        />
+    const currentVisibleCount = visibleCountRef.current;
+    const maxVisibleByData = Math.max(
+      MIN_VISIBLE_COUNT,
+      Math.min(MAX_VISIBLE_COUNT, allData.length),
+    );
+    const nextVisibleCount = Math.max(
+      MIN_VISIBLE_COUNT,
+      Math.min(maxVisibleByData, currentVisibleCount + (deltaY < 0 ? -ZOOM_STEP : ZOOM_STEP)),
     );
 
-    const chartSurfaceClassName = isFullscreen
-        ? "market-fullscreen-surface relative flex min-h-[580px] flex-1 w-full flex-col bg-[#FDFCF9]"
-        : "market-fullscreen-surface relative flex min-h-[450px] w-full shrink-0 flex-col bg-[#FDFCF9]";
+    if (nextVisibleCount === currentVisibleCount) {
+      return;
+    }
 
-    const mainChartPanelClassName = isFullscreen
-        ? "flex min-h-[220px] w-full flex-1"
-        : "flex h-[420px] w-full shrink-0";
-    const visibleDataForScale = React.useMemo(() => {
-        const safeStart = Math.max(0, Math.min(startIndex, Math.max(0, allData.length - visibleCount)));
-        return allData.slice(safeStart, safeStart + visibleCount);
-    }, [allData, startIndex, visibleCount]);
-    const isYAxisReady = React.useMemo(() => {
-        if (visibleDataForScale.length === 0) {
-            return false;
-        }
-        const lows = visibleDataForScale.map((d) => d.low);
-        const highs = visibleDataForScale.map((d) => d.high);
-        const min = Math.min(...lows);
-        const max = Math.max(...highs);
-        return Number.isFinite(min) && Number.isFinite(max);
-    }, [visibleDataForScale]);
-    const isChartPending = isCandlesPending || !isWindowReady || (allData.length > 0 && !isYAxisReady);
+    const currentStart = startIndexRef.current;
+    const rel = (anchorIndex - currentStart) / Math.max(1, currentVisibleCount - 1);
+    const targetStart = anchorIndex - Math.round(rel * Math.max(1, nextVisibleCount - 1));
+    const maxStart = Math.max(0, allData.length - nextVisibleCount);
+    const clampedStart = Math.max(0, Math.min(maxStart, targetStart));
 
-    return (
-        <div className="flex flex-col bg-[#FDFCF9]" style={{ height: "calc(100vh - 3.5rem)" }}>
-            {!isFullscreen && (
-                <div className="border-b border-gray-200 bg-white px-4 py-2">
-                    {controlBar}
+    setVisibleCount(nextVisibleCount);
+    setStartIndex(clampedStart);
+  };
+
+  const chartContainerRef = React.useRef<HTMLDivElement>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  React.useEffect(() => {
+    const handleFullscreenChange = () => {
+      setIsFullscreen(!!document.fullscreenElement);
+    };
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
+  }, []);
+
+  const handleToggleFullscreen = () => {
+    if (!document.fullscreenElement) {
+      chartContainerRef.current?.requestFullscreen().catch((err) => {
+        console.error(`Error attempting to enable fullscreen: ${err.message}`);
+      });
+    } else {
+      document.exitFullscreen();
+    }
+  };
+
+  const controlBar = (
+    <ChartControlBar
+      isFullscreen={isFullscreen}
+      compact={!isFullscreen}
+      selectedTimeframe={timeframe}
+      onTimeframeChange={setTimeframe}
+      onToggleFullscreen={handleToggleFullscreen}
+      showVolume={showVolume}
+      onToggleVolume={() => setShowVolume(!showVolume)}
+      showMacd={showMacd}
+      onToggleMacd={() => setShowMacd(!showMacd)}
+      showRsi={showRsi}
+      onToggleRsi={() => setShowRsi(!showRsi)}
+      showStoch={showStoch}
+      onToggleStoch={() => setShowStoch(!showStoch)}
+      activeIndicators={activeIndicators}
+      onToggleIndicator={toggleIndicator}
+    />
+  );
+
+  const chartSurfaceClassName = isFullscreen
+    ? 'market-fullscreen-surface relative flex min-h-[580px] flex-1 w-full flex-col bg-[#FDFCF9]'
+    : 'market-fullscreen-surface relative flex min-h-[450px] w-full shrink-0 flex-col bg-[#FDFCF9]';
+
+  const mainChartPanelClassName = isFullscreen
+    ? 'flex min-h-[220px] w-full flex-1'
+    : 'flex h-[420px] w-full shrink-0';
+  const visibleDataForScale = React.useMemo(() => {
+    const safeStart = Math.max(0, Math.min(startIndex, Math.max(0, allData.length - visibleCount)));
+    return allData.slice(safeStart, safeStart + visibleCount);
+  }, [allData, startIndex, visibleCount]);
+  const isYAxisReady = React.useMemo(() => {
+    if (visibleDataForScale.length === 0) {
+      return false;
+    }
+    const lows = visibleDataForScale.map((d) => d.low);
+    const highs = visibleDataForScale.map((d) => d.high);
+    const min = Math.min(...lows);
+    const max = Math.max(...highs);
+    return Number.isFinite(min) && Number.isFinite(max);
+  }, [visibleDataForScale]);
+  const isChartPending =
+    isCandlesPending || !isWindowReady || (allData.length > 0 && !isYAxisReady);
+
+  return (
+    <div className="flex flex-col bg-[#FDFCF9]" style={{ height: 'calc(100vh - 3.5rem)' }}>
+      {!isFullscreen && (
+        <div className="border-b border-gray-200 bg-white px-4 py-2">{controlBar}</div>
+      )}
+      <main className="flex flex-1 overflow-hidden">
+        <section className="flex min-h-0 flex-1 flex-col overflow-y-auto border-r border-gray-200 bg-white">
+          <React.Suspense fallback={<div className="h-[200px] w-full animate-pulse bg-gray-100" />}>
+            <SymbolSummary
+              symbolId={symbolId}
+              symbolCode={symbolCodeParam}
+              symbolName={symbolNameParam}
+              show52w={!isChartPending}
+            />
+          </React.Suspense>
+
+          <div ref={chartContainerRef} className={chartSurfaceClassName}>
+            {isFullscreen && controlBar}
+            {isChartPending ? (
+              <div
+                className={`${mainChartPanelClassName} flex-col items-center justify-center gap-2 text-gray-500`}
+              >
+                <span className="h-5 w-5 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600" />
+                <span className="text-sm font-medium">데이터/차트 계산 중...</span>
+              </div>
+            ) : allData.length === 0 ? (
+              <div
+                className={`${mainChartPanelClassName} items-center justify-center text-gray-400`}
+              >
+                No candle data for this timeframe.
+              </div>
+            ) : (
+              <>
+                <div className={mainChartPanelClassName}>
+                  <MainChart
+                    timeframe={timeframe}
+                    allData={allData}
+                    visibleCount={visibleCount}
+                    startIndex={startIndex}
+                    onPan={handlePan}
+                    onZoom={handleZoom}
+                    crosshairIdx={crosshairIdx}
+                    onCrosshairChange={setCrosshairIdx}
+                    activeIndicators={activeIndicators}
+                    onToggleIndicator={toggleIndicator}
+                  />
                 </div>
+                {!isFullscreen && (
+                  <div className="flex h-[30px] w-full shrink-0 border-t border-gray-200">
+                    <ChartXAxis
+                      timeframe={timeframe}
+                      allData={allData}
+                      visibleCount={visibleCount}
+                      startIndex={startIndex}
+                      crosshairIdx={crosshairIdx}
+                      onCrosshairChange={setCrosshairIdx}
+                      onPan={handlePan}
+                    />
+                  </div>
+                )}
+                {showVolume && (
+                  <div className="flex h-[120px] w-full shrink-0 border-t border-gray-200">
+                    <VolumeChart
+                      timeframe={timeframe}
+                      allData={allData}
+                      visibleCount={visibleCount}
+                      startIndex={startIndex}
+                      onPan={handlePan}
+                      crosshairIdx={crosshairIdx}
+                      onCrosshairChange={setCrosshairIdx}
+                      onClose={() => setShowVolume(false)}
+                    />
+                  </div>
+                )}
+                {showRsi && (
+                  <div className="flex h-[120px] w-full shrink-0 border-t border-gray-200">
+                    <RsiChart
+                      timeframe={timeframe}
+                      allData={allData}
+                      visibleCount={visibleCount}
+                      startIndex={startIndex}
+                      onPan={handlePan}
+                      crosshairIdx={crosshairIdx}
+                      onCrosshairChange={setCrosshairIdx}
+                      onClose={() => setShowRsi(false)}
+                    />
+                  </div>
+                )}
+                {showMacd && (
+                  <div className="flex h-[120px] w-full shrink-0 border-t border-gray-200">
+                    <MacdChart
+                      timeframe={timeframe}
+                      allData={allData}
+                      visibleCount={visibleCount}
+                      startIndex={startIndex}
+                      onPan={handlePan}
+                      crosshairIdx={crosshairIdx}
+                      onCrosshairChange={setCrosshairIdx}
+                      onClose={() => setShowMacd(false)}
+                    />
+                  </div>
+                )}
+                {showStoch && (
+                  <div className="flex h-[120px] w-full shrink-0 border-t border-gray-200">
+                    <StochChart
+                      timeframe={timeframe}
+                      allData={allData}
+                      visibleCount={visibleCount}
+                      startIndex={startIndex}
+                      onPan={handlePan}
+                      crosshairIdx={crosshairIdx}
+                      onCrosshairChange={setCrosshairIdx}
+                      onClose={() => setShowStoch(false)}
+                    />
+                  </div>
+                )}
+                {isFullscreen && (
+                  <div className="flex h-[30px] w-full shrink-0 border-t border-gray-200">
+                    <ChartXAxis
+                      timeframe={timeframe}
+                      allData={allData}
+                      visibleCount={visibleCount}
+                      startIndex={startIndex}
+                      crosshairIdx={crosshairIdx}
+                      onCrosshairChange={setCrosshairIdx}
+                      onPan={handlePan}
+                    />
+                  </div>
+                )}
+              </>
             )}
-            <main className="flex flex-1 overflow-hidden">
-                <section className="flex min-h-0 flex-1 flex-col overflow-y-auto border-r border-gray-200 bg-white">
-                    <React.Suspense fallback={<div className="h-[200px] w-full animate-pulse bg-gray-100" />}>
-                        <SymbolSummary
-                            symbolId={symbolId}
-                            symbolCode={symbolCodeParam}
-                            symbolName={symbolNameParam}
-                            show52w={!isChartPending}
-                        />
-                    </React.Suspense>
+          </div>
 
-                    <div ref={chartContainerRef} className={chartSurfaceClassName}>
-                        {isFullscreen && controlBar}
-                        {isChartPending ? (
-                            <div className={`${mainChartPanelClassName} flex-col items-center justify-center gap-2 text-gray-500`}>
-                                <span className="h-5 w-5 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600" />
-                                <span className="text-sm font-medium">데이터/차트 계산 중...</span>
-                            </div>
-                        ) : allData.length === 0 ? (
-                            <div className={`${mainChartPanelClassName} items-center justify-center text-gray-400`}>
-                                No candle data for this timeframe.
-                            </div>
-                        ) : (
-                            <>
-                                <div className={mainChartPanelClassName}>
-                                    <MainChart
-                                        timeframe={timeframe}
-                                        allData={allData}
-                                        visibleCount={visibleCount}
-                                        startIndex={startIndex}
-                                        onPan={handlePan}
-                                        onZoom={handleZoom}
-                                        crosshairIdx={crosshairIdx}
-                                        onCrosshairChange={setCrosshairIdx}
-                                        activeIndicators={activeIndicators}
-                                        onToggleIndicator={toggleIndicator}
-                                    />
-                                </div>
-                                {!isFullscreen && (
-                                    <div className="flex h-[30px] w-full shrink-0 border-t border-gray-200">
-                                        <ChartXAxis
-                                            timeframe={timeframe}
-                                            allData={allData}
-                                            visibleCount={visibleCount}
-                                            startIndex={startIndex}
-                                            crosshairIdx={crosshairIdx}
-                                            onCrosshairChange={setCrosshairIdx}
-                                            onPan={handlePan}
-                                        />
-                                    </div>
-                                )}
-                                {showVolume && (
-                                    <div className="flex h-[120px] w-full shrink-0 border-t border-gray-200">
-                                        <VolumeChart
-                                            timeframe={timeframe}
-                                            allData={allData}
-                                            visibleCount={visibleCount}
-                                            startIndex={startIndex}
-                                            onPan={handlePan}
-                                            crosshairIdx={crosshairIdx}
-                                            onCrosshairChange={setCrosshairIdx}
-                                            onClose={() => setShowVolume(false)}
-                                        />
-                                    </div>
-                                )}
-                                {showRsi && (
-                                    <div className="flex h-[120px] w-full shrink-0 border-t border-gray-200">
-                                        <RsiChart
-                                            timeframe={timeframe}
-                                            allData={allData}
-                                            visibleCount={visibleCount}
-                                            startIndex={startIndex}
-                                            onPan={handlePan}
-                                            crosshairIdx={crosshairIdx}
-                                            onCrosshairChange={setCrosshairIdx}
-                                            onClose={() => setShowRsi(false)}
-                                        />
-                                    </div>
-                                )}
-                                {showMacd && (
-                                    <div className="flex h-[120px] w-full shrink-0 border-t border-gray-200">
-                                        <MacdChart
-                                            timeframe={timeframe}
-                                            allData={allData}
-                                            visibleCount={visibleCount}
-                                            startIndex={startIndex}
-                                            onPan={handlePan}
-                                            crosshairIdx={crosshairIdx}
-                                            onCrosshairChange={setCrosshairIdx}
-                                            onClose={() => setShowMacd(false)}
-                                        />
-                                    </div>
-                                )}
-                                {showStoch && (
-                                    <div className="flex h-[120px] w-full shrink-0 border-t border-gray-200">
-                                        <StochChart
-                                            timeframe={timeframe}
-                                            allData={allData}
-                                            visibleCount={visibleCount}
-                                            startIndex={startIndex}
-                                            onPan={handlePan}
-                                            crosshairIdx={crosshairIdx}
-                                            onCrosshairChange={setCrosshairIdx}
-                                            onClose={() => setShowStoch(false)}
-                                        />
-                                    </div>
-                                )}
-                                {isFullscreen && (
-                                    <div className="flex h-[30px] w-full shrink-0 border-t border-gray-200">
-                                        <ChartXAxis
-                                            timeframe={timeframe}
-                                            allData={allData}
-                                            visibleCount={visibleCount}
-                                            startIndex={startIndex}
-                                            crosshairIdx={crosshairIdx}
-                                            onCrosshairChange={setCrosshairIdx}
-                                            onPan={handlePan}
-                                        />
-                                    </div>
-                                )}
-                            </>
-                        )}
-                    </div>
+          <FinancialTableTabs />
+        </section>
 
-                    <FinancialTableTabs />
-                </section>
-
-                <aside className="flex w-80 shrink-0 flex-col overflow-y-auto border-l border-gray-200 bg-gray-50">
-                    <IndicesBar />
-                    <Watchlist />
-                </aside>
-            </main>
-        </div>
-    );
+        <aside className="flex w-80 shrink-0 flex-col overflow-y-auto border-l border-gray-200 bg-gray-50">
+          <IndicesBar />
+          <Watchlist />
+        </aside>
+      </main>
+    </div>
+  );
 }

@@ -29,12 +29,14 @@ public class RealtimePriceSseService {
 
         String emitterId = UUID.randomUUID().toString();
         SseEmitter emitter = new SseEmitter(0L);
-
-        Map<String, SseEmitter> map = emittersBySymbol.computeIfAbsent(normalized, key -> new ConcurrentHashMap<>());
-        map.put(emitterId, emitter);
-        boolean firstSubscriber = map.size() == 1;
-
+        boolean firstSubscriber = registerExisting(normalized, emitterId, emitter);
         return new Registration(normalized, emitterId, emitter, firstSubscriber);
+    }
+
+    public boolean registerExisting(String symbolCode, String emitterId, SseEmitter emitter) {
+        Map<String, SseEmitter> map = emittersBySymbol.computeIfAbsent(symbolCode, key -> new ConcurrentHashMap<>());
+        map.put(emitterId, emitter);
+        return map.size() == 1;
     }
 
     public boolean unregister(String symbolCode, String emitterId) {
@@ -123,6 +125,9 @@ public class RealtimePriceSseService {
         try {
             emitter.send(SseEmitter.event().name(eventName).data(payload));
             return true;
+        } catch (java.io.IOException e) {
+            // expected when client disconnects
+            return false;
         } catch (Exception e) {
             log.debug("[RealtimePriceSseService] send failed: {}", e.getMessage());
             return false;
@@ -141,4 +146,3 @@ public class RealtimePriceSseService {
     public record Registration(String symbolCode, String emitterId, SseEmitter emitter, boolean firstSubscriber) {
     }
 }
-

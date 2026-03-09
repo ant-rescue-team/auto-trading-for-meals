@@ -1,76 +1,43 @@
-import { useEffect, useState } from "react";
-import {
-  getRealtimePriceSnapshotBySymbolId,
-  getRealtimeSseUrlBySymbolId,
-  RealtimePriceDto,
-  RealtimeSseEnvelope,
-} from "@/domains/market-data/api/realtimeApi";
+import { useEffect, useState } from 'react';
+import { getRealtimePriceSnapshot, RealtimePriceDto } from '@/domains/market-data/api/realtimeApi';
+import { realtimeConnectionManager } from '@/domains/market-data/api/RealtimeConnectionManager';
 
-export const useRealtimePrice = (symbolId?: number | null) => {
-  const normalizedSymbolId =
-    typeof symbolId === "number" && Number.isFinite(symbolId) && symbolId > 0
-      ? Math.trunc(symbolId)
-      : null;
-  const streamKey = normalizedSymbolId ? `id:${normalizedSymbolId}` : "";
-  const [latest, setLatest] = useState<{ key: string; data: RealtimePriceDto } | null>(null);
+export const useRealtimePrice = (code: string | number | null | undefined) => {
+  const normalizedCode = (code !== null && code !== undefined ? String(code) : '')
+    .trim()
+    .toUpperCase();
+  const [latest, setLatest] = useState<{ code: string; data: RealtimePriceDto } | null>(null);
 
   useEffect(() => {
-    if (!streamKey) {
+    if (!normalizedCode) {
       return;
     }
 
     let cancelled = false;
 
-    void getRealtimePriceSnapshotBySymbolId(normalizedSymbolId)
+    void getRealtimePriceSnapshot(normalizedCode)
       .then((snapshot) => {
         if (!cancelled && snapshot) {
-          setLatest({ key: streamKey, data: snapshot });
+          setLatest({ code: normalizedCode, data: snapshot });
         }
       })
       .catch(() => {
         // no-op
       });
 
-    const eventSource = new EventSource(getRealtimeSseUrlBySymbolId(normalizedSymbolId), {
-      withCredentials: true,
-    });
-
-    const applyEnvelope = (raw: string) => {
-      try {
-        const payload = JSON.parse(raw) as RealtimeSseEnvelope;
-        if (payload?.data) {
-          setLatest({ key: streamKey, data: payload.data });
-        }
-      } catch {
-        // no-op
-      }
+    const onPrice = (payload: RealtimePriceDto) => {
+      setLatest({ code: normalizedCode, data: payload });
     };
 
-    const onPrice = (event: MessageEvent<string>) => {
-      applyEnvelope(event.data);
-    };
-
-    const onMessage = (event: MessageEvent<string>) => {
-      // Fallback for environments/proxies that drop custom SSE event names.
-      applyEnvelope(event.data);
-    };
-
-    eventSource.addEventListener("price", onPrice as EventListener);
-    eventSource.onmessage = onMessage;
-
-    eventSource.onerror = () => {
-      // EventSource reconnects automatically.
-    };
+    realtimeConnectionManager.subscribe(normalizedCode, onPrice);
 
     return () => {
       cancelled = true;
-      eventSource.removeEventListener("price", onPrice as EventListener);
-      eventSource.onmessage = null;
-      eventSource.close();
+      realtimeConnectionManager.unsubscribe(normalizedCode, onPrice);
     };
-  }, [normalizedSymbolId, streamKey]);
+  }, [normalizedCode]);
 
-  const data = latest?.key === streamKey ? latest.data : null;
+  const data = latest?.code === normalizedCode ? latest.data : null;
 
   return { data };
 };

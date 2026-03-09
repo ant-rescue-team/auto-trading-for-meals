@@ -17,7 +17,7 @@ public interface WatchlistItemRepository extends JpaRepository<WatchlistItem, Lo
     boolean existsByWatchlistIdAndSymbolId(UUID watchlistId, Long symbolId);
 
     @Query("SELECT new com.atm.domain.watchlist.dto.WatchlistItemResponse(" +
-            "i.id, s.id, s.code, s.name, s.market, i.createdAt) " +
+            "i.id, s.id, s.code, s.name, s.market, s.sector, i.createdAt) " +
             "FROM WatchlistItem i JOIN i.symbol s " +
             "WHERE i.watchlist.id = :watchlistId " +
             "ORDER BY i.createdAt DESC")

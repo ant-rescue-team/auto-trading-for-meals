@@ -25,7 +25,11 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 @Slf4j
 @RestController
@@ -45,40 +49,62 @@ public class MarketDataRealtimeController {
     @GetMapping(value = "/sse", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter stream(
             @AuthenticationPrincipal Long userId,
-            @RequestParam(name = "symbol_id") Long symbolId) {
-        String normalized = resolveCodeBySymbolId(symbolId);
-        userService.updateLastViewedSymbol(userId, symbolId);
-        return openEmitter(normalized);
-    }
+            @RequestParam(required = false) String codes,
+            @RequestParam(name = "symbol_id", required = false) Long symbolId) {
 
-    private SseEmitter openEmitter(String normalized) {
-        RealtimePriceSseService.Registration registration = realtimePriceSseService.register(normalized);
-        // Always request subscribe; websocket client de-duplicates internally by symbol key.
-        kisWebSocketClient.subscribe(normalized);
-        Runnable cleanup = () -> {
-            realtimePriceSseService.unregister(normalized, registration.emitterId());
-            int subscribers = realtimePriceSseService.subscriberCount(normalized);
-            boolean noSubscribers = subscribers == 0;
-            if (noSubscribers) {
-                kisWebSocketClient.unsubscribe(normalized);
+        List<String> normalizedCodes = new ArrayList<>();
+        if (codes != null && !codes.isBlank()) {
+            normalizedCodes.addAll(Arrays.stream(codes.split(","))
+                    .map(this::normalizeCode)
+                    .distinct()
+                    .toList());
+        }
+        if (symbolId != null) {
+            String code = resolveCodeBySymbolId(symbolId);
+            if (!normalizedCodes.contains(code)) {
+                normalizedCodes.add(code);
             }
+            userService.updateLastViewedSymbol(userId, symbolId);
+        }
 
+        if (normalizedCodes.isEmpty()) {
+            throw new IllegalArgumentException("either codes or symbol_id is required");
+        }
+
+        String emitterId = UUID.randomUUID().toString();
+        // Give 0L timeout to prevent premature disconnects
+        SseEmitter emitter = new SseEmitter(0L);
+
+        Runnable cleanup = () -> {
+            for (String code : normalizedCodes) {
+                boolean noSubscribers = realtimePriceSseService.unregister(code, emitterId);
+                if (noSubscribers) {
+                    kisWebSocketClient.unsubscribe(code);
+                }
+            }
             if (realtimePriceSseService.totalSubscriberCount() == 0) {
                 kisWebSocketClient.disconnect();
             }
         };
 
-        registration.emitter().onCompletion(cleanup);
-        registration.emitter().onTimeout(() -> {
+        emitter.onCompletion(cleanup);
+        emitter.onTimeout(() -> {
             cleanup.run();
-            registration.emitter().complete();
+            emitter.complete();
         });
-        registration.emitter().onError(ignored -> cleanup.run());
+        emitter.onError(ignored -> cleanup.run());
 
-        realtimePriceSseService.sendSystem(registration.emitter(), "connected", normalized, "connected");
-        refreshFromApiIfStale(normalized, Duration.ofSeconds(20));
-        realtimePriceSseService.publishFromRedis(normalized);
-        return registration.emitter();
+        for (String code : normalizedCodes) {
+            boolean firstSub = realtimePriceSseService.registerExisting(code, emitterId, emitter);
+            if (firstSub) {
+                kisWebSocketClient.subscribe(code);
+            }
+            realtimePriceSseService.sendSystem(emitter, "connected", code, "connected");
+            refreshFromApiIfStale(code, Duration.ofSeconds(20));
+            realtimePriceSseService.publishFromRedis(code);
+        }
+
+        return emitter;
     }
 
     @PostMapping("/connect")
@@ -113,7 +139,8 @@ public class MarketDataRealtimeController {
         refreshFromApiIfStale(normalized, Duration.ofSeconds(15));
         Optional<RealtimePriceDto> cached = realtimePriceRedisService.getBySymbol(normalized);
         return cached.map(ApiResponse::success)
-                .orElseGet(() -> ApiResponse.error("REALTIME_NOT_FOUND", "No realtime data in redis for code=" + normalized));
+                .orElseGet(() -> ApiResponse.error("REALTIME_NOT_FOUND",
+                        "No realtime data in redis for code=" + normalized));
     }
 
     @GetMapping("/symbols/{symbolId}/price")
@@ -173,7 +200,8 @@ public class MarketDataRealtimeController {
                     : kisMarketDataMapper.toRealtimePriceDto(code, kisCurrentPriceClient.getCurrentPrice(code));
             realtimePriceRedisService.save(dto);
         } catch (Exception e) {
-            log.debug("[MarketDataRealtimeController] realtime refresh failed. code={} message={}", code, e.getMessage());
+            log.debug("[MarketDataRealtimeController] realtime refresh failed. code={} message={}", code,
+                    e.getMessage());
         }
     }
 

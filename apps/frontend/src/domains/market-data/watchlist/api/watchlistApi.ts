@@ -1,20 +1,14 @@
 import apiClient from '@/lib/apiClient';
 
-/** 백엔드 API 응답 인터페이스 (실제 백엔드가 반환하는 필드만) */
+/** 백엔드 API 응답 인터페이스 */
 export interface WatchlistApiItem {
   id: number;
   symbolId: number;
   symbolCode: string;
   symbolName: string;
   market: string;
-  addedAt: string;
-}
-
-/** 프론트엔드에서 사용하는 관심종목 타입 (API 데이터 + 가격 데이터) */
-export interface WatchlistItemResponse extends WatchlistApiItem {
   sector: string;
-  price: number;
-  changeRate: number;
+  addedAt: string;
 }
 
 /** 백엔드 공통 응답 래퍼 */

@@ -55,9 +55,11 @@ export default function SymbolSummary({
     staleTime: 5 * 60 * 1000,
   });
 
-  const { data: realtimePrice } = useRealtimePrice(symbolId);
   const apiSymbolCode = symbolInfo?.code?.trim().toUpperCase() ?? '';
-  const resolvedSymbolCode = normalizedSymbolCode || apiSymbolCode || realtimePrice?.symbol || '-';
+  const resolvedSymbolCode = normalizedSymbolCode || apiSymbolCode || '-';
+  const { data: realtimePrice } = useRealtimePrice(
+    resolvedSymbolCode !== '-' ? resolvedSymbolCode : null,
+  );
   const resolvedSymbolName = symbolName || symbolInfo?.name || `종목 ${symbolId}`;
   const resolvedSector = symbolInfo?.sector || '-';
 
@@ -86,17 +88,11 @@ export default function SymbolSummary({
   const fallbackRate =
     latestDaily && latestDaily.open !== 0 ? (fallbackAmount / latestDaily.open) * 100 : 0;
 
-  const currentPrice = hasRealtime
-    ? parseNumber(realtimePrice?.currentPrice)
-    : fallbackPrice;
+  const currentPrice = hasRealtime ? parseNumber(realtimePrice?.currentPrice) : fallbackPrice;
 
-  const changeRate = hasRealtime
-    ? parseNumber(realtimePrice?.changeRate)
-    : fallbackRate;
+  const changeRate = hasRealtime ? parseNumber(realtimePrice?.changeRate) : fallbackRate;
 
-  const changeAmountRaw = hasRealtime
-    ? parseNumber(realtimePrice?.changeAmount)
-    : fallbackAmount;
+  const changeAmountRaw = hasRealtime ? parseNumber(realtimePrice?.changeAmount) : fallbackAmount;
 
   const signCode = realtimePrice?.changeSign ?? '';
   const isPositive = hasRealtime
@@ -107,7 +103,11 @@ export default function SymbolSummary({
     : changeRate < 0;
 
   const changeArrow = isPositive ? '▲' : isNegative ? '▼' : '';
-  const changeColorClass = isPositive ? 'text-positive' : isNegative ? 'text-negative' : 'text-gray-500';
+  const changeColorClass = isPositive
+    ? 'text-positive'
+    : isNegative
+      ? 'text-negative'
+      : 'text-gray-500';
   const signedRatePrefix = isPositive ? '+' : isNegative ? '-' : '';
   const changeText = `${Math.abs(Math.round(changeAmountRaw)).toLocaleString()} (${signedRatePrefix}${Math.abs(changeRate).toFixed(2)}%)`;
 
@@ -135,12 +135,13 @@ export default function SymbolSummary({
     };
   }, [dailyCandles]);
 
-  const is52wReady = show52w
-    && !isDailyCandlesLoading
-    && !isDailyCandlesFetching
-    && !isDailyCandlesPlaceholder
-    && low52w !== null
-    && high52w !== null;
+  const is52wReady =
+    show52w &&
+    !isDailyCandlesLoading &&
+    !isDailyCandlesFetching &&
+    !isDailyCandlesPlaceholder &&
+    low52w !== null &&
+    high52w !== null;
 
   const range = is52wReady ? Math.max(0, high52w - low52w) : 0;
   const currentPos = is52wReady && range !== 0 ? ((currentPrice - low52w) / range) * 100 : 50;
@@ -167,7 +168,9 @@ export default function SymbolSummary({
                 }`}
               />
             </button>
-            <h1 className="text-2xl font-bold tracking-tight text-gray-900">{resolvedSymbolName}</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-gray-900">
+              {resolvedSymbolName}
+            </h1>
             <span className="rounded border border-gray-300 px-2 py-0.5 text-sm font-medium tracking-wider text-gray-600">
               {resolvedSymbolCode}
             </span>
@@ -180,7 +183,9 @@ export default function SymbolSummary({
             <span className="text-4xl font-extrabold tracking-tighter text-gray-900">
               {Math.round(currentPrice).toLocaleString()}
             </span>
-            <div className={`${changeColorClass} flex items-center text-lg font-semibold tracking-tight`}>
+            <div
+              className={`${changeColorClass} flex items-center text-lg font-semibold tracking-tight`}
+            >
               <span>{changeArrow}</span>
               <span className="ml-1">{changeText}</span>
             </div>
@@ -241,9 +246,13 @@ export default function SymbolSummary({
       <div className="flex w-full items-center gap-4">
         <span className="w-8 text-xs font-bold text-gray-300">52W</span>
         {is52wReady ? (
-          <span className="text-negative w-14 text-right text-sm font-semibold">{Math.round(low52w).toLocaleString()}</span>
+          <span className="text-negative w-14 text-right text-sm font-semibold">
+            {Math.round(low52w).toLocaleString()}
+          </span>
         ) : (
-          <span className="w-14 select-none text-right text-sm font-semibold text-transparent">000,000</span>
+          <span className="w-14 text-right text-sm font-semibold text-transparent select-none">
+            000,000
+          </span>
         )}
 
         <div className="relative mx-2 flex h-1.5 flex-1 items-center rounded-full bg-gray-100">
@@ -268,9 +277,11 @@ export default function SymbolSummary({
         </div>
 
         {is52wReady ? (
-          <span className="text-positive w-14 text-sm font-semibold">{Math.round(high52w).toLocaleString()}</span>
+          <span className="text-positive w-14 text-sm font-semibold">
+            {Math.round(high52w).toLocaleString()}
+          </span>
         ) : (
-          <span className="w-14 select-none text-sm font-semibold text-transparent">000,000</span>
+          <span className="w-14 text-sm font-semibold text-transparent select-none">000,000</span>
         )}
       </div>
     </div>

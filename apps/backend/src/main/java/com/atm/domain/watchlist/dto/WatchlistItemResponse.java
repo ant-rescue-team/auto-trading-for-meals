@@ -15,5 +15,6 @@ public class WatchlistItemResponse {
     private String symbolCode;
     private String symbolName;
     private Market market;
+    private String sector;
     private LocalDateTime addedAt;
 }

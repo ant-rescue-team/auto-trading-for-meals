@@ -55,6 +55,13 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.error("HTTP-" + e.getStatusCode().value(), reason));
     }
 
+    @ExceptionHandler(org.springframework.web.context.request.async.AsyncRequestNotUsableException.class)
+    public ResponseEntity<Void> handleAsyncRequestNotUsableException(
+            org.springframework.web.context.request.async.AsyncRequestNotUsableException e) {
+        log.debug("Client disconnected during async request: {}", e.getMessage());
+        return null; // Return null to indicate no response body, Spring will handle the status
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<?> handleException(Exception e, HttpServletRequest request) {
         if (isClientAbortException(e)) {
