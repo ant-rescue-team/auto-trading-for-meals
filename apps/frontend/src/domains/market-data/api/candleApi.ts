@@ -1,4 +1,13 @@
-﻿import apiClient from "@/lib/apiClient";
+import apiClient from "@/lib/apiClient";
+
+interface ApiResponse<T> {
+    success: boolean;
+    data: T;
+    error?: {
+        code: string;
+        message: string;
+    };
+}
 
 export interface CandleDto {
     time: string;
@@ -10,9 +19,14 @@ export interface CandleDto {
 }
 
 export const getCandles = async (symbolId: number, timeframe: string = "1D"): Promise<CandleDto[]> => {
-    const { data } = await apiClient.get<CandleDto[]>(
+    const { data } = await apiClient.get<ApiResponse<CandleDto[]>>(
         `/api/market-data/symbols/${symbolId}/candles`,
         { params: { timeframe } },
     );
-    return data;
+
+    if (!data?.success || !data?.data) {
+        return [];
+    }
+
+    return data.data;
 };

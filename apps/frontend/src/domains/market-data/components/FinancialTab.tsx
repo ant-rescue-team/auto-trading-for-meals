@@ -119,19 +119,37 @@ const CHART_DATA = [
 ];
 
 // --- Custom Tooltip Component for Chart ---
-const CustomChartTooltip = ({ active, payload, label }: any) => {
+type ChartTooltipEntry = {
+    name?: string;
+    value?: number | string;
+    color?: string;
+};
+
+interface ChartTooltipProps {
+    active?: boolean;
+    payload?: ChartTooltipEntry[];
+    label?: string;
+}
+
+const CustomChartTooltip = ({ active, payload, label }: ChartTooltipProps) => {
     if (active && payload && payload.length) {
         return (
             <div className="rounded-lg border border-gray-100 bg-white p-3 shadow-lg w-32">
                 <p className="mb-2 text-sm font-medium text-gray-600 border-b border-gray-100 pb-2">{label}</p>
-                {payload.map((entry: any, index: number) => (
-                    <div key={index} className="flex justify-between items-center py-1">
-                        <span className="text-xs text-gray-500">{entry.name}</span>
-                        <span className={`text-xs font-semibold`} style={{ color: entry.color }}>
-                            {entry.value.toFixed(2)}
-                        </span>
-                    </div>
-                ))}
+                {payload.map((entry, index) => {
+                    const numericValue = typeof entry.value === 'number'
+                        ? entry.value
+                        : Number(entry.value);
+
+                    return (
+                        <div key={index} className="flex justify-between items-center py-1">
+                            <span className="text-xs text-gray-500">{entry.name}</span>
+                            <span className={`text-xs font-semibold`} style={{ color: entry.color }}>
+                                {Number.isFinite(numericValue) ? numericValue.toFixed(2) : '-'}
+                            </span>
+                        </div>
+                    );
+                })}
             </div>
         );
     }

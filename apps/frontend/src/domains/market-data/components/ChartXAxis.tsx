@@ -165,7 +165,7 @@ export default function ChartXAxis({
         }
 
         return accepted.sort((a, b) => a.index - b.index);
-    }, [data, timeframe, visibleCount, width]);
+    }, [data, timeframe, visibleCount, width, mapX, padding.right]);
 
     return (
         <div

@@ -54,14 +54,15 @@ function MarketDataPageContent() {
     } = useCandles(symbolId, timeframe);
     const { data: realtimePrice } = useRealtimePrice(symbolCode);
     const isCandlesPending = isCandlesLoading || isCandlesFetching;
+    const realtimeCurrentPrice = realtimePrice?.currentPrice ?? null;
 
     const allData = React.useMemo((): CustomCandle[] => {
         const baseData = ((apiCandles || []) as CustomCandle[]).map((item) => ({ ...item }));
-        if (baseData.length === 0 || !realtimePrice?.currentPrice) {
+        if (baseData.length === 0 || !realtimeCurrentPrice) {
             return baseData;
         }
 
-        const latestPrice = Number(realtimePrice.currentPrice.replace(/,/g, "").trim());
+        const latestPrice = Number(realtimeCurrentPrice.replace(/,/g, "").trim());
         if (!Number.isFinite(latestPrice)) {
             return baseData;
         }
@@ -76,7 +77,7 @@ function MarketDataPageContent() {
         };
 
         return baseData;
-    }, [apiCandles, realtimePrice?.currentPrice]);
+    }, [apiCandles, realtimeCurrentPrice]);
 
     const [visibleCount, setVisibleCount] = useState(DEFAULT_VISIBLE_COUNT);
     const [startIndex, setStartIndex] = useState(Math.max(0, allData.length - DEFAULT_VISIBLE_COUNT));
