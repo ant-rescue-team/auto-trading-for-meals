@@ -69,3 +69,5 @@ dart_corp_map.json
 doc/*
 !doc/*.pdf
 !doc/*.xlsx
+
+jenkins_home/

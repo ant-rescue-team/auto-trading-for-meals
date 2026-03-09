@@ -1,0 +1,107 @@
+version: '3.8'
+
+services:
+  # 1. Jenkins for CI/CD
+  jenkins:
+    image: jenkins/jenkins:lts
+    container_name: jenkins
+    user: root # CI/CD 진행 시 내부에 접속하여 Docker 빌드를 하기 위한 권한
+    expose:
+      - "8080" # Jenkins 웹 UI 웹 접속 (Nginx 내부 통신용)
+      - "50000" # Jenkins Agent 연결 포트
+    volumes:
+      - ./jenkins_home:/var/jenkins_home # Jenkins 데이터 영구 저장
+      - /var/run/docker.sock:/var/run/docker.sock # 호스트의 Docker 데몬을 Jenkins에서 사용 (Docker in Docker)
+    restart: always
+    networks:
+      - app-network
+
+  # 2. PostgreSQL Database
+  postgres:
+    image: postgres:15
+    container_name: postgres
+    env_file:
+      - .env
+    expose:
+      - "5432" # 내부 네트워크 통신용
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: always
+    networks:
+      - app-network
+
+  # 3. Redis Cache
+  redis:
+    image: redis:alpine
+    container_name: redis
+    env_file:
+      - .env
+    command: redis-server --requirepass ${REDIS_PASSWORD}
+    expose:
+      - "6379" # 내부 네트워크 통신용
+    volumes:
+      - redis_data:/data
+    restart: always
+    networks:
+      - app-network
+
+  # 4. Backend
+  backend:
+    build:
+      context: ../apps/backend
+      dockerfile: Dockerfile
+    container_name: backend
+    expose:
+      - "8080" # Nginx에서 이 포트로 프록시 연결
+    env_file:
+      - ../apps/backend/.env
+    environment:
+      - DB_HOST=postgres
+      - REDIS_HOST=redis
+    depends_on:
+      - postgres
+      - redis
+    restart: always
+    networks:
+      - app-network
+
+  # 5. Frontend
+  frontend:
+    build:
+      context: ../apps/frontend
+      dockerfile: Dockerfile
+    container_name: frontend
+    expose:
+      - "3000" # Nginx에서 이 포트로 프록시 연결
+    env_file:
+      - ../apps/frontend/.env
+    restart: always
+    networks:
+      - app-network
+
+  # 6. Nginx Web Server / Reverse Proxy
+  nginx:
+    image: nginx:alpine
+    container_name: nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/conf.d:/etc/nginx/conf.d # nginx 설정 파일 마운트
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+    depends_on:
+      - backend
+      - frontend
+      - jenkins
+    restart: always
+    networks:
+      - app-network
+
+networks:
+  app-network:
+    driver: bridge
+
+volumes:
+  jenkins_home:
+  postgres_data:
+  redis_data:
