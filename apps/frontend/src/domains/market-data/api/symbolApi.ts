@@ -39,3 +39,13 @@ export const searchSymbols = async (
   );
   return response.data.data;
 };
+
+/** 종목 ID로 단건 조회 */
+export const getSymbolById = async (symbolId: number): Promise<SymbolSearchResult | null> => {
+  try {
+    const response = await apiClient.get<ApiResponse<SymbolSearchResult>>(`/api/symbols/${symbolId}`);
+    return response.data.data;
+  } catch {
+    return null;
+  }
+};

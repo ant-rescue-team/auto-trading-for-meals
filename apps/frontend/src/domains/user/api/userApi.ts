@@ -10,6 +10,7 @@ export interface UserProfile {
   id: number;
   nickname: string | null;
   provider: string;
+  lastViewedSymbolId: number | null;
 }
 
 /** 내 프로필 조회 */

@@ -7,7 +7,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -23,18 +22,28 @@ public class RealtimePriceSseService {
     private final Map<String, Map<String, SseEmitter>> emittersBySymbol = new ConcurrentHashMap<>();
 
     public Registration register(String symbolCode) {
+        String normalized = normalizeSymbol(symbolCode);
+        if (normalized == null) {
+            throw new IllegalArgumentException("symbol code is required");
+        }
+
         String emitterId = UUID.randomUUID().toString();
         SseEmitter emitter = new SseEmitter(0L);
 
-        Map<String, SseEmitter> map = emittersBySymbol.computeIfAbsent(symbolCode, key -> new ConcurrentHashMap<>());
+        Map<String, SseEmitter> map = emittersBySymbol.computeIfAbsent(normalized, key -> new ConcurrentHashMap<>());
         map.put(emitterId, emitter);
         boolean firstSubscriber = map.size() == 1;
 
-        return new Registration(symbolCode, emitterId, emitter, firstSubscriber);
+        return new Registration(normalized, emitterId, emitter, firstSubscriber);
     }
 
     public boolean unregister(String symbolCode, String emitterId) {
-        Map<String, SseEmitter> map = emittersBySymbol.get(symbolCode);
+        String normalized = normalizeSymbol(symbolCode);
+        if (normalized == null) {
+            return false;
+        }
+
+        Map<String, SseEmitter> map = emittersBySymbol.get(normalized);
         if (map == null) {
             return false;
         }
@@ -45,24 +54,41 @@ public class RealtimePriceSseService {
         }
 
         if (map.isEmpty()) {
-            emittersBySymbol.remove(symbolCode);
+            emittersBySymbol.remove(normalized);
             return true;
         }
         return false;
     }
 
     public int subscriberCount(String symbolCode) {
-        Map<String, SseEmitter> map = emittersBySymbol.get(symbolCode);
+        String normalized = normalizeSymbol(symbolCode);
+        if (normalized == null) {
+            return 0;
+        }
+
+        Map<String, SseEmitter> map = emittersBySymbol.get(normalized);
         return map == null ? 0 : map.size();
     }
 
+    public int totalSubscriberCount() {
+        return emittersBySymbol.values().stream()
+                .mapToInt(Map::size)
+                .sum();
+    }
+
     public void publishFromRedis(String symbolCode) {
-        Optional<RealtimePriceDto> dto = realtimePriceRedisService.getBySymbol(symbolCode);
-        dto.ifPresent(value -> broadcast(symbolCode, "price", value, null));
+        String normalized = normalizeSymbol(symbolCode);
+        if (normalized == null) {
+            return;
+        }
+
+        Optional<RealtimePriceDto> dto = realtimePriceRedisService.getBySymbol(normalized);
+        dto.ifPresent(value -> broadcast(normalized, "price", value, null));
     }
 
     public void sendSystem(SseEmitter emitter, String type, String symbolCode, String message) {
-        sendToEmitter(emitter, type, envelope(type, symbolCode, null, message));
+        String normalized = normalizeSymbol(symbolCode);
+        sendToEmitter(emitter, type, envelope(type, normalized == null ? "" : normalized, null, message));
     }
 
     private void broadcast(String symbolCode, String type, RealtimePriceDto dto, String message) {
@@ -97,12 +123,22 @@ public class RealtimePriceSseService {
         try {
             emitter.send(SseEmitter.event().name(eventName).data(payload));
             return true;
-        } catch (IOException | IllegalStateException e) {
+        } catch (Exception e) {
             log.debug("[RealtimePriceSseService] send failed: {}", e.getMessage());
             return false;
         }
     }
 
+    private String normalizeSymbol(String symbolCode) {
+        if (symbolCode == null) {
+            return null;
+        }
+
+        String normalized = symbolCode.trim().toUpperCase();
+        return normalized.isEmpty() ? null : normalized;
+    }
+
     public record Registration(String symbolCode, String emitterId, SseEmitter emitter, boolean firstSubscriber) {
     }
 }
+

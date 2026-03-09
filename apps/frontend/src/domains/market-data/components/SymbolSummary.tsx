@@ -1,23 +1,14 @@
 'use client';
 
 import { useMemo } from 'react';
-import { useSearchParams } from 'next/navigation';
 import { Star } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
 
 import InfoTooltip from '@/components/ui/InfoTooltip';
-import useWatchlist from '@/domains/market-data/watchlist/hooks/useWatchlist';
-import MOCK_PRICE_DATA from '@/domains/market-data/watchlist/mock/mockPriceData.json';
-import { useRealtimePrice } from '@/domains/market-data/hooks/useRealtimePrice';
+import { getSymbolById } from '@/domains/market-data/api/symbolApi';
 import { useCandles } from '@/domains/market-data/hooks/useCandles';
-
-type MockPriceInfo = {
-  name: string;
-  sector: string;
-  price: number;
-  changeRate: number;
-};
-
-const mockDataMap = MOCK_PRICE_DATA as Record<string, MockPriceInfo>;
+import { useRealtimePrice } from '@/domains/market-data/hooks/useRealtimePrice';
+import useWatchlist from '@/domains/market-data/watchlist/hooks/useWatchlist';
 
 const parseNumber = (value: string | number | null | undefined): number => {
   if (value === null || value === undefined) {
@@ -44,21 +35,32 @@ const parseCandleTime = (time: string): Date => {
 };
 
 interface SymbolSummaryProps {
+  symbolId: number;
+  symbolCode?: string;
+  symbolName?: string;
   show52w?: boolean;
 }
 
-export default function SymbolSummary({ show52w = true }: SymbolSummaryProps) {
-  const searchParams = useSearchParams();
+export default function SymbolSummary({
+  symbolId,
+  symbolCode,
+  symbolName,
+  show52w = true,
+}: SymbolSummaryProps) {
+  const normalizedSymbolCode = (symbolCode ?? '').trim().toUpperCase();
+  const { data: symbolInfo } = useQuery({
+    queryKey: ['symbol-info', symbolId],
+    queryFn: () => getSymbolById(symbolId),
+    enabled: Number.isFinite(symbolId) && symbolId > 0,
+    staleTime: 5 * 60 * 1000,
+  });
 
-  const symbolCode = searchParams.get('symbol') || searchParams.get('code') || '005930';
-  const symbolIdStr = searchParams.get('symbol_id') || searchParams.get('id');
-  const symbolId = symbolIdStr ? parseInt(symbolIdStr, 10) : 1;
-  const urlName = searchParams.get('name');
+  const { data: realtimePrice } = useRealtimePrice(symbolId);
+  const apiSymbolCode = symbolInfo?.code?.trim().toUpperCase() ?? '';
+  const resolvedSymbolCode = normalizedSymbolCode || apiSymbolCode || realtimePrice?.symbol || '-';
+  const resolvedSymbolName = symbolName || symbolInfo?.name || `종목 ${symbolId}`;
+  const resolvedSector = symbolInfo?.sector || '-';
 
-  const mockInfo = mockDataMap[symbolCode] || mockDataMap['005930'];
-  const symbolName = urlName || mockInfo.name;
-
-  const { data: realtimePrice } = useRealtimePrice(symbolCode);
   const {
     data: dailyCandles,
     isLoading: isDailyCandlesLoading,
@@ -66,8 +68,7 @@ export default function SymbolSummary({ show52w = true }: SymbolSummaryProps) {
     isPlaceholderData: isDailyCandlesPlaceholder,
   } = useCandles(symbolId, '1D');
   const { watchlistItemList, addItem, removeItem } = useWatchlist();
-
-  const isFavorite = watchlistItemList.some((item) => item.symbolCode === symbolCode);
+  const isFavorite = watchlistItemList.some((item) => item.symbolId === symbolId);
 
   const handleToggleFavorite = () => {
     if (isFavorite) {
@@ -78,13 +79,16 @@ export default function SymbolSummary({ show52w = true }: SymbolSummaryProps) {
   };
 
   const hasRealtime = !!(realtimePrice && realtimePrice.currentPrice);
+  const latestDaily = dailyCandles?.[0];
+  const fallbackPrice = latestDaily?.close ?? 0;
+  const fallbackAmount =
+    latestDaily && Number.isFinite(latestDaily.open) ? latestDaily.close - latestDaily.open : 0;
+  const fallbackRate =
+    latestDaily && latestDaily.open !== 0 ? (fallbackAmount / latestDaily.open) * 100 : 0;
 
   const currentPrice = hasRealtime
     ? parseNumber(realtimePrice?.currentPrice)
-    : mockInfo.price;
-
-  const fallbackRate = mockInfo.changeRate;
-  const fallbackAmount = Math.round((mockInfo.price * fallbackRate) / 100);
+    : fallbackPrice;
 
   const changeRate = hasRealtime
     ? parseNumber(realtimePrice?.changeRate)
@@ -163,12 +167,12 @@ export default function SymbolSummary({ show52w = true }: SymbolSummaryProps) {
                 }`}
               />
             </button>
-            <h1 className="text-2xl font-bold tracking-tight text-gray-900">{symbolName}</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-gray-900">{resolvedSymbolName}</h1>
             <span className="rounded border border-gray-300 px-2 py-0.5 text-sm font-medium tracking-wider text-gray-600">
-              {symbolCode}
+              {resolvedSymbolCode}
             </span>
             <span className="rounded bg-gray-900 px-2 py-0.5 text-sm font-medium text-white">
-              {mockInfo.sector}
+              {resolvedSector}
             </span>
           </div>
 

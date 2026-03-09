@@ -30,4 +30,9 @@ public class SymbolController {
         Pageable pageable = PageRequest.of(page, size);
         return ApiResponse.success(symbolSearchService.searchSymbols(keyword, market, pageable));
     }
+
+    @GetMapping("/{symbolId}")
+    public ApiResponse<SymbolSearchResponse> getSymbolById(@PathVariable Long symbolId) {
+        return ApiResponse.success(symbolSearchService.getSymbolById(symbolId));
+    }
 }

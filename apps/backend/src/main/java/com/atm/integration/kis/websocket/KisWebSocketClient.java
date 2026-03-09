@@ -44,8 +44,10 @@ public class KisWebSocketClient {
 
     private final HttpClient httpClient = HttpClient.newHttpClient();
     private final Set<String> subscriptions = ConcurrentHashMap.newKeySet();
+    private final Set<String> unknownRealtimeTrIds = ConcurrentHashMap.newKeySet();
     private final AtomicBoolean reconnecting = new AtomicBoolean(false);
     private final Object connectLock = new Object();
+    private final Object approvalLock = new Object();
 
     private volatile WebSocket webSocket;
     private volatile String approvalKey;
@@ -134,7 +136,6 @@ public class KisWebSocketClient {
             }
 
             try {
-                log.info("[KisWebSocketClient] Connecting to {}", wsUrl);
                 WebSocket socket = httpClient.newWebSocketBuilder()
                         .connectTimeout(Duration.ofSeconds(10))
                         .buildAsync(URI.create(wsUrl), new KisWebSocketListener())
@@ -168,9 +169,13 @@ public class KisWebSocketClient {
                         new WsHeader(getApprovalKey(), custType, trType, "utf-8"),
                         new WsBody(new WsInput(trId, symbolCode))
                 ));
-                socket.sendText(request, true).join();
-                log.info("[KisWebSocketClient] WS {} sent. trId={} symbol={}",
-                        "1".equals(trType) ? "subscribe" : "unsubscribe", trId, symbolCode);
+                socket.sendText(request, true)
+                        .whenComplete((ignored, ex) -> {
+                            if (ex != null) {
+                                log.warn("[KisWebSocketClient] Subscription send failed. trId={} trType={} symbol={} message={}",
+                                        trId, trType, symbolCode, ex.getMessage());
+                            }
+                        });
             } catch (Exception e) {
                 log.warn("[KisWebSocketClient] Subscription send failed. trId={} trType={} symbol={} message={}",
                         trId, trType, symbolCode, e.getMessage());
@@ -199,14 +204,13 @@ public class KisWebSocketClient {
             return approvalKey;
         }
 
-        synchronized (connectLock) {
+        synchronized (approvalLock) {
             if (approvalKey != null && Instant.now().isBefore(approvalKeyExpiresAt)) {
                 return approvalKey;
             }
 
             approvalKey = kisAuthClient.issueApprovalKey();
             approvalKeyExpiresAt = Instant.now().plus(Duration.ofHours(23));
-            log.info("[KisWebSocketClient] Approval key issued.");
             return approvalKey;
         }
     }
@@ -253,7 +257,6 @@ public class KisWebSocketClient {
                 return;
             }
 
-            log.debug("[KisWebSocketClient] WS control. trId={} rtCd={} msg={}", trId, rtCd, msg);
         } catch (Exception e) {
             log.debug("[KisWebSocketClient] WS json parse skipped: {}", e.getMessage());
         }
@@ -267,6 +270,11 @@ public class KisWebSocketClient {
 
         if (isIndexTradeTrId(trId)) {
             handleIndexRealtimeData(dataCountRaw, payload);
+            return;
+        }
+
+        if (unknownRealtimeTrIds.add(trId)) {
+            log.warn("[KisWebSocketClient] Unsupported realtime trId={} dataCount={}", trId, dataCountRaw);
         }
     }
 
@@ -290,7 +298,7 @@ public class KisWebSocketClient {
         for (int i = 0; i < targetRecords; i++) {
             int offset = i * recordSize;
             RealtimePriceDto dto = RealtimePriceDto.builder()
-                    .symbol(readField(fields, offset + 0))
+                    .symbol(normalizeIncomingSymbol(readField(fields, offset + 0)))
                     .tradeTime(readField(fields, offset + 1))
                     .currentPrice(readField(fields, offset + 2))
                     .changeSign(readField(fields, offset + 3))
@@ -327,8 +335,8 @@ public class KisWebSocketClient {
 
         for (int i = 0; i < targetRecords; i++) {
             int offset = i * recordSize;
-            String indexCode = readField(fields, offset + 0);
-            if (indexCode.isBlank()) {
+            String indexCode = normalizeIncomingSymbol(readField(fields, offset + 0));
+            if (indexCode == null || indexCode.isBlank()) {
                 continue;
             }
 
@@ -374,14 +382,33 @@ public class KisWebSocketClient {
         if (index < 0 || index >= fields.length) {
             return "";
         }
-        return fields[index];
+        String value = fields[index];
+        return value == null ? "" : value.trim();
+    }
+
+    private String normalizeIncomingSymbol(String symbolCode) {
+        if (symbolCode == null) {
+            return null;
+        }
+
+        String normalized = symbolCode.trim().toUpperCase();
+        if (normalized.isEmpty()) {
+            return null;
+        }
+
+        if (normalized.length() == 7 && normalized.startsWith("A")) {
+            normalized = normalized.substring(1);
+        }
+
+        return normalized;
     }
 
     private String normalizeSymbol(String symbolCode) {
-        if (symbolCode == null || symbolCode.isBlank()) {
+        String normalized = normalizeIncomingSymbol(symbolCode);
+        if (normalized == null) {
             throw new IllegalArgumentException("symbol code is required");
         }
-        return symbolCode.trim().toUpperCase();
+        return normalized;
     }
 
     private boolean isIndexCode(String symbolCode) {
@@ -396,7 +423,6 @@ public class KisWebSocketClient {
         public void onOpen(WebSocket webSocket) {
             WebSocket.Listener.super.onOpen(webSocket);
             KisWebSocketClient.this.webSocket = webSocket;
-            log.info("[KisWebSocketClient] WebSocket opened.");
             webSocket.request(1);
 
             for (String symbol : subscriptions) {

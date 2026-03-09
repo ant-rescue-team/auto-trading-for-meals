@@ -1,26 +1,41 @@
 package com.atm.global.exception;
 
 import com.atm.global.dto.ApiResponse;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.HandlerMapping;
+
+import java.util.Set;
 
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
     @ExceptionHandler(BusinessException.class)
-    public ResponseEntity<ApiResponse<Void>> handleBusinessException(BusinessException e) {
-        log.error("BusinessException", e);
+    public ResponseEntity<?> handleBusinessException(BusinessException e, HttpServletRequest request) {
         ErrorCode errorCode = e.getErrorCode();
+        if (isSseRequest(request)) {
+            log.warn("BusinessException on SSE. uri={} code={}", request.getRequestURI(), errorCode.getCode());
+            return ResponseEntity.status(errorCode.getStatus()).build();
+        }
+
+        log.error("BusinessException", e);
         return ResponseEntity.status(errorCode.getStatus())
                 .body(ApiResponse.error(errorCode.getCode(), errorCode.getMessage()));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<ApiResponse<Void>> handleValidationException(MethodArgumentNotValidException e) {
+    public ResponseEntity<?> handleValidationException(MethodArgumentNotValidException e, HttpServletRequest request) {
+        if (isSseRequest(request)) {
+            log.warn("ValidationException on SSE. uri={} message={}", request.getRequestURI(), e.getMessage());
+            return ResponseEntity.badRequest().build();
+        }
+
         log.error("ValidationException", e);
         String errorMessage = e.getBindingResult().getAllErrors().get(0).getDefaultMessage();
         return ResponseEntity.badRequest()
@@ -28,9 +43,55 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<ApiResponse<Void>> handleException(Exception e) {
+    public ResponseEntity<?> handleException(Exception e, HttpServletRequest request) {
+        if (isClientAbortException(e)) {
+            log.debug("Client disconnected. uri={} message={}", request.getRequestURI(), e.getMessage());
+            return ResponseEntity.noContent().build();
+        }
+
+        if (isSseRequest(request)) {
+            log.warn("Unhandled exception on SSE. uri={} message={}", request.getRequestURI(), e.getMessage());
+            return ResponseEntity.internalServerError().build();
+        }
+
         log.error("Exception", e);
         return ResponseEntity.internalServerError()
-                .body(ApiResponse.error("SYS-001", "서버 내부 오류가 발생했습니다."));
+                .body(ApiResponse.error("SYS-001", "An internal server error occurred."));
+    }
+
+    private boolean isSseRequest(HttpServletRequest request) {
+        String accept = request.getHeader("Accept");
+        if (accept != null && accept.contains(MediaType.TEXT_EVENT_STREAM_VALUE)) {
+            return true;
+        }
+
+        Object producible = request.getAttribute(HandlerMapping.PRODUCIBLE_MEDIA_TYPES_ATTRIBUTE);
+        if (producible instanceof Set<?> mediaTypes) {
+            for (Object mediaType : mediaTypes) {
+                if (mediaType instanceof MediaType value && value.includes(MediaType.TEXT_EVENT_STREAM)) {
+                    return true;
+                }
+            }
+        }
+
+        String uri = request.getRequestURI();
+        return uri != null && uri.contains("/api/market-data/realtime/sse");
+    }
+
+    private boolean isClientAbortException(Throwable throwable) {
+        Throwable current = throwable;
+        while (current != null) {
+            String message = current.getMessage();
+            if (message != null) {
+                String lower = message.toLowerCase();
+                if (lower.contains("broken pipe")
+                        || lower.contains("connection reset by peer")
+                        || message.contains("현재 연결은 사용자의 호스트 시스템의 소프트웨어")) {
+                    return true;
+                }
+            }
+            current = current.getCause();
+        }
+        return false;
     }
 }

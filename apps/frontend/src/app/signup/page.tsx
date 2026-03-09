@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import { checkNickname, updateNickname } from '@/domains/user/api/userApi';
 import Image from 'next/image';
 
+const DEFAULT_SYMBOL_ID = 782;
+
 export default function SignupPage() {
   const router = useRouter();
   const [nickname, setNickname] = useState('');
@@ -35,7 +37,7 @@ export default function SignupPage() {
       }
 
       await updateNickname(trimmed);
-      router.replace('/market-data');
+      router.replace(`/market-data?symbol_id=${DEFAULT_SYMBOL_ID}`);
     } catch {
       setError('닉네임 설정 중 오류가 발생했습니다. 다시 시도해주세요.');
     } finally {

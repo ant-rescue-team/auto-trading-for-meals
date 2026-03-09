@@ -1,8 +1,10 @@
 package com.atm.domain.marketdata.controller;
 
+import com.atm.domain.marketdata.MarketDataCommonSymbols;
 import com.atm.domain.marketdata.dto.response.RealtimePriceDto;
 import com.atm.domain.marketdata.service.RealtimePriceRedisService;
 import com.atm.domain.marketdata.sse.RealtimePriceSseService;
+import com.atm.domain.user.service.UserService;
 import com.atm.domain.symbol.repository.SymbolRepository;
 import com.atm.global.dto.ApiResponse;
 import com.atm.integration.kis.client.KisCurrentPriceClient;
@@ -12,6 +14,7 @@ import com.atm.integration.kis.websocket.KisWebSocketClient;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -37,20 +40,31 @@ public class MarketDataRealtimeController {
     private final KisIndexPriceClient kisIndexPriceClient;
     private final KisMarketDataMapper kisMarketDataMapper;
     private final SymbolRepository symbolRepository;
+    private final UserService userService;
 
     @GetMapping(value = "/sse", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter stream(@RequestParam String code) {
-        String normalized = normalizeCode(code);
+    public SseEmitter stream(
+            @AuthenticationPrincipal Long userId,
+            @RequestParam(name = "symbol_id") Long symbolId) {
+        String normalized = resolveCodeBySymbolId(symbolId);
+        userService.updateLastViewedSymbol(userId, symbolId);
+        return openEmitter(normalized);
+    }
+
+    private SseEmitter openEmitter(String normalized) {
         RealtimePriceSseService.Registration registration = realtimePriceSseService.register(normalized);
-
-        if (registration.firstSubscriber()) {
-            kisWebSocketClient.subscribe(normalized);
-        }
-
+        // Always request subscribe; websocket client de-duplicates internally by symbol key.
+        kisWebSocketClient.subscribe(normalized);
         Runnable cleanup = () -> {
-            boolean noSubscribers = realtimePriceSseService.unregister(normalized, registration.emitterId());
+            realtimePriceSseService.unregister(normalized, registration.emitterId());
+            int subscribers = realtimePriceSseService.subscriberCount(normalized);
+            boolean noSubscribers = subscribers == 0;
             if (noSubscribers) {
                 kisWebSocketClient.unsubscribe(normalized);
+            }
+
+            if (realtimePriceSseService.totalSubscriberCount() == 0) {
+                kisWebSocketClient.disconnect();
             }
         };
 
@@ -103,24 +117,48 @@ public class MarketDataRealtimeController {
     }
 
     @GetMapping("/symbols/{symbolId}/price")
-    public ApiResponse<RealtimePriceDto> getCachedPriceBySymbolId(@PathVariable Long symbolId) {
-        return symbolRepository.findById(symbolId)
-                .map(symbol -> {
-                    refreshFromApiIfStale(symbol.getCode(), Duration.ofSeconds(15));
-                    return realtimePriceRedisService.getBySymbol(symbol.getCode())
-                            .map(ApiResponse::success)
-                            .orElseGet(() -> ApiResponse.error(
-                                    "REALTIME_NOT_FOUND",
-                                    "No realtime data in redis for symbolId=" + symbolId + ", code=" + symbol.getCode()));
-                })
-                .orElseGet(() -> ApiResponse.error("SYMBOL_NOT_FOUND", "Symbol not found: " + symbolId));
+    public ApiResponse<RealtimePriceDto> getCachedPriceBySymbolId(
+            @AuthenticationPrincipal Long userId,
+            @PathVariable Long symbolId) {
+        try {
+            String code = resolveCodeBySymbolId(symbolId);
+            userService.updateLastViewedSymbol(userId, symbolId);
+            refreshFromApiIfStale(code, Duration.ofSeconds(15));
+            return realtimePriceRedisService.getBySymbol(code)
+                    .map(ApiResponse::success)
+                    .orElseGet(() -> ApiResponse.error(
+                            "REALTIME_NOT_FOUND",
+                            "No realtime data in redis for symbolId=" + symbolId + ", code=" + code));
+        } catch (IllegalArgumentException e) {
+            return ApiResponse.error("SYMBOL_NOT_FOUND", e.getMessage());
+        }
     }
 
     private String normalizeCode(String code) {
         if (code == null || code.isBlank()) {
             throw new IllegalArgumentException("code is required");
         }
-        return code.trim().toUpperCase();
+        String normalized = code.trim().toUpperCase();
+        if (normalized.length() == 7 && normalized.startsWith("A")) {
+            normalized = normalized.substring(1);
+        }
+        return normalized;
+    }
+
+    private String resolveCodeBySymbolId(Long symbolId) {
+        if (symbolId == null || symbolId <= 0) {
+            throw new IllegalArgumentException("symbol_id is required");
+        }
+
+        Optional<String> commonIndexCode = MarketDataCommonSymbols.resolveIndexCode(symbolId)
+                .map(this::normalizeCode);
+        if (commonIndexCode.isPresent()) {
+            return commonIndexCode.get();
+        }
+
+        return symbolRepository.findById(symbolId)
+                .map(symbol -> normalizeCode(symbol.getCode()))
+                .orElseThrow(() -> new IllegalArgumentException("symbol not found: " + symbolId));
     }
 
     private void refreshFromApiIfStale(String code, Duration maxAge) {

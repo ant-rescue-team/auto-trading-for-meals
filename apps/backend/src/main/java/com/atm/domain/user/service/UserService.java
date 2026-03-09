@@ -18,7 +18,7 @@ public class UserService {
     public UserProfileResponse getMyProfile(Long userId) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new BusinessException(UserErrorCode.USER_NOT_FOUND));
-        return new UserProfileResponse(user.getId(), user.getNickname(), user.getProvider());
+        return new UserProfileResponse(user.getId(), user.getNickname(), user.getProvider(), user.getLastViewedSymbolId());
     }
 
     public boolean isNicknameDuplicate(String nickname) {
@@ -36,5 +36,15 @@ public class UserService {
 
         user.updateNickname(nickname);
 
+    }
+
+    @Transactional
+    public void updateLastViewedSymbol(Long userId, Long symbolId) {
+        if (userId == null || symbolId == null || symbolId <= 0) {
+            return;
+        }
+
+        userRepository.findById(userId)
+                .ifPresent(user -> user.updateLastViewedSymbolId(symbolId));
     }
 }

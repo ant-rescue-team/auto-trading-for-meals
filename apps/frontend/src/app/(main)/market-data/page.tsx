@@ -16,8 +16,9 @@ import ChartControlBar from "@/domains/market-data/components/ChartControlBar";
 import { CustomCandle } from "@/domains/market-data/components/MainChart";
 import { useCandles } from "@/domains/market-data/hooks/useCandles";
 import { useRealtimePrice } from "@/domains/market-data/hooks/useRealtimePrice";
+import { useAuthStore } from "@/domains/auth/store/authStore";
 
-const DEFAULT_SYMBOL_ID = 942;
+const DEFAULT_SYMBOL_ID = 782;
 const DEFAULT_VISIBLE_COUNT = 60;
 const MIN_VISIBLE_COUNT = 20;
 const MAX_VISIBLE_COUNT = 240;
@@ -41,18 +42,24 @@ export default function MarketDataPage() {
 
 function MarketDataPageContent() {
     const searchParams = useSearchParams();
-    const symbolCode = searchParams.get("symbol") || searchParams.get("code") || "005930";
+    const user = useAuthStore((state) => state.user);
+    const fallbackSymbolId =
+        typeof user?.lastViewedSymbolId === "number" && user.lastViewedSymbolId > 0
+            ? user.lastViewedSymbolId
+            : DEFAULT_SYMBOL_ID;
     const symbolIdParam = Number(searchParams.get("symbol_id") ?? searchParams.get("id"));
     const symbolId = Number.isFinite(symbolIdParam) && symbolIdParam > 0
         ? symbolIdParam
-        : DEFAULT_SYMBOL_ID;
+        : fallbackSymbolId;
+    const symbolCodeParam = searchParams.get("symbol") ?? searchParams.get("code") ?? undefined;
+    const symbolNameParam = searchParams.get("name") ?? undefined;
     const [timeframe, setTimeframe] = useState<TimeframeType>("1D");
     const {
         data: apiCandles,
         isLoading: isCandlesLoading,
         isFetching: isCandlesFetching,
     } = useCandles(symbolId, timeframe);
-    const { data: realtimePrice } = useRealtimePrice(symbolCode);
+    const { data: realtimePrice } = useRealtimePrice(symbolId);
     const isCandlesPending = isCandlesLoading || isCandlesFetching;
     const realtimeCurrentPrice = realtimePrice?.currentPrice ?? null;
 
@@ -245,7 +252,12 @@ function MarketDataPageContent() {
             <main className="flex flex-1 overflow-hidden">
                 <section className="flex min-h-0 flex-1 flex-col overflow-y-auto border-r border-gray-200 bg-white">
                     <React.Suspense fallback={<div className="h-[200px] w-full animate-pulse bg-gray-100" />}>
-                        <SymbolSummary show52w={!isChartPending} />
+                        <SymbolSummary
+                            symbolId={symbolId}
+                            symbolCode={symbolCodeParam}
+                            symbolName={symbolNameParam}
+                            show52w={!isChartPending}
+                        />
                     </React.Suspense>
 
                     <div ref={chartContainerRef} className={chartSurfaceClassName}>

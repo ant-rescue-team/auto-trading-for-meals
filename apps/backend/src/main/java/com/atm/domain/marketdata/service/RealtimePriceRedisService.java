@@ -23,13 +23,18 @@ public class RealtimePriceRedisService {
     private final StringRedisTemplate stringRedisTemplate;
 
     public void save(RealtimePriceDto dto) {
-        if (dto == null || dto.getSymbol() == null || dto.getSymbol().isBlank()) {
+        if (dto == null) {
             return;
         }
 
-        String key = buildKey(dto.getSymbol());
+        String symbol = normalizeSymbol(dto.getSymbol());
+        if (symbol == null) {
+            return;
+        }
+
+        String key = buildKey(symbol);
         Map<String, String> payload = new HashMap<>();
-        payload.put("symbol", dto.getSymbol());
+        payload.put("symbol", symbol);
         payload.put("businessDate", emptyToBlank(dto.getBusinessDate()));
         payload.put("tradeTime", emptyToBlank(dto.getTradeTime()));
         payload.put("currentPrice", emptyToBlank(dto.getCurrentPrice()));
@@ -45,7 +50,12 @@ public class RealtimePriceRedisService {
     }
 
     public Optional<RealtimePriceDto> getBySymbol(String symbolCode) {
-        String key = buildKey(symbolCode);
+        String normalized = normalizeSymbol(symbolCode);
+        if (normalized == null) {
+            return Optional.empty();
+        }
+
+        String key = buildKey(normalized);
         Map<Object, Object> entries = stringRedisTemplate.opsForHash().entries(key);
         if (entries.isEmpty()) {
             return Optional.empty();
@@ -66,7 +76,11 @@ public class RealtimePriceRedisService {
     }
 
     public void deleteBySymbol(String symbolCode) {
-        stringRedisTemplate.delete(buildKey(symbolCode));
+        String normalized = normalizeSymbol(symbolCode);
+        if (normalized == null) {
+            return;
+        }
+        stringRedisTemplate.delete(buildKey(normalized));
     }
 
     private String buildKey(String symbolCode) {
@@ -80,5 +94,14 @@ public class RealtimePriceRedisService {
 
     private String emptyToBlank(String value) {
         return value == null ? "" : value;
+    }
+
+    private String normalizeSymbol(String symbolCode) {
+        if (symbolCode == null) {
+            return null;
+        }
+
+        String normalized = symbolCode.trim().toUpperCase();
+        return normalized.isEmpty() ? null : normalized;
     }
 }

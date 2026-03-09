@@ -5,31 +5,7 @@ import {
   addWatchlistItem,
   removeWatchlistItem,
   WatchlistItemResponse,
-  WatchlistApiItem,
 } from '@/domains/market-data/watchlist/api/watchlistApi';
-import MOCK_PRICE_DATA from '@/domains/market-data/watchlist/mock/mockPriceData.json';
-
-/** 가격 Mock 데이터 타입 */
-interface MockPriceInfo {
-  sector: string;
-  price: number;
-  changeRate: number;
-}
-
-const mockPriceMap = MOCK_PRICE_DATA as Record<string, MockPriceInfo>;
-
-/** API 응답에 가격 mock 데이터를 매핑 */
-const enrichWithPriceData = (apiItems: WatchlistApiItem[]): WatchlistItemResponse[] => {
-  return apiItems.map((item) => {
-    const priceInfo = mockPriceMap[item.symbolCode];
-    return {
-      ...item,
-      sector: priceInfo?.sector ?? '-',
-      price: priceInfo?.price ?? 0,
-      changeRate: priceInfo?.changeRate ?? 0,
-    };
-  });
-};
 
 interface WatchlistState {
   watchlistItemList: WatchlistItemResponse[];
@@ -43,20 +19,25 @@ interface WatchlistState {
 /**
  * 관심종목 상태 관리
  * - 종목 목록: 백엔드 API에서 조회
- * - 가격/등락률/섹터: mock 데이터에서 보충 (나중에 시세 API 연동 시 교체)
+ * - 가격/등락률/섹터: 시세 API 연동 전까지 기본값 사용
  */
 const useWatchlist = create<WatchlistState>((set, get) => ({
   watchlistItemList: [],
   isLoading: false,
   error: null,
 
-  /** 관심종목 목록 조회 (백엔드 API + 가격 mock 데이터 매핑) */
+  /** 관심종목 목록 조회 */
   fetchItems: async () => {
     set({ isLoading: true, error: null });
     try {
       const apiItems = await fetchWatchlistItems();
-      const enrichedItems = enrichWithPriceData(apiItems);
-      set({ watchlistItemList: enrichedItems, isLoading: false });
+      const normalizedItems: WatchlistItemResponse[] = apiItems.map((item) => ({
+        ...item,
+        sector: '-',
+        price: 0,
+        changeRate: 0,
+      }));
+      set({ watchlistItemList: normalizedItems, isLoading: false });
     } catch (error) {
       console.error('[useWatchlist] 관심종목 조회 실패:', error);
       set({ error: '관심종목을 불러올 수 없습니다.', isLoading: false });

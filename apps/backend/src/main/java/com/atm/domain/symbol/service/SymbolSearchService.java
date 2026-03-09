@@ -4,6 +4,7 @@ package com.atm.domain.symbol.service;
 import com.atm.domain.symbol.dto.SymbolSearchResponse;
 import com.atm.domain.symbol.enums.Market;
 import com.atm.domain.symbol.exception.SymbolErrorCode;
+import com.atm.domain.symbol.repository.SymbolRepository;
 import com.atm.domain.symbol.repository.SymbolRepositoryCustom;
 import com.atm.global.exception.BusinessException;
 import lombok.RequiredArgsConstructor;
@@ -18,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class SymbolSearchService {
 
     private final SymbolRepositoryCustom symbolRepositoryCustom;
+    private final SymbolRepository symbolRepository;
 
     public Page<SymbolSearchResponse> searchSymbols(String keyword, String marketStr, Pageable pageable) {
         if (keyword == null || keyword.isBlank()) {
@@ -35,5 +37,11 @@ public class SymbolSearchService {
 
         return symbolRepositoryCustom.searchSymbols(keyword, market, pageable)
                 .map(SymbolSearchResponse::from);
+    }
+
+    public SymbolSearchResponse getSymbolById(Long symbolId) {
+        return symbolRepository.findById(symbolId)
+                .map(SymbolSearchResponse::from)
+                .orElseThrow(() -> new BusinessException(SymbolErrorCode.SYMBOL_NOT_FOUND));
     }
 }

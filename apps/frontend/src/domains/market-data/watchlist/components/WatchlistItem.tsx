@@ -1,6 +1,6 @@
 'use client';
 
-import { Star, TrendingUp, TrendingDown } from 'lucide-react';
+import { Star } from 'lucide-react';
 
 interface WatchlistItemProps {
   symbolName: string;
@@ -26,24 +26,19 @@ export default function WatchlistItem({
   onToggleFavorite,
   onClick,
 }: WatchlistItemProps) {
-  /** 등락률에 따른 색상 (빨강=상승, 파랑=하락) */
   const getChangeColor = (rate: number) => {
     if (rate > 0) return 'text-[var(--color-positive)]';
     if (rate < 0) return 'text-[var(--color-negative)]';
     return 'text-gray-400';
   };
 
-  /** 등락률 표시 포맷 */
   const formatChangeRate = (rate: number) => {
-    const arrow = rate > 0 ? '↗' : rate < 0 ? '↘' : '';
+    const arrow = rate > 0 ? '▲' : rate < 0 ? '▼' : '';
     const sign = rate > 0 ? '+' : '';
     return `${arrow} ${sign}${rate.toFixed(2)}%`;
   };
 
-  /** 가격 포맷 (천 단위 콤마) */
-  const formatPrice = (price: number) => {
-    return price.toLocaleString();
-  };
+  const formatPrice = (value: number) => value.toLocaleString();
 
   return (
     <div
@@ -54,7 +49,6 @@ export default function WatchlistItem({
           : 'hover:bg-[var(--color-oatmeal-green)]/30'
       }`}
     >
-      {/* Left: Star + Symbol Info */}
       <div className="flex min-w-0 items-center gap-2.5">
         <button
           onClick={(e) => {
@@ -86,7 +80,6 @@ export default function WatchlistItem({
         </div>
       </div>
 
-      {/* Right: Price & Change */}
       <div className="ml-3 flex shrink-0 flex-col items-end">
         <span className="text-sm font-bold text-gray-800">{formatPrice(price)}</span>
         <span className={`mt-0.5 text-[11px] font-medium ${getChangeColor(changeRate)}`}>

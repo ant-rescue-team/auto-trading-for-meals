@@ -1,19 +1,39 @@
 "use client";
 
 import indicesData from "@/domains/market-data/mock/indicesData.json";
+import { MARKET_INDEX_SYMBOL_IDS } from "@/domains/market-data/constants/marketSymbols";
 import { useRealtimePrice } from "@/domains/market-data/hooks/useRealtimePrice";
 
 type IndexCard = {
   name: string;
   code: string;
+  symbolId: number;
   fallbackValue: number;
   fallbackRate: number;
 };
 
 const INDEX_CARDS: IndexCard[] = [
-  { name: "KOSPI", code: "0001", fallbackValue: indicesData[0].value, fallbackRate: indicesData[0].changeRate },
-  { name: "KOSDAQ", code: "1001", fallbackValue: indicesData[1].value, fallbackRate: indicesData[1].changeRate },
-  { name: "KOSPI200", code: "2001", fallbackValue: indicesData[2].value, fallbackRate: indicesData[2].changeRate },
+  {
+    name: "KOSPI",
+    code: "0001",
+    symbolId: MARKET_INDEX_SYMBOL_IDS.KOSPI,
+    fallbackValue: indicesData[0].value,
+    fallbackRate: indicesData[0].changeRate,
+  },
+  {
+    name: "KOSDAQ",
+    code: "1001",
+    symbolId: MARKET_INDEX_SYMBOL_IDS.KOSDAQ,
+    fallbackValue: indicesData[1].value,
+    fallbackRate: indicesData[1].changeRate,
+  },
+  {
+    name: "KOSPI200",
+    code: "2001",
+    symbolId: MARKET_INDEX_SYMBOL_IDS.KOSPI200,
+    fallbackValue: indicesData[2].value,
+    fallbackRate: indicesData[2].changeRate,
+  },
 ];
 
 const parseNumber = (value: string | number | null | undefined): number | null => {
@@ -48,7 +68,7 @@ const getChangeColor = (rate: number) => {
 };
 
 function IndexCardItem({ card }: { card: IndexCard }) {
-  const { data } = useRealtimePrice(card.code);
+  const { data } = useRealtimePrice(card.symbolId);
 
   const value = parseNumber(data?.currentPrice) ?? card.fallbackValue;
   const changeRate = parseNumber(data?.changeRate) ?? card.fallbackRate;

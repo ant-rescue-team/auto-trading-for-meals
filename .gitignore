@@ -64,3 +64,8 @@ information/*
 !information/README.md
 # Scripts scripts/seed
 dart_corp_map.json
+
+# docs
+doc/*
+!doc/*.pdf
+!doc/*.xlsx

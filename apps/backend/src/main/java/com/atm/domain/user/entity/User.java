@@ -29,6 +29,9 @@ public class User extends BaseTimeEntity {
     @Column(name = "is_deleted", nullable = false)
     private boolean isDeleted = false;
 
+    @Column(name = "last_viewed_symbol_id")
+    private Long lastViewedSymbolId;
+
     @Builder
     public User(String socialId, String provider) {
         this.socialId = socialId;
@@ -37,5 +40,9 @@ public class User extends BaseTimeEntity {
 
     public void updateNickname(String nickname) {
         this.nickname = nickname;
+    }
+
+    public void updateLastViewedSymbolId(Long symbolId) {
+        this.lastViewedSymbolId = symbolId;
     }
 }
