@@ -51,17 +51,9 @@ export const Header = () => {
         {/* Action Section */}
         <div className="flex items-center gap-4">
           {isLoggedIn && user ? (
-            <>
-              <span className="text-sm font-semibold text-zinc-700">
-                {user.nickname || '신약'}님
-              </span>
-              <button
-                onClick={handleLogout}
-                className="text-sm font-medium text-zinc-600 transition-colors hover:text-zinc-900"
-              >
-                로그아웃
-              </button>
-            </>
+            <div className="flex items-center justify-center rounded-full bg-zinc-100 px-4 py-2 text-sm font-bold whitespace-nowrap text-[var(--color-oatmeal-brown)]">
+              {user.nickname || '사용자'} 님
+            </div>
           ) : (
             <>
               <Button variant="primary" size="sm" onClick={() => router.push('/login')}>

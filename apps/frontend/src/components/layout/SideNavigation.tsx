@@ -34,10 +34,11 @@ const SideNavigation = () => {
           isOpen ? 'w-[260px]' : 'w-[70px]'
         }`}
       >
-        {/* Top Section & Profile */}
+        {/* Top Section */}
         <div className="flex flex-col border-b border-zinc-100">
           <div className="flex h-16 min-h-[64px] items-center overflow-hidden px-4 py-4">
-            <div
+            <Link
+              href="/"
               className={`flex items-center gap-2 overflow-hidden transition-all duration-300 ${!isOpen ? 'w-0 opacity-0' : 'w-full opacity-100'}`}
             >
               <Image
@@ -50,7 +51,7 @@ const SideNavigation = () => {
               <span className="text-xl font-bold tracking-tight whitespace-nowrap text-[var(--color-oatmeal-brown)]">
                 오트밀
               </span>
-            </div>
+            </Link>
 
             <button
               onClick={() => setIsOpen(!isOpen)}
@@ -59,27 +60,6 @@ const SideNavigation = () => {
             >
               <Menu size={20} />
             </button>
-          </div>
-
-          {/* User Profile */}
-          <div className="flex flex-shrink-0 flex-col p-3">
-            <div
-              className={`group flex cursor-pointer items-center gap-[6px] overflow-hidden rounded-lg py-2 pr-3 pl-[6px] whitespace-nowrap transition-all duration-300 hover:bg-[var(--color-oatmeal-green)]/30`}
-            >
-              <div
-                className={`flex h-[32px] w-[32px] flex-shrink-0 items-center justify-center rounded-full bg-[var(--color-oatmeal-green)]/30 text-sm font-bold text-[var(--color-oatmeal-brown)] shadow-sm`}
-                title={!isOpen ? user?.nickname || '사용자' : undefined}
-              >
-                {(user?.nickname || '사용자').charAt(0)}
-              </div>
-              <div
-                className={`flex flex-col overflow-hidden transition-all duration-300 ${!isOpen ? 'w-0 opacity-0' : 'w-full opacity-100'}`}
-              >
-                <span className="truncate text-sm font-bold text-zinc-800 transition-colors group-hover:text-[var(--color-oatmeal-brown)]">
-                  {user?.nickname || '사용자'}
-                </span>
-              </div>
-            </div>
           </div>
         </div>
 
