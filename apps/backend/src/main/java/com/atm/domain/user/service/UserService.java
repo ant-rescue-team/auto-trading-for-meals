@@ -6,8 +6,10 @@ import com.atm.domain.user.exception.UserErrorCode;
 import com.atm.domain.user.repository.UserRepository;
 import com.atm.global.exception.BusinessException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 @Service
 @RequiredArgsConstructor
@@ -16,6 +18,7 @@ public class UserService {
     private final UserRepository userRepository;
 
     public UserProfileResponse getMyProfile(Long userId) {
+        requireAuthenticated(userId);
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new BusinessException(UserErrorCode.USER_NOT_FOUND));
         return new UserProfileResponse(user.getId(), user.getNickname(), user.getProvider(), user.getLastViewedSymbolId());
@@ -27,6 +30,7 @@ public class UserService {
 
     @Transactional
     public void updateNickname(Long userId, String nickname) {
+        requireAuthenticated(userId);
         if (isNicknameDuplicate(nickname)) {
             throw new BusinessException(UserErrorCode.DUPLICATE_NICKNAME);
 
@@ -46,5 +50,11 @@ public class UserService {
 
         userRepository.findById(userId)
                 .ifPresent(user -> user.updateLastViewedSymbolId(symbolId));
+    }
+
+    private void requireAuthenticated(Long userId) {
+        if (userId == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
+        }
     }
 }

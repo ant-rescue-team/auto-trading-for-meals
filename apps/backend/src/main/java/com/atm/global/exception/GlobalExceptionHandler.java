@@ -8,6 +8,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.HandlerMapping;
 
 import java.util.Set;
@@ -40,6 +41,18 @@ public class GlobalExceptionHandler {
         String errorMessage = e.getBindingResult().getAllErrors().get(0).getDefaultMessage();
         return ResponseEntity.badRequest()
                 .body(ApiResponse.error("VAL-001", errorMessage));
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<?> handleResponseStatusException(ResponseStatusException e, HttpServletRequest request) {
+        if (isSseRequest(request)) {
+            log.warn("ResponseStatusException on SSE. uri={} status={}", request.getRequestURI(), e.getStatusCode());
+            return ResponseEntity.status(e.getStatusCode()).build();
+        }
+
+        String reason = e.getReason() != null ? e.getReason() : "Request failed.";
+        return ResponseEntity.status(e.getStatusCode())
+                .body(ApiResponse.error("HTTP-" + e.getStatusCode().value(), reason));
     }
 
     @ExceptionHandler(Exception.class)
