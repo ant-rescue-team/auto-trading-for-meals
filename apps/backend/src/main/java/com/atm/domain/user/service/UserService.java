@@ -4,18 +4,25 @@ import com.atm.domain.user.dto.response.UserProfileResponse;
 import com.atm.domain.user.entity.User;
 import com.atm.domain.user.exception.UserErrorCode;
 import com.atm.domain.user.repository.UserRepository;
+import com.atm.domain.auth.dto.OAuth2UserInfo;
+import com.atm.domain.watchlist.entity.Watchlist;
+import com.atm.domain.watchlist.repository.WatchlistRepository;
 import com.atm.global.exception.BusinessException;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class UserService {
     private final UserRepository userRepository;
+    private final WatchlistRepository watchlistRepository;
 
     public UserProfileResponse getMyProfile(Long userId) {
         requireAuthenticated(userId);
@@ -33,13 +40,43 @@ public class UserService {
         requireAuthenticated(userId);
         if (isNicknameDuplicate(nickname)) {
             throw new BusinessException(UserErrorCode.DUPLICATE_NICKNAME);
-
         }
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new BusinessException(UserErrorCode.USER_NOT_FOUND));
 
         user.updateNickname(nickname);
+    }
 
+    @Transactional
+    public User getOrSaveUser(OAuth2UserInfo userInfo) {
+        String provider = userInfo.getProvider().toUpperCase();
+        String socialId = userInfo.getProviderId();
+
+        if (socialId == null) {
+            log.error("Social ID not found from provider: {}", provider);
+            throw new OAuth2AuthenticationException("Social ID not found from " + provider);
+        }
+
+        return userRepository.findByProviderAndSocialId(provider, socialId)
+                .orElseGet(() -> {
+                    log.info("Creating new user for provider: {}, socialId: {}", provider, socialId);
+                    User newUser = userRepository.saveAndFlush(
+                            User.builder()
+                                    .socialId(socialId)
+                                    .provider(provider)
+                                    .build());
+
+                    createDefaultWatchlist(newUser);
+                    return newUser;
+                });
+    }
+
+    private void createDefaultWatchlist(User user) {
+        Watchlist defaultWatchlist = Watchlist.builder()
+                .user(user)
+                .name("기본 관심종목")
+                .build();
+        watchlistRepository.save(defaultWatchlist);
     }
 
     @Transactional
