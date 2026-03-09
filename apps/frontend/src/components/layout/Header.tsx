@@ -64,14 +64,8 @@ export const Header = () => {
             </>
           ) : (
             <>
-              <Link
-                href="/login"
-                className="text-sm font-medium text-zinc-600 transition-colors hover:text-zinc-900"
-              >
-                로그인
-              </Link>
               <Button variant="primary" size="sm" onClick={() => router.push('/login')}>
-                무료로 시작하기
+                로그인
               </Button>
             </>
           )}
