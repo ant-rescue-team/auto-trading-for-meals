@@ -32,8 +32,7 @@ pipeline {
           steps {
             echo "🛠️ 프론트엔드(Next.js) 빌드 및 테스트를 진행합니다... (저장소 컴파일)"
             dir('apps/frontend') {
-              // 예: 로컬에서 린트나 빌드 에러 검사
-              sh "npm install -g pnpm && pnpm install --frozen-lockfile && pnpm run build"
+              sh "pnpm install --frozen-lockfile && pnpm run build"
             }
           }
         }
@@ -55,16 +54,16 @@ pipeline {
               when { changeset "apps/backend/**" }
               steps {
                 echo "🚀 [Master 배포] 백엔드 컨테이너 갱신..."
-                sh "docker-compose -f ${COMPOSE_FILE} build backend"
-                sh "docker-compose -f ${COMPOSE_FILE} up -d --no-deps backend"
+                sh "docker compose -f ${COMPOSE_FILE} build backend"
+                sh "docker compose -f ${COMPOSE_FILE} up -d --no-deps backend"
               }
             }
             stage('Deploy Frontend Engine') {
               when { changeset "apps/frontend/**" }
               steps {
                 echo "🌐 [Master 배포] 프론트엔드 컨테이너 갱신..."
-                sh "docker-compose -f ${COMPOSE_FILE} build frontend"
-                sh "docker-compose -f ${COMPOSE_FILE} up -d --no-deps frontend"
+                sh "docker compose -f ${COMPOSE_FILE} build frontend"
+                sh "docker compose -f ${COMPOSE_FILE} up -d --no-deps frontend"
               }
             }
           }
