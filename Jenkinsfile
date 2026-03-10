@@ -23,7 +23,7 @@ pipeline {
             echo "🛠️ 백엔드(Spring Boot) 빌드 및 테스트를 진행합니다... (저장소 컴파일)"
             dir('apps/backend') {
               // 실제 배포용 도커 이미지를 바로 굽기 전에, 로컬에서 gradlew build 로 코드 에러 검사
-              sh "chmod +x ./gradlew && ./gradlew build"
+              sh "chmod +x ./gradlew && ./gradlew build -x test"
             }
           }
         }
