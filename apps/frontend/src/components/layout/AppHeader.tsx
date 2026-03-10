@@ -36,7 +36,7 @@ export default function AppHeader() {
           {/* 로그아웃 버튼 */}
           <button
             onClick={handleLogout}
-            className="rounded-lg px-3 py-1.5 text-sm font-medium whitespace-nowrap text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900"
+            className="cursor-pointer rounded-lg px-3 py-1.5 text-sm font-medium whitespace-nowrap text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900"
             title="로그아웃"
           >
             로그아웃

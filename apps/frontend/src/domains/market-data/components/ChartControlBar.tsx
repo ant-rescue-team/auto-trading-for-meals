@@ -49,7 +49,7 @@ export default function ChartControlBar({
                     <button
                         key={tf}
                         onClick={() => onTimeframeChange(tf)}
-                        className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${selectedTimeframe === tf
+                        className={`cursor-pointer px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${selectedTimeframe === tf
                             ? "bg-gray-800 text-white shadow"
                             : "text-gray-400 hover:text-gray-200"
                             }`}
@@ -131,7 +131,7 @@ export default function ChartControlBar({
                 <Tooltip position={isFullscreen ? "bottom" : "top"} content={<div className="font-sans"><strong>MACD (이동평균 수렴발산)</strong><br />단/장기 이평선의 교차와 이격도를 통해 새로운 추세의 시작과 강도를 포착합니다.</div>}>
                     <button
                         onClick={onToggleMacd}
-                        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold mr-1 transition-colors
+                        className={`cursor-pointer flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold mr-1 transition-colors
                         ${showMacd ? 'bg-gray-900 text-white' : 'bg-transparent text-gray-500 hover:text-gray-700'}`}>
                         <span className={`w-2 h-2 rounded-full ${showMacd ? 'bg-emerald-500' : 'bg-gray-400'}`} />
                         MACD
@@ -141,7 +141,7 @@ export default function ChartControlBar({
                 <Tooltip position={isFullscreen ? "bottom" : "top"} content={<div className="font-sans"><strong>RSI 14 (상대강도지수)</strong><br />상승/하락의 상대적 강도. 70 이상은 과매수, 30 이하는 과매도권으로 해석합니다.</div>}>
                     <button
                         onClick={onToggleRsi}
-                        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors
+                        className={`cursor-pointer flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors
                         ${showRsi ? 'bg-gray-900 text-white' : 'bg-transparent text-gray-500 hover:text-gray-700'}`}>
                         <span className={`w-2 h-2 rounded-full ${showRsi ? 'bg-blue-500' : 'bg-gray-400'}`} />
                         RSI
@@ -150,7 +150,7 @@ export default function ChartControlBar({
                 <Tooltip position={isFullscreen ? "bottom" : "top"} content={<div className="font-sans"><strong>Stochastic (14,3,3)</strong><br />일정 기간의 최저/최고가 대비 현재가 위치로, 변곡점 및 과매수/과매도를 잡습니다.</div>}>
                     <button
                         onClick={onToggleStoch}
-                        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors
+                        className={`cursor-pointer flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors
                         ${showStoch ? 'bg-gray-900 text-white' : 'bg-transparent text-gray-500 hover:text-gray-700'}`}>
                         <span className={`w-2 h-2 rounded-full ${showStoch ? 'bg-purple-500' : 'bg-gray-400'}`} />
                         Stoch
@@ -160,7 +160,7 @@ export default function ChartControlBar({
                 <Tooltip position={isFullscreen ? "bottom" : "top"} content={<div className="font-sans"><strong>거래량 (Volume)</strong><br />주가 이동의 신뢰도를 판별하는 필수 핵심 지표입니다.</div>}>
                     <button
                         onClick={onToggleVolume}
-                        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors
+                        className={`cursor-pointer flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors
                         ${showVolume ? 'bg-gray-900 text-white' : 'bg-transparent text-gray-500 hover:text-gray-700'}`}>
                         <span className={`w-2 h-2 rounded-full ${showVolume ? 'bg-negative' : 'bg-gray-400'}`} />
                         Vol
@@ -170,7 +170,7 @@ export default function ChartControlBar({
 
             {/* Right Tools Icons */}
             <div className="flex items-center gap-3 pr-2 text-gray-400 shrink-0 ml-auto">
-                <button className="hover:text-gray-700 transition" onClick={onToggleFullscreen} title="전체화면">
+                <button className="cursor-pointer hover:text-gray-700 transition" onClick={onToggleFullscreen} title="전체화면">
                     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 14v6h6m10-10V4h-6m-4 10l8-8" />
                     </svg>

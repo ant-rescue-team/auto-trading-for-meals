@@ -25,7 +25,7 @@ export default function LoginPage() {
           {/* 카카오 로그인 */}
           <button
             onClick={loginWithKakao}
-            className="flex w-full items-center justify-center gap-3 rounded-xl bg-[#FEE500] px-6 py-4 text-sm font-bold text-[#191919] shadow-sm transition-all duration-200 hover:bg-[#F5DC00] active:scale-[0.98]"
+            className="flex w-full cursor-pointer items-center justify-center gap-3 rounded-xl bg-[#FEE500] px-6 py-4 text-sm font-bold text-[#191919] shadow-sm transition-all duration-200 hover:bg-[#F5DC00] active:scale-[0.98]"
           >
             <svg
               width="18"
@@ -47,7 +47,7 @@ export default function LoginPage() {
           {/* 네이버 로그인 */}
           <button
             onClick={loginWithNaver}
-            className="flex w-full items-center justify-center gap-3 rounded-xl bg-[#03C75A] px-6 py-4 text-sm font-bold text-white shadow-sm transition-all duration-200 hover:bg-[#02b351] active:scale-[0.98]"
+            className="flex w-full cursor-pointer items-center justify-center gap-3 rounded-xl bg-[#03C75A] px-6 py-4 text-sm font-bold text-white shadow-sm transition-all duration-200 hover:bg-[#02b351] active:scale-[0.98]"
           >
             <svg
               width="18"
@@ -67,7 +67,7 @@ export default function LoginPage() {
           {/* 구글 로그인 */}
           <button
             onClick={loginWithGoogle}
-            className="flex w-full items-center justify-center gap-3 rounded-xl border border-zinc-200 bg-white px-6 py-4 text-sm font-bold text-[#3c4043] shadow-sm transition-all duration-200 hover:bg-zinc-50 active:scale-[0.98]"
+            className="flex w-full cursor-pointer items-center justify-center gap-3 rounded-xl border border-zinc-200 bg-white px-6 py-4 text-sm font-bold text-[#3c4043] shadow-sm transition-all duration-200 hover:bg-zinc-50 active:scale-[0.98]"
           >
             <svg width="16" height="16" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
               <path
