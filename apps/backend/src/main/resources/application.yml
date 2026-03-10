@@ -16,3 +16,10 @@ server:
   shutdown: graceful
 
 # Default logger settings, etc. can go here.
+
+app:
+  investment-indicator:
+    start-year: 2020
+    end-year: 2025
+    estimate-year: 2026
+    regression-years: 3
