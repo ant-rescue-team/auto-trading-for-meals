@@ -8,6 +8,8 @@ services:
       dockerfile: Dockerfile
     container_name: jenkins
     user: root # CI/CD 진행 시 내부에 접속하여 Docker 빌드를 하기 위한 권한
+    environment:
+      - TZ=Asia/Seoul
     expose:
       - "8080" # Jenkins 웹 UI 웹 접속 (Nginx 내부 통신용)
       - "50000" # Jenkins Agent 연결 포트
