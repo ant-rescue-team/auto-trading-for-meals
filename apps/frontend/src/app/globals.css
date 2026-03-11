@@ -1,4 +1,4 @@
-@import "tailwindcss";
+@import 'tailwindcss';
 
 @theme {
   --color-oatmeal-green: #ece6cc;
@@ -44,12 +44,12 @@ body {
 .market-fullscreen-surface:-webkit-full-screen {
   width: 100vw;
   height: 100vh;
-  background: #FDFCF9;
+  background: #fdfcf9;
 }
 
 .market-fullscreen-surface:fullscreen::backdrop,
 .market-fullscreen-surface:-webkit-full-screen::backdrop {
-  background: #FDFCF9;
+  background: #fdfcf9;
 }
 
 /* Custom Scrollbar Styles */
@@ -69,4 +69,20 @@ body {
 
 ::-webkit-scrollbar-thumb:hover {
   background: var(--color-oatmeal-brown);
+}
+
+/* Broker tab switching animation */
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.3s ease-out;
 }
