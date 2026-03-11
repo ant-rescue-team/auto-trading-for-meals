@@ -17,6 +17,7 @@ services:
       - ./jenkins_home:/var/jenkins_home # Jenkins 데이터 영구 저장
       - /var/run/docker.sock:/var/run/docker.sock # 호스트의 Docker 데몬을 Jenkins에서 사용 (Docker in Docker)
       - /usr/bin/docker:/usr/bin/docker
+      - /usr/libexec/docker/cli-plugins:/usr/libexec/docker/cli-plugins:ro
     restart: always
     networks:
       - app-network
