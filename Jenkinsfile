@@ -49,22 +49,37 @@ pipeline {
         branch 'master'
       }
       stages { // (stages 안에 또 배포용 stage들을 그룹핑할 수 있습니다)
+        stage('Sync Host Code') {
+          steps {
+            echo "🔥 호스트(Ubuntu) 경로의 코드를 최신화합니다..."
+            dir('/home/ubuntu/atm') {
+              // git config에서 소유권 에러 방지용 safe.directory 설정
+              sh "git config --global --add safe.directory /home/ubuntu/atm"
+              sh "git checkout master"
+              sh "git pull origin master"
+            }
+          }
+        }
         stage('Deploy Apps') {
           parallel {
             stage('Deploy Backend Engine') {
               when { changeset "apps/backend/**" }
               steps {
                 echo "🚀 [Master 배포] 백엔드 컨테이너 갱신..."
-                sh "docker compose -f ${COMPOSE_FILE} build backend"
-                sh "docker compose -f ${COMPOSE_FILE} up -d --no-deps backend"
+                dir('/home/ubuntu/atm') {
+                  sh "docker compose -f ${COMPOSE_FILE} build backend"
+                  sh "docker compose -f ${COMPOSE_FILE} up -d --no-deps backend"
+                }
               }
             }
             stage('Deploy Frontend Engine') {
               when { changeset "apps/frontend/**" }
               steps {
                 echo "🌐 [Master 배포] 프론트엔드 컨테이너 갱신..."
-                sh "docker compose -f ${COMPOSE_FILE} build frontend"
-                sh "docker compose -f ${COMPOSE_FILE} up -d --no-deps frontend"
+                dir('/home/ubuntu/atm') {
+                  sh "docker compose -f ${COMPOSE_FILE} build frontend"
+                  sh "docker compose -f ${COMPOSE_FILE} up -d --no-deps frontend"
+                }
               }
             }
           }

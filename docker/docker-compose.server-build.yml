@@ -18,6 +18,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock # 호스트의 Docker 데몬을 Jenkins에서 사용 (Docker in Docker)
       - /usr/bin/docker:/usr/bin/docker
       - /usr/libexec/docker/cli-plugins:/usr/libexec/docker/cli-plugins:ro
+      - /home/ubuntu/atm:/home/ubuntu/atm # 호스트 폴더를 젠킨스 안에 마운트하여 호스트 경로의 파일들을 직접 사용
     restart: always
     networks:
       - app-network
