@@ -22,8 +22,19 @@ configurations {
     }
 }
 
+ext {
+    set('springAiVersion', "1.0.0-M6") // Choose an appropriate milestone or release version for Spring AI
+}
+
+dependencyManagement {
+    imports {
+        mavenBom "org.springframework.ai:spring-ai-bom:${springAiVersion}"
+    }
+}
+
 repositories {
     mavenCentral()
+    maven { url 'https://repo.spring.io/milestone' } // Required for Spring AI milestones
 }
 
 dependencies {
@@ -59,6 +70,9 @@ dependencies {
     // 3) Sprint 3 추가 고려 - 재시도, 레이트 리밋, 분산 락
     // implementation 'com.giffing.bucket4j.spring.boot.starter:bucket4j-spring-boot-starter:0.12.8'
     implementation 'org.redisson:redisson-spring-boot-starter:3.44.0'
+    
+    // AI Chatbot (Gemini)
+    implementation 'org.springframework.ai:spring-ai-openai-spring-boot-starter'
 
     // 4) 로깅 설정 및 환경 변수
     implementation 'io.github.cdimascio:dotenv-java:3.0.0'
