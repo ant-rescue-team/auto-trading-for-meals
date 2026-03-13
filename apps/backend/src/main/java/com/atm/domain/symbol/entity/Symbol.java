@@ -38,6 +38,10 @@ public class Symbol extends BaseTimeEntity {
     @Column(columnDefinition = "TEXT")
     private String industry;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "industry_id")
+    private Industry industryCategory;
+
     @Column(nullable = false, length = 3, columnDefinition = "CHAR(3)")
     private String currency = "KRW";
 
