@@ -10,6 +10,7 @@ interface TooltipProps {
   isNested?: boolean;
   position?: 'top' | 'bottom' | 'right' | 'left';
   theme?: 'dark' | 'light';
+  openOnClick?: boolean;
 }
 
 // Global event system to manage active root-level pins
@@ -33,8 +34,10 @@ export default function Tooltip({
   isNested = false,
   position = 'top',
   theme = 'dark',
+  openOnClick = false,
 }: TooltipProps) {
   const [isVisible, setIsVisible] = useState(false);
+  const [isPinned, setIsPinned] = useState(false);
 
   const timeoutRef = useRef<NodeJS.Timeout | null>(null);
   const rafRef = useRef<number | null>(null);
@@ -45,15 +48,20 @@ export default function Tooltip({
   // cursor ratio without causing re-render
   const mouseRatioXRef = useRef(0.5);
 
+  const hideTooltip = useCallback(() => {
+    setIsVisible(false);
+    setIsPinned(false);
+  }, []);
+
   // Subscribe to global unpin events if we are a root tooltip
   useEffect(() => {
     if (!isNested && isVisible) {
-      const unsubscribe = TooltipManager.subscribe(() => setIsVisible(false));
+      const unsubscribe = TooltipManager.subscribe(hideTooltip);
       return () => {
         unsubscribe();
       };
     }
-  }, [isNested, isVisible]);
+  }, [hideTooltip, isNested, isVisible]);
 
   const cancelRaf = useCallback(() => {
     if (rafRef.current != null) {
@@ -140,7 +148,7 @@ export default function Tooltip({
   const handleMouseEnter = useCallback(
     (e: React.MouseEvent) => {
       if (timeoutRef.current) clearTimeout(timeoutRef.current);
-      if (!isNested) TooltipManager.unpinAllRoots();
+      if (!isNested && !openOnClick) TooltipManager.unpinAllRoots();
 
       handleMouseMove(e);
       setIsVisible(true);
@@ -148,12 +156,34 @@ export default function Tooltip({
       // after mount/measure
       scheduleApplyPosition();
     },
-    [isNested, handleMouseMove, scheduleApplyPosition],
+    [handleMouseMove, isNested, openOnClick, scheduleApplyPosition],
   );
 
   const handleMouseLeave = useCallback(() => {
+    if (isPinned) return;
     timeoutRef.current = setTimeout(() => setIsVisible(false), 200);
-  }, []);
+  }, [isPinned]);
+
+  const handleClick = useCallback(
+    (e: React.MouseEvent) => {
+      if (!openOnClick) return;
+      e.stopPropagation();
+      if (timeoutRef.current) clearTimeout(timeoutRef.current);
+
+      setIsPinned((prev) => {
+        const next = !prev;
+        if (next) {
+          if (!isNested) TooltipManager.unpinAllRoots();
+          setIsVisible(true);
+          scheduleApplyPosition();
+        } else {
+          setIsVisible(false);
+        }
+        return next;
+      });
+    },
+    [isNested, openOnClick, scheduleApplyPosition],
+  );
 
   // Clear timeout/raf on unmount
   useEffect(() => {
@@ -165,7 +195,10 @@ export default function Tooltip({
 
   // Hide tooltip on scroll or resize
   useEffect(() => {
-    const hide = () => setIsVisible(false);
+    const hide = () => {
+      setIsVisible(false);
+      setIsPinned(false);
+    };
 
     if (isVisible) {
       window.addEventListener('scroll', hide, true);
@@ -176,6 +209,24 @@ export default function Tooltip({
       window.removeEventListener('resize', hide);
     };
   }, [isVisible]);
+
+  // Hide pinned tooltip when clicking outside
+  useEffect(() => {
+    if (!isPinned) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      const insideTrigger = containerRef.current?.contains(target);
+      const insideTooltip = tooltipRef.current?.contains(target);
+      if (insideTrigger || insideTooltip) return;
+      hideTooltip();
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown, true);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown, true);
+    };
+  }, [hideTooltip, isPinned]);
 
   const renderTooltip = () => {
     if (!isVisible) return null;
@@ -254,6 +305,7 @@ export default function Tooltip({
       onMouseEnter={handleMouseEnter}
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
+      onClick={handleClick}
     >
       {children}
       {renderTooltip()}

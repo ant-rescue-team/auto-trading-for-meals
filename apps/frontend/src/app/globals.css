@@ -1,6 +1,7 @@
 @import 'tailwindcss';
 
 @theme {
+  --color-strategy-surface: #050912;
   --color-oatmeal-green: #ece6cc;
   --color-oatmeal-green-dark: #d8cfad;
   --color-oatmeal-brown: #7a6e4d;
@@ -69,6 +70,15 @@ body {
 
 ::-webkit-scrollbar-thumb:hover {
   background: var(--color-oatmeal-brown);
+}
+
+.hide-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.hide-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 /* Broker tab switching animation */
