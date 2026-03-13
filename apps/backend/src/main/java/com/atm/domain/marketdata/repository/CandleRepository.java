@@ -21,4 +21,14 @@ public interface CandleRepository extends JpaRepository<Candle, CandleId> {
             Instant to);
 
     Optional<Candle> findTopBySymbolIdAndTimeframeOrderByTsDesc(Long symbolId, CandleTimeframe timeframe);
+
+    boolean existsByTimeframeAndTsGreaterThanEqualAndTsLessThan(
+            CandleTimeframe timeframe,
+            Instant fromInclusive,
+            Instant toExclusive);
+
+    long countDistinctSymbolIdByTimeframeAndTsGreaterThanEqualAndTsLessThan(
+            CandleTimeframe timeframe,
+            Instant fromInclusive,
+            Instant toExclusive);
 }

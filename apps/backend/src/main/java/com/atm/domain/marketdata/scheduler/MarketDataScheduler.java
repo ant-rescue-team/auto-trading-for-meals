@@ -2,17 +2,58 @@ package com.atm.domain.marketdata.scheduler;
 
 import com.atm.domain.marketdata.service.MarketDataFetchService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.ZoneId;
+
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class MarketDataScheduler {
 
-    private final MarketDataFetchService marketDataFetchService;
+    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
-    @Scheduled(cron = "0 0 16 * * *", zone = "Asia/Seoul")
-    public void scheduleDailyCandleRefresh() {
-        marketDataFetchService.fetchRecentDailyAllAndAggregate(1L);
+    private final MarketDataFetchService marketDataFetchService;
+    @Value("${app.market-data.scheduler.start-symbol-id}")
+    private long startSymbolId;
+    @Value("${app.market-data.scheduler.daily-aggregate-trading-days}")
+    private int dailyAggregateTradingDays;
+    @Value("${app.market-data.scheduler.minute-trading-days}")
+    private int minuteTradingDays;
+
+    @Scheduled(cron = "0 0 6 * * *", zone = "Asia/Seoul")
+    public void schedulePreviousTradingDayRefresh() {
+        LocalDate today = LocalDate.now(KST);
+        LocalDate previousTradingDay = resolvePreviousTradingDay(today);
+
+        if (marketDataFetchService.isDailyAndMinuteCollectedForDate(startSymbolId, previousTradingDay)) {
+            log.info("[MarketDataScheduler] skip. previousTradingDay={} is already collected (daily+minute).", previousTradingDay);
+            return;
+        }
+
+        log.info("[MarketDataScheduler] start. previousTradingDay={} (daily/weekly/monthly:{} -> minute:{})",
+                previousTradingDay, dailyAggregateTradingDays, minuteTradingDays);
+        marketDataFetchService.fetchDailyAllAndAggregateRecentTradingDays(
+                startSymbolId,
+                previousTradingDay,
+                dailyAggregateTradingDays);
+        marketDataFetchService.fetchMinuteAllRecentTradingDays(
+                startSymbolId,
+                previousTradingDay,
+                minuteTradingDays);
+        log.info("[MarketDataScheduler] done. previousTradingDay={}", previousTradingDay);
+    }
+
+    private LocalDate resolvePreviousTradingDay(LocalDate baseDate) {
+        LocalDate cursor = baseDate.minusDays(1);
+        while (cursor.getDayOfWeek() == DayOfWeek.SATURDAY || cursor.getDayOfWeek() == DayOfWeek.SUNDAY) {
+            cursor = cursor.minusDays(1);
+        }
+        return cursor;
     }
 }

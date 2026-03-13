@@ -3,6 +3,7 @@ package com.atm.domain.marketdata.controller;
 import com.atm.domain.marketdata.service.MarketDataFetchService;
 import com.atm.global.dto.ApiResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -21,6 +22,8 @@ public class MarketDataCollectionController {
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
     private final MarketDataFetchService marketDataFetchService;
+    @Value("${app.market-data.fetch.recent-minute-trading-days:2}")
+    private int recentMinuteTradingDays = 2;
 
     @PostMapping("/fetch-all")
     public ApiResponse<String> fetchAllCandlesPost(@RequestParam(defaultValue = "1") Long startId) {
@@ -50,12 +53,15 @@ public class MarketDataCollectionController {
     public ApiResponse<String> fetchRecentMinuteAll(@RequestParam(defaultValue = "1") Long startId) {
         Long safeStartId = (startId == null || startId < 1) ? 1L : startId;
         marketDataFetchService.fetchRecentMinuteAll(safeStartId);
-        return ApiResponse.success("fetch-min-all started (recentTradingDays=5, startId=" + safeStartId + ")");
+        return ApiResponse.success("fetch-min-all started (recentTradingDays="
+                + Math.max(1, recentMinuteTradingDays)
+                + ", startId=" + safeStartId + ")");
     }
 
     @PostMapping("/fetch-min-by-code")
     public ApiResponse<String> fetchRecentMinuteByCode(@RequestParam String code) {
         int saved = marketDataFetchService.fetchRecentMinuteByCode(code);
-        return ApiResponse.success("code=" + code + " minuteSaved=" + saved + " (recentTradingDays=5)");
+        return ApiResponse.success("code=" + code + " minuteSaved=" + saved
+                + " (recentTradingDays=" + Math.max(1, recentMinuteTradingDays) + ")");
     }
 }

@@ -11,6 +11,7 @@ import com.atm.integration.kis.dto.response.KisDailyPriceItem;
 import com.atm.integration.kis.dto.response.KisMinutePriceItem;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
@@ -44,6 +45,10 @@ public class MarketDataFetchService {
     private final MarketDataBatchSaver marketDataBatchSaver;
     private final CandleRepository candleRepository;
     private final SymbolRepository symbolRepository;
+    @Value("${app.market-data.fetch.recent-daily-trading-days}")
+    private int recentDailyTradingDays;
+    @Value("${app.market-data.fetch.recent-minute-trading-days}")
+    private int recentMinuteTradingDays;
 
     @Async
     public void fetchAll(String begin, String end, Long startId) {
@@ -96,7 +101,7 @@ public class MarketDataFetchService {
         for (int i = 0; i < symbols.size(); i++) {
             Symbol symbol = symbols.get(i);
             try {
-                DailyFetchResult dailyResult = fetchAndSaveRecentDaily(symbol, 5);
+                DailyFetchResult dailyResult = fetchAndSaveRecentDaily(symbol, Math.max(1, recentDailyTradingDays));
 
                 int weeklySaved = 0;
                 int monthlySaved = 0;
@@ -137,7 +142,10 @@ public class MarketDataFetchService {
         for (int i = 0; i < symbols.size(); i++) {
             Symbol symbol = symbols.get(i);
             try {
-                int saved = fetchAndSaveRecentMinute(symbol);
+                int saved = fetchAndSaveRecentMinute(
+                        symbol,
+                        resolveToTradingDay(LocalDate.now(KST)),
+                        Math.max(1, recentMinuteTradingDays));
                 totalSaved += saved;
                 log.info("[MarketDataFetchService] ({}/{}) minute saved id={} code={} count={}",
                         i + 1, symbols.size(), symbol.getId(), symbol.getCode(), saved);
@@ -151,11 +159,130 @@ public class MarketDataFetchService {
                 symbols.size(), totalSaved);
     }
 
+    public boolean isDailyAndMinuteCollectedForDate(Long startId, LocalDate tradingDate) {
+        Long safeStartId = (startId == null || startId < 1) ? 1L : startId;
+        long activeSymbols = symbolRepository.findActiveSymbolsByStartId(safeStartId).size();
+        if (activeSymbols == 0) {
+            return true;
+        }
+
+        Instant fromInclusive = tradingDate.atStartOfDay(KST).toInstant();
+        Instant toExclusive = tradingDate.plusDays(1).atStartOfDay(KST).toInstant();
+
+        long dailySymbols = candleRepository.countDistinctSymbolIdByTimeframeAndTsGreaterThanEqualAndTsLessThan(
+                CandleTimeframe.D,
+                fromInclusive,
+                toExclusive);
+        long minuteSymbols = candleRepository.countDistinctSymbolIdByTimeframeAndTsGreaterThanEqualAndTsLessThan(
+                CandleTimeframe.MIN,
+                fromInclusive,
+                toExclusive);
+
+        return dailySymbols >= activeSymbols && minuteSymbols >= activeSymbols;
+    }
+
+    public void fetchDailyAllAndAggregateByDate(Long startId, LocalDate tradingDate) {
+        fetchDailyAllAndAggregateRecentTradingDays(startId, tradingDate, 1);
+    }
+
+    public void fetchDailyAllAndAggregateRecentTradingDays(Long startId, LocalDate anchorTradingDate, int tradingDays) {
+        int safeTradingDays = Math.max(1, tradingDays);
+        LocalDate safeAnchor = resolveToTradingDay(anchorTradingDate == null ? LocalDate.now(KST) : anchorTradingDate);
+        List<LocalDate> targetDays = resolveRecentTradingDays(safeAnchor, safeTradingDays);
+        LocalDate fromDate = targetDays.get(0);
+        LocalDate toDate = targetDays.get(targetDays.size() - 1);
+
+        Long safeStartId = (startId == null || startId < 1) ? 1L : startId;
+        List<Symbol> symbols = symbolRepository.findActiveSymbolsByStartId(safeStartId);
+
+        log.info("[MarketDataFetchService] fetchDailyAllAndAggregateRecentTradingDays start. anchorTradingDate={} tradingDays={} range={}~{} startId={} symbols={}",
+                safeAnchor, safeTradingDays, fromDate, toDate, safeStartId, symbols.size());
+
+        int totalDaily = 0;
+        int totalWeekly = 0;
+        int totalMonthly = 0;
+
+        for (int i = 0; i < symbols.size(); i++) {
+            Symbol symbol = symbols.get(i);
+            try {
+                int dailySaved = fetchAndSaveByPeriod(
+                        symbol.getId(),
+                        symbol.getCode(),
+                        fromDate,
+                        toDate,
+                        CandleTimeframe.D,
+                        "D");
+
+                int weeklySaved = 0;
+                int monthlySaved = 0;
+                if (dailySaved > 0) {
+                    AggregateCounts aggregateCounts =
+                            aggregateWeeklyMonthlyFromDaily(symbol.getId(), fromDate, toDate);
+                    weeklySaved = aggregateCounts.weekly();
+                    monthlySaved = aggregateCounts.monthly();
+                }
+
+                totalDaily += dailySaved;
+                totalWeekly += weeklySaved;
+                totalMonthly += monthlySaved;
+
+                log.info("[MarketDataFetchService] ({}/{}) id={} code={} range={}~{} dailySaved={} weeklyRebuilt={} monthlyRebuilt={}",
+                        i + 1, symbols.size(), symbol.getId(), symbol.getCode(),
+                        fromDate, toDate, dailySaved, weeklySaved, monthlySaved);
+            } catch (Exception e) {
+                log.error("[MarketDataFetchService] ({}/{}) daily+aggregate recent failed id={} code={} range={}~{} message={}",
+                        i + 1, symbols.size(), symbol.getId(), symbol.getCode(), fromDate, toDate, e.getMessage(), e);
+            }
+        }
+
+        log.info("[MarketDataFetchService] fetchDailyAllAndAggregateRecentTradingDays done. anchorTradingDate={} tradingDays={} symbols={} dailySaved={} weeklyRebuilt={} monthlyRebuilt={}",
+                safeAnchor, safeTradingDays, symbols.size(), totalDaily, totalWeekly, totalMonthly);
+    }
+
+    public void fetchMinuteAllByDate(Long startId, LocalDate tradingDate) {
+        fetchMinuteAllRecentTradingDays(startId, tradingDate, 1);
+    }
+
+    public void fetchMinuteAllRecentTradingDays(Long startId, LocalDate anchorTradingDate, int tradingDays) {
+        int safeTradingDays = Math.max(1, tradingDays);
+        LocalDate safeAnchor = resolveToTradingDay(anchorTradingDate == null ? LocalDate.now(KST) : anchorTradingDate);
+        List<LocalDate> targetDays = resolveRecentTradingDays(safeAnchor, safeTradingDays);
+
+        Long safeStartId = (startId == null || startId < 1) ? 1L : startId;
+        List<Symbol> symbols = symbolRepository.findActiveSymbolsByStartId(safeStartId);
+
+        log.info("[MarketDataFetchService] fetchMinuteAllRecentTradingDays start. anchorTradingDate={} tradingDays={} targetDays={} startId={} symbols={}",
+                safeAnchor, safeTradingDays, targetDays, safeStartId, symbols.size());
+
+        int totalSaved = 0;
+        for (int i = 0; i < symbols.size(); i++) {
+            Symbol symbol = symbols.get(i);
+            try {
+                int symbolSaved = 0;
+                for (LocalDate targetDay : targetDays) {
+                    symbolSaved += fetchAndSaveMinuteByDate(symbol.getId(), symbol.getCode(), targetDay);
+                }
+                totalSaved += symbolSaved;
+                log.info("[MarketDataFetchService] ({}/{}) minute recent saved id={} code={} targetDays={} count={}",
+                        i + 1, symbols.size(), symbol.getId(), symbol.getCode(), targetDays, symbolSaved);
+            } catch (Exception e) {
+                log.error("[MarketDataFetchService] ({}/{}) minute recent fetch failed id={} code={} targetDays={} message={}",
+                        i + 1, symbols.size(), symbol.getId(), symbol.getCode(), targetDays, e.getMessage(), e);
+            }
+        }
+
+        log.info("[MarketDataFetchService] fetchMinuteAllRecentTradingDays done. anchorTradingDate={} tradingDays={} symbols={} saved={}",
+                safeAnchor, safeTradingDays, symbols.size(), totalSaved);
+    }
+
     public int fetchRecentMinuteByCode(String code) {
         Symbol symbol = symbolRepository.findByCode(code)
                 .orElseThrow(() -> new IllegalArgumentException("Symbol not found: " + code));
 
-        int saved = fetchAndSaveRecentMinute(symbol);
+        int saved = fetchAndSaveRecentMinute(
+                symbol,
+                resolveToTradingDay(LocalDate.now(KST)),
+                Math.max(1, recentMinuteTradingDays));
         log.info("[MarketDataFetchService] minute by code done. code={} saved={}", code, saved);
         return saved;
     }
@@ -164,7 +291,10 @@ public class MarketDataFetchService {
         Symbol symbol = symbolRepository.findById(symbolId)
                 .orElseThrow(() -> new IllegalArgumentException("Symbol not found: " + symbolId));
 
-        int saved = fetchAndSaveRecentMinute(symbol);
+        int saved = fetchAndSaveRecentMinute(
+                symbol,
+                resolveToTradingDay(LocalDate.now(KST)),
+                Math.max(1, recentMinuteTradingDays));
         log.info("[MarketDataFetchService] minute by symbolId done. symbolId={} code={} saved={}",
                 symbolId, symbol.getCode(), saved);
         return saved;
@@ -427,13 +557,36 @@ public class MarketDataFetchService {
                 .build();
     }
 
-    private int fetchAndSaveRecentMinute(Symbol symbol) {
-        LocalDate cursor = LocalDate.now(KST);
+    private LocalDate resolveToTradingDay(LocalDate date) {
+        LocalDate cursor = date;
+        while (cursor.getDayOfWeek() == DayOfWeek.SATURDAY || cursor.getDayOfWeek() == DayOfWeek.SUNDAY) {
+            cursor = cursor.minusDays(1);
+        }
+        return cursor;
+    }
+
+    private List<LocalDate> resolveRecentTradingDays(LocalDate anchorTradingDate, int tradingDays) {
+        List<LocalDate> days = new ArrayList<>();
+        LocalDate cursor = resolveToTradingDay(anchorTradingDate);
+        while (days.size() < tradingDays) {
+            DayOfWeek dayOfWeek = cursor.getDayOfWeek();
+            if (dayOfWeek != DayOfWeek.SATURDAY && dayOfWeek != DayOfWeek.SUNDAY) {
+                days.add(0, cursor);
+            }
+            cursor = cursor.minusDays(1);
+        }
+        return days;
+    }
+
+    private int fetchAndSaveRecentMinute(Symbol symbol, LocalDate anchorTradingDate, int tradingDays) {
+        LocalDate cursor = resolveToTradingDay(anchorTradingDate);
+        int targetTradingDays = Math.max(1, tradingDays);
+        int maxScannedDays = Math.max(21, targetTradingDays * 7);
         int scannedDays = 0;
         int collectedTradingDays = 0;
         int totalSaved = 0;
 
-        while (collectedTradingDays < 5 && scannedDays < 21) {
+        while (collectedTradingDays < targetTradingDays && scannedDays < maxScannedDays) {
             DayOfWeek dayOfWeek = cursor.getDayOfWeek();
             if (dayOfWeek != DayOfWeek.SATURDAY && dayOfWeek != DayOfWeek.SUNDAY) {
                 int saved = fetchAndSaveMinuteByDate(symbol.getId(), symbol.getCode(), cursor);
@@ -446,8 +599,8 @@ public class MarketDataFetchService {
             scannedDays++;
         }
 
-        log.info("[MarketDataFetchService] minute recent-5days done. id={} code={} tradingDays={} saved={}",
-                symbol.getId(), symbol.getCode(), collectedTradingDays, totalSaved);
+        log.info("[MarketDataFetchService] minute recent done. id={} code={} anchorTradingDate={} targetTradingDays={} collectedTradingDays={} saved={}",
+                symbol.getId(), symbol.getCode(), anchorTradingDate, targetTradingDays, collectedTradingDays, totalSaved);
 
         return totalSaved;
     }

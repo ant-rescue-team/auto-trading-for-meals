@@ -31,3 +31,11 @@ app:
     end-year: 2025
     estimate-year: 2026
     regression-years: 3
+  market-data:
+    scheduler:
+      start-symbol-id: ${MARKET_DATA_SCHEDULER_START_SYMBOL_ID:1}
+      daily-aggregate-trading-days: ${MARKET_DATA_SCHEDULER_DAILY_TRADING_DAYS:5}
+      minute-trading-days: ${MARKET_DATA_SCHEDULER_MINUTE_TRADING_DAYS:2}
+    fetch:
+      recent-daily-trading-days: ${MARKET_DATA_FETCH_RECENT_DAILY_TRADING_DAYS:5}
+      recent-minute-trading-days: ${MARKET_DATA_FETCH_RECENT_MINUTE_TRADING_DAYS:2}
