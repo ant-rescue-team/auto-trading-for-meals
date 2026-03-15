@@ -31,6 +31,25 @@ public class SymbolQuoteLast {
     @Column(name = "prev_close", precision = 18, scale = 4)
     private BigDecimal prevClose;
 
+    @Column(name = "open", precision = 18, scale = 4)
+    private BigDecimal open;
+
+    @Column(name = "high", precision = 18, scale = 4)
+    private BigDecimal high;
+
+    @Column(name = "low", precision = 18, scale = 4)
+    private BigDecimal low;
+
+    @Column(name = "volume")
+    private Long volume;
+
+    @Column(name = "change", precision = 18, scale = 4)
+    private BigDecimal change;
+
+    @Column(name = "change_pct", precision = 9, scale = 4)
+    private BigDecimal changePct;
+
+    // Valuation
     @Column(name = "market_cap", precision = 24, scale = 4)
     private BigDecimal marketCap;
 
@@ -42,6 +61,9 @@ public class SymbolQuoteLast {
 
     @Column(name = "eps", precision = 18, scale = 4)
     private BigDecimal eps;
+
+    @Column(name = "foreign_ownership_pct", precision = 6, scale = 3)
+    private BigDecimal foreignOwnershipPct;
 
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;

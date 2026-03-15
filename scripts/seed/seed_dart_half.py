@@ -46,9 +46,13 @@ log = logging.getLogger(__name__)
 CORP_MAP_FILE = "dart_corp_map.json"
 
 ACCOUNT_MAP = {
+    "revenue":          ["매출액", "수익(매출액)", "영업수익"],
     "operating_income": ["영업이익", "영업이익(손실)"],
+    "net_income":       ["당기순이익", "당기순이익(손실)"],
     "depreciation":     ["감가상각비", "감가상각 및 상각비"],
+    "total_assets":     ["자산총계"],
     "total_liabilities":["부채총계"],
+    "total_equity":     ["자본총계"],
     "cash":             ["현금및현금성자산"],
 }
 
@@ -155,7 +159,9 @@ def fetch_annual_row(conn, symbol_id: int, year: int) -> dict | None:
     with conn.cursor(cursor_factory=psycopg2.extras.DictCursor) as cur:
         cur.execute(
             """
-            SELECT operating_income, depreciation_amortization, net_debt
+            SELECT revenue, operating_income, net_income,
+                   depreciation_amortization, net_debt,
+                   total_assets, total_liabilities, total_equity, cash
             FROM fundamentals_annual
             WHERE symbol_id = %s AND fiscal_year = %s AND is_estimate = false
             """,
@@ -173,16 +179,23 @@ def parse_half_rows(
 ) -> list[dict]:
     """
     상반기(fiscal_half=1): DART 반기보고서에서 직접 추출
-    하반기(fiscal_half=2): 연간 - 상반기
+    하반기(fiscal_half=2): 손익/CF항목은 연간-상반기, BS항목은 연간값(기말잔액) 사용
     """
     if not items:
         return []
 
+    # 손익계산서 항목 (기간 누적)
+    rev_h1  = extract_value(items, ACCOUNT_MAP["revenue"])
     oi_h1   = extract_value(items, ACCOUNT_MAP["operating_income"])
+    ni_h1   = extract_value(items, ACCOUNT_MAP["net_income"])
     da_h1   = extract_value(items, ACCOUNT_MAP["depreciation"])
-    liab    = extract_value(items, ACCOUNT_MAP["total_liabilities"])
-    cash    = extract_value(items, ACCOUNT_MAP["cash"])
-    nd_h1   = (liab - cash) if (liab is not None and cash is not None) else None
+
+    # 재무상태표 항목 (시점 잔액)
+    ta_h1   = extract_value(items, ACCOUNT_MAP["total_assets"])
+    liab_h1 = extract_value(items, ACCOUNT_MAP["total_liabilities"])
+    eq_h1   = extract_value(items, ACCOUNT_MAP["total_equity"])
+    cash_h1 = extract_value(items, ACCOUNT_MAP["cash"])
+    nd_h1   = (liab_h1 - cash_h1) if (liab_h1 is not None and cash_h1 is not None) else None
 
     rows = []
 
@@ -193,9 +206,15 @@ def parse_half_rows(
         "fiscal_half":                1,
         "is_estimate":                False,
         "eps": None, "bps": None, "cps": None, "sps": None,
+        "revenue":                    rev_h1,
         "operating_income":           oi_h1,
+        "net_income":                 ni_h1,
         "depreciation_amortization":  da_h1,
         "net_debt":                   nd_h1,
+        "total_assets":               ta_h1,
+        "total_liabilities":          liab_h1,
+        "total_equity":               eq_h1,
+        "cash":                       cash_h1,
         "dps": None, "dividend_yield_pct": None, "payout_ratio_pct": None,
         "source": "DART",
     })
@@ -213,9 +232,17 @@ def parse_half_rows(
             "fiscal_half":                2,
             "is_estimate":                False,
             "eps": None, "bps": None, "cps": None, "sps": None,
+            # 손익/CF 항목: 연간 - 상반기
+            "revenue":                    diff(annual.get("revenue"), rev_h1),
             "operating_income":           diff(annual.get("operating_income"), oi_h1),
+            "net_income":                 diff(annual.get("net_income"), ni_h1),
             "depreciation_amortization":  diff(annual.get("depreciation_amortization"), da_h1),
-            "net_debt":                   annual.get("net_debt"),  # 기말 잔액 그대로 사용
+            # BS 항목: 기말(연간) 잔액 그대로 사용
+            "net_debt":                   annual.get("net_debt"),
+            "total_assets":               annual.get("total_assets"),
+            "total_liabilities":          annual.get("total_liabilities"),
+            "total_equity":               annual.get("total_equity"),
+            "cash":                       annual.get("cash"),
             "dps": None, "dividend_yield_pct": None, "payout_ratio_pct": None,
             "source": "DART",
         })
@@ -230,25 +257,32 @@ UPSERT_SQL = """
 INSERT INTO fundamentals_half (
     symbol_id, fiscal_year, fiscal_half, is_estimate,
     eps, bps, cps, sps,
-    operating_income, depreciation_amortization, net_debt,
+    revenue, operating_income, net_income,
+    depreciation_amortization, net_debt,
+    total_assets, total_liabilities, total_equity, cash,
     dps, dividend_yield_pct, payout_ratio_pct,
     source, updated_at
 ) VALUES (
     %(symbol_id)s, %(fiscal_year)s, %(fiscal_half)s, %(is_estimate)s,
     %(eps)s, %(bps)s, %(cps)s, %(sps)s,
-    %(operating_income)s, %(depreciation_amortization)s, %(net_debt)s,
+    %(revenue)s, %(operating_income)s, %(net_income)s,
+    %(depreciation_amortization)s, %(net_debt)s,
+    %(total_assets)s, %(total_liabilities)s, %(total_equity)s, %(cash)s,
     %(dps)s, %(dividend_yield_pct)s, %(payout_ratio_pct)s,
     %(source)s, now()
 )
 ON CONFLICT (symbol_id, fiscal_year, fiscal_half, is_estimate) DO UPDATE
-    SET operating_income          = EXCLUDED.operating_income,
+    SET revenue                   = EXCLUDED.revenue,
+        operating_income          = EXCLUDED.operating_income,
+        net_income                = EXCLUDED.net_income,
         depreciation_amortization = EXCLUDED.depreciation_amortization,
         net_debt                  = EXCLUDED.net_debt,
+        total_assets              = EXCLUDED.total_assets,
+        total_liabilities         = EXCLUDED.total_liabilities,
+        total_equity              = EXCLUDED.total_equity,
+        cash                      = EXCLUDED.cash,
         source                    = EXCLUDED.source,
-        updated_at                = now()
-WHERE
-    fundamentals_half.operating_income
-        IS DISTINCT FROM EXCLUDED.operating_income;
+        updated_at                = now();
 """
 
 

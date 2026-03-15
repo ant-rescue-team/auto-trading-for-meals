@@ -30,15 +30,35 @@ public class FundamentalsAnnual {
     @Column(precision = 18, scale = 4)
     private BigDecimal sps;
 
-    // EBITDA 산출용
+    // 손익계산서
+    @Column(name = "revenue", precision = 24, scale = 4)
+    private BigDecimal revenue;
+
     @Column(name = "operating_income", precision = 24, scale = 4)
     private BigDecimal operatingIncome;
 
+    @Column(name = "net_income", precision = 24, scale = 4)
+    private BigDecimal netIncome;
+
+    // EBITDA 산출용
     @Column(name = "depreciation_amortization", precision = 24, scale = 4)
     private BigDecimal depreciationAmortization;
 
     @Column(name = "net_debt", precision = 24, scale = 4)
     private BigDecimal netDebt;
+
+    // 재무상태표
+    @Column(name = "total_assets", precision = 24, scale = 4)
+    private BigDecimal totalAssets;
+
+    @Column(name = "total_liabilities", precision = 24, scale = 4)
+    private BigDecimal totalLiabilities;
+
+    @Column(name = "total_equity", precision = 24, scale = 4)
+    private BigDecimal totalEquity;
+
+    @Column(name = "cash", precision = 24, scale = 4)
+    private BigDecimal cash;
 
     // Dividend
     @Column(precision = 18, scale = 4)

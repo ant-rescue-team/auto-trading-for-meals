@@ -48,9 +48,21 @@ public class Symbol extends BaseTimeEntity {
     @Column(name = "is_active", nullable = false)
     private boolean isActive = true;
 
+    @Column(name = "is_administrative_issue", nullable = false)
+    private boolean isAdministrativeIssue = false;
+
+    @Column(name = "is_trading_halted", nullable = false)
+    private boolean isTradingHalted = false;
+
     @Column(name = "listed_at")
     private LocalDate listedAt;
 
     @Column(name = "delisted_at")
     private LocalDate delistedAt;
+
+    @Column(name = "sector_major", length = 30)
+    private String sectorMajor;
+
+    @Column(name = "sector_minor", length = 120)
+    private String sectorMinor;
 }

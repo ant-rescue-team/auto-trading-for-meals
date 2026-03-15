@@ -8,6 +8,8 @@ fundamentals_annual 테이블에 UPSERT 합니다.
   Per-Share : EPS, BPS, CPS, SPS
   Dividend  : DPS, 배당수익률, 배당성향
   EBITDA용  : 영업이익, D&A, 순부채
+  손익계산서 : 매출액, 당기순이익
+  재무상태표 : 자산총계, 부채총계, 자본총계, 현금성자산
 
 실행 방법:
     python seed_dart_annual.py              # 최근 5개 연도
@@ -183,9 +185,12 @@ def parse_financials(symbol_id: int, year: int, items: list[dict]) -> dict | Non
 
     eps              = extract_value(items, ACCOUNT_MAP["eps"])
     bps              = extract_value(items, ACCOUNT_MAP["bps"])
+    revenue          = extract_value(items, ACCOUNT_MAP["revenue"])
     operating_income = extract_value(items, ACCOUNT_MAP["operating_income"])
+    net_income       = extract_value(items, ACCOUNT_MAP["net_income"])
     total_assets     = extract_value(items, ACCOUNT_MAP["total_assets"])
     total_liabilities= extract_value(items, ACCOUNT_MAP["total_liabilities"])
+    total_equity     = extract_value(items, ACCOUNT_MAP["total_equity"])
     cash             = extract_value(items, ACCOUNT_MAP["cash"])
     depreciation     = extract_value(items, ACCOUNT_MAP["depreciation"])
 
@@ -202,10 +207,18 @@ def parse_financials(symbol_id: int, year: int, items: list[dict]) -> dict | Non
         "bps":                        bps,
         "cps":                        None,
         "sps":                        None,
-        # EBITDA 원천
+        # 손익계산서
+        "revenue":                    revenue,
         "operating_income":           operating_income,
+        "net_income":                 net_income,
+        # EBITDA 원천
         "depreciation_amortization":  depreciation,
         "net_debt":                   net_debt,
+        # 재무상태표
+        "total_assets":               total_assets,
+        "total_liabilities":          total_liabilities,
+        "total_equity":               total_equity,
+        "cash":                       cash,
         # Dividend: 별도 배당 API 보완 필요 (현재는 None)
         "dps":                        None,
         "dividend_yield_pct":         None,
@@ -221,25 +234,32 @@ UPSERT_SQL = """
 INSERT INTO fundamentals_annual (
     symbol_id, fiscal_year, is_estimate,
     eps, bps, cps, sps,
-    operating_income, depreciation_amortization, net_debt,
+    revenue, operating_income, net_income,
+    depreciation_amortization, net_debt,
+    total_assets, total_liabilities, total_equity, cash,
     dps, dividend_yield_pct, payout_ratio_pct,
     source, updated_at
 ) VALUES (
     %(symbol_id)s, %(fiscal_year)s, %(is_estimate)s,
     %(eps)s, %(bps)s, %(cps)s, %(sps)s,
-    %(operating_income)s, %(depreciation_amortization)s, %(net_debt)s,
+    %(revenue)s, %(operating_income)s, %(net_income)s,
+    %(depreciation_amortization)s, %(net_debt)s,
+    %(total_assets)s, %(total_liabilities)s, %(total_equity)s, %(cash)s,
     %(dps)s, %(dividend_yield_pct)s, %(payout_ratio_pct)s,
     %(source)s, now()
 )
 ON CONFLICT (symbol_id, fiscal_year, is_estimate) DO UPDATE
-    SET operating_income          = EXCLUDED.operating_income,
+    SET revenue                   = EXCLUDED.revenue,
+        operating_income          = EXCLUDED.operating_income,
+        net_income                = EXCLUDED.net_income,
         depreciation_amortization = EXCLUDED.depreciation_amortization,
         net_debt                  = EXCLUDED.net_debt,
+        total_assets              = EXCLUDED.total_assets,
+        total_liabilities         = EXCLUDED.total_liabilities,
+        total_equity              = EXCLUDED.total_equity,
+        cash                      = EXCLUDED.cash,
         source                    = EXCLUDED.source,
-        updated_at                = now()
-WHERE
-    fundamentals_annual.operating_income
-        IS DISTINCT FROM EXCLUDED.operating_income;
+        updated_at                = now();
 """
 
 
