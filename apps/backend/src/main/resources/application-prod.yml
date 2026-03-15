@@ -79,6 +79,9 @@ kis:
     ws-cust-type: ${KIS_WS_CUST_TYPE:P}
     ws-reconnect-delay-ms: ${KIS_WS_RECONNECT_DELAY_MS:5000}
 
+encryption:
+  master-key: ${ENCRYPTION_MASTER_KEY:}
+
 jwt:
   secret: ${JWT_SECRET}
   access-token-expiration: 3600000

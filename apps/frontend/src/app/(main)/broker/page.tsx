@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import { useBrokerStore } from '@/domains/broker/store/brokerStore';
 import InvestmentModeSelector from '@/domains/broker/components/InvestmentModeSelector';
 import PaperTradingForm from '@/domains/broker/components/PaperTradingForm';
@@ -10,6 +10,11 @@ import IntegrationGuide from '@/domains/broker/components/IntegrationGuide';
 
 export default function BrokerPage() {
   const investmentMode = useBrokerStore((s) => s.investmentMode);
+  const initConnections = useBrokerStore((s) => s.initConnections);
+
+  useEffect(() => {
+    initConnections();
+  }, [initConnections]);
 
   return (
     <div className="flex flex-col bg-[#f8f6f0]" style={{ height: 'calc(100vh - 3.5rem)' }}>

@@ -5,7 +5,10 @@ import { useBrokerStore } from '../store/brokerStore';
 import { Landmark } from 'lucide-react';
 
 const ConnectionStatus = () => {
-  const { connectionStatus, lastConnected, tokenStatus, investmentMode } = useBrokerStore();
+  const { investmentMode, paperConnection, liveConnection } = useBrokerStore();
+
+  const connection = investmentMode === 'live' ? liveConnection : paperConnection;
+  const { connectionStatus, lastConnected, tokenStatus, balance } = connection;
 
   const statusConfig = {
     disconnected: { label: '연결 안됨', dotColor: 'bg-zinc-400', textColor: 'text-zinc-500' },
@@ -50,6 +53,12 @@ const ConnectionStatus = () => {
         <div className="flex items-center justify-between text-sm">
           <span className="text-zinc-500">API 토큰 상태</span>
           <span className="font-medium text-zinc-900">{tokenStatus}</span>
+        </div>
+        <div className="flex items-center justify-between text-sm">
+          <span className="text-zinc-500">계좌 잔액</span>
+          <span className="font-medium text-zinc-900">
+            {balance && balance !== '-' ? `${Number(balance).toLocaleString()} 원` : '-'}
+          </span>
         </div>
         <div className="flex items-center justify-between text-sm">
           <span className="text-zinc-500">마지막 연결</span>

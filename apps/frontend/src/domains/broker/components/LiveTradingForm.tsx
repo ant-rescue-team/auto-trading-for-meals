@@ -2,7 +2,18 @@
 
 import React, { useState } from 'react';
 import { useBrokerStore } from '../store/brokerStore';
-import { Eye, EyeOff, Wifi, ExternalLink, ShieldCheck, Check, Lock } from 'lucide-react';
+import {
+  Eye,
+  EyeOff,
+  Wifi,
+  WifiOff,
+  ExternalLink,
+  ShieldCheck,
+  Check,
+  Lock,
+  AlertCircle,
+  CheckCircle2,
+} from 'lucide-react';
 import { KIS_API_PORTAL_URL } from '../constants/brokerConstants';
 
 const LiveTradingForm = () => {
@@ -11,17 +22,21 @@ const LiveTradingForm = () => {
     liveAppSecret,
     liveAccountNumber,
     hasAgreedToTerms,
-    connectionStatus,
+    liveConnection,
     setLiveAppKey,
     setLiveAppSecret,
     setLiveAccountNumber,
     setHasAgreedToTerms,
     connect,
+    disconnect,
   } = useBrokerStore();
 
   const [showSecret, setShowSecret] = useState(false);
 
+  const { connectionStatus, errorMessage } = liveConnection;
   const isConnecting = connectionStatus === 'connecting';
+  const isConnected = connectionStatus === 'connected';
+  const isError = connectionStatus === 'error';
   const isFormValid =
     liveAppKey.trim() !== '' &&
     liveAppSecret.trim() !== '' &&
@@ -30,7 +45,7 @@ const LiveTradingForm = () => {
 
   const handleConnect = (e: React.FormEvent) => {
     e.preventDefault();
-    if (isFormValid && !isConnecting) {
+    if (isFormValid && !isConnecting && !isConnected) {
       connect();
     }
   };
@@ -52,6 +67,30 @@ const LiveTradingForm = () => {
           </div>
         </div>
 
+        {/* Connected Success Banner */}
+        {isConnected && (
+          <div className="mb-6 flex items-center gap-3 rounded-xl border border-emerald-200 bg-gradient-to-r from-emerald-50 to-green-50 px-4 py-3">
+            <CheckCircle2 size={20} className="flex-shrink-0 text-emerald-600" />
+            <div>
+              <p className="text-sm font-semibold text-emerald-800">API 연동 완료</p>
+              <p className="text-xs text-emerald-600">
+                한국투자증권 실전투자 API가 정상적으로 연동되었습니다.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Error Banner */}
+        {isError && errorMessage && (
+          <div className="mb-6 flex items-center gap-3 rounded-xl border border-red-200 bg-gradient-to-r from-red-50 to-rose-50 px-4 py-3">
+            <AlertCircle size={20} className="flex-shrink-0 text-red-500" />
+            <div>
+              <p className="text-sm font-semibold text-red-800">연결 실패</p>
+              <p className="text-xs text-red-600">{errorMessage}</p>
+            </div>
+          </div>
+        )}
+
         {/* Terms Agreement */}
         <label className="mb-6 flex cursor-pointer items-center gap-3 rounded-xl border border-amber-200 bg-amber-50/50 p-4 transition-colors hover:bg-amber-50">
           <div className="relative flex-shrink-0">
@@ -60,6 +99,7 @@ const LiveTradingForm = () => {
               checked={hasAgreedToTerms}
               onChange={(e) => setHasAgreedToTerms(e.target.checked)}
               className="peer sr-only"
+              disabled={isConnected}
             />
             <div className="flex h-5 w-5 items-center justify-center rounded border-2 border-amber-300 bg-white transition-colors peer-checked:border-amber-500 peer-checked:bg-amber-500">
               {hasAgreedToTerms ? <Check size={14} className="text-white" /> : null}
@@ -83,7 +123,7 @@ const LiveTradingForm = () => {
               type="text"
               value={liveAppKey}
               onChange={(e) => setLiveAppKey(e.target.value)}
-              disabled={!hasAgreedToTerms}
+              disabled={!hasAgreedToTerms || isConnected}
               placeholder="PSxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
               className="w-full rounded-xl border border-amber-200 bg-amber-50/30 px-4 py-3 text-sm text-zinc-900 placeholder-zinc-400 transition-colors focus:border-amber-500 focus:bg-white focus:ring-2 focus:ring-amber-200 focus:outline-none disabled:cursor-not-allowed disabled:bg-zinc-100"
             />
@@ -97,7 +137,7 @@ const LiveTradingForm = () => {
                 type={showSecret ? 'text' : 'password'}
                 value={liveAppSecret}
                 onChange={(e) => setLiveAppSecret(e.target.value)}
-                disabled={!hasAgreedToTerms}
+                disabled={!hasAgreedToTerms || isConnected}
                 placeholder="••••••••••••••••••••••••"
                 className="w-full rounded-xl border border-amber-200 bg-amber-50/30 px-4 py-3 pr-12 text-sm text-zinc-900 placeholder-zinc-400 transition-colors focus:border-amber-500 focus:bg-white focus:ring-2 focus:ring-amber-200 focus:outline-none disabled:cursor-not-allowed disabled:bg-zinc-100"
               />
@@ -116,38 +156,56 @@ const LiveTradingForm = () => {
           <div>
             <label className="mb-2 block text-sm font-semibold text-zinc-700">
               계좌번호
-              <span className="ml-2 text-xs font-normal text-zinc-400">(8자리-2자리)</span>
+              <span className="ml-2 text-xs font-normal text-zinc-400">(8자리)</span>
             </label>
-            <input
-              type="text"
-              value={liveAccountNumber}
-              onChange={(e) => setLiveAccountNumber(e.target.value)}
-              disabled={!hasAgreedToTerms}
-              placeholder="12345678-01"
-              className="w-full rounded-xl border border-amber-200 bg-amber-50/30 px-4 py-3 text-sm text-zinc-900 placeholder-zinc-400 transition-colors focus:border-amber-500 focus:bg-white focus:ring-2 focus:ring-amber-200 focus:outline-none disabled:cursor-not-allowed disabled:bg-zinc-100"
-            />
-            <p className="mt-1.5 text-xs text-zinc-400">예: 50123456-01 (증권사 지점번호 포함)</p>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={liveAccountNumber}
+                onChange={(e) => {
+                  const v = e.target.value.replace(/\D/g, '').slice(0, 8);
+                  setLiveAccountNumber(v);
+                }}
+                disabled={!hasAgreedToTerms || isConnected}
+                placeholder="50173770"
+                maxLength={8}
+                className="flex-1 rounded-xl border border-amber-200 bg-amber-50/30 px-4 py-3 text-sm text-zinc-900 placeholder-zinc-400 transition-colors focus:border-amber-500 focus:bg-white focus:ring-2 focus:ring-amber-200 focus:outline-none disabled:cursor-not-allowed disabled:bg-zinc-100"
+              />
+              <span className="text-sm font-semibold text-zinc-500">-01</span>
+            </div>
+            <p className="mt-1.5 text-xs text-zinc-400">계좌상품코드(-01)는 자동으로 추가됩니다</p>
           </div>
 
           {/* Buttons */}
           <div className="flex items-center gap-3 pt-2">
-            <button
-              type="submit"
-              disabled={!isFormValid || isConnecting}
-              className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 px-6 py-3 text-sm font-semibold text-white shadow-md transition-all hover:from-amber-600 hover:to-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {isConnecting ? (
-                <>
-                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
-                  연결 중...
-                </>
-              ) : (
-                <>
-                  <Wifi size={16} />
-                  실전 연결하기
-                </>
-              )}
-            </button>
+            {isConnected ? (
+              <button
+                type="button"
+                onClick={() => disconnect()}
+                className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-red-50 px-6 py-3 text-sm font-semibold text-red-600 transition-colors hover:bg-red-100"
+              >
+                <WifiOff size={16} />
+                연동 해제
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={!isFormValid || isConnecting}
+                className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 px-6 py-3 text-sm font-semibold text-white shadow-md transition-all hover:from-amber-600 hover:to-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isConnecting ? (
+                  <>
+                    <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+                    연결 중...
+                  </>
+                ) : (
+                  <>
+                    <Wifi size={16} />
+                    실전 연결하기
+                  </>
+                )}
+              </button>
+            )}
 
             <a
               href={KIS_API_PORTAL_URL}
