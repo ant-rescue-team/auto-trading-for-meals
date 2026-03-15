@@ -1,7 +1,9 @@
 package com.atm.domain.symbol.repository;
 
 import com.atm.domain.symbol.entity.Symbol;
+import jakarta.transaction.Transactional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -13,4 +15,24 @@ public interface SymbolRepository extends JpaRepository<Symbol, Long> {
 
     @Query("select s from Symbol s where s.id >= :startId and s.isActive = true order by s.id asc")
     List<Symbol> findActiveSymbolsByStartId(@Param("startId") Long startId);
+
+    @Modifying
+    @Transactional
+    @Query("update Symbol s set s.isKospi200 = false")
+    int clearKospi200Flags();
+
+    @Modifying
+    @Transactional
+    @Query("update Symbol s set s.isKrx300 = false")
+    int clearKrx300Flags();
+
+    @Modifying
+    @Transactional
+    @Query("update Symbol s set s.isKospi200 = true where s.code in :codes")
+    int markKospi200ByCodes(@Param("codes") List<String> codes);
+
+    @Modifying
+    @Transactional
+    @Query("update Symbol s set s.isKrx300 = true where s.code in :codes")
+    int markKrx300ByCodes(@Param("codes") List<String> codes);
 }

@@ -2920,3 +2920,20 @@ INSERT INTO public.symbols (code,"name",market,"type",sector,industry,currency,i
 	 ('019550','SBI인베스트먼트','KOSDAQ','STOCK','신탁업 및 집합투자업','벤처캐피탈','KRW',true,NULL,NULL,'2026-03-04 16:28:52.524902+09','2026-03-04 16:28:52.524902+09'),
 	 ('019570','플루토스','KOSDAQ','STOCK','신탁업 및 집합투자업','금융투자','KRW',true,NULL,NULL,'2026-03-04 16:28:52.524902+09','2026-03-04 16:28:52.524902+09'),
 	 ('006920','모헨즈','KOSDAQ','STOCK','시멘트, 석회, 플라스터 및 그 제품 제조업','레미콘','KRW',true,NULL,NULL,'2026-03-04 16:28:52.524902+09','2026-03-04 16:28:52.524902+09');
+
+-- industries 시드와 매칭해 industry_code 백필 (동명이인 업종은 제외)
+UPDATE public.symbols s
+SET industry_code = i.code
+FROM (
+    SELECT TRIM(name) AS industry_name, MIN(code) AS code
+    FROM public.industries
+    WHERE code IS NOT NULL
+      AND TRIM(code) <> ''
+    GROUP BY TRIM(name)
+    HAVING COUNT(*) = 1
+) i
+WHERE (s.industry_code IS NULL OR TRIM(s.industry_code) = '')
+  AND s.industry IS NOT NULL
+  AND TRIM(s.industry) <> ''
+  AND LOWER(TRIM(s.industry)) <> 'nan'
+  AND TRIM(s.industry) = i.industry_name;

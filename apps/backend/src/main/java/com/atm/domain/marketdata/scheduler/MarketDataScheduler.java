@@ -1,6 +1,7 @@
 package com.atm.domain.marketdata.scheduler;
 
 import com.atm.domain.marketdata.service.MarketDataFetchService;
+import com.atm.domain.symbol.service.SymbolUniverseSyncService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -19,6 +20,7 @@ public class MarketDataScheduler {
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
     private final MarketDataFetchService marketDataFetchService;
+    private final SymbolUniverseSyncService symbolUniverseSyncService;
     @Value("${app.market-data.scheduler.start-symbol-id}")
     private long startSymbolId;
     @Value("${app.market-data.scheduler.daily-aggregate-trading-days}")
@@ -30,6 +32,12 @@ public class MarketDataScheduler {
     public void schedulePreviousTradingDayRefresh() {
         LocalDate today = LocalDate.now(KST);
         LocalDate previousTradingDay = resolvePreviousTradingDay(today);
+
+        try {
+            symbolUniverseSyncService.syncUniverseFlags(previousTradingDay);
+        } catch (Exception e) {
+            log.error("[MarketDataScheduler] universe sync failed. continue market-data refresh. message={}", e.getMessage(), e);
+        }
 
         if (marketDataFetchService.isDailyAndMinuteCollectedForDate(startSymbolId, previousTradingDay)) {
             log.info("[MarketDataScheduler] skip. previousTradingDay={} is already collected (daily+minute).", previousTradingDay);

@@ -29,12 +29,16 @@ public class Industry extends BaseTimeEntity {
     @OneToMany(mappedBy = "parent")
     private List<Industry> children = new ArrayList<>();
 
-    @Column(name = "name", nullable = false, length = 120)
+    @Column(name = "name", nullable = false, columnDefinition = "TEXT")
     private String name;
 
+    @Column(name = "code", length = 40)
+    private String code;
+
     @Builder
-    public Industry(Industry parent, String name) {
+    public Industry(Industry parent, String name, String code) {
         this.parent = parent;
         this.name = name;
+        this.code = code;
     }
 }

@@ -39,3 +39,11 @@ app:
     fetch:
       recent-daily-trading-days: ${MARKET_DATA_FETCH_RECENT_DAILY_TRADING_DAYS:5}
       recent-minute-trading-days: ${MARKET_DATA_FETCH_RECENT_MINUTE_TRADING_DAYS:2}
+    universe-sync:
+      enabled: ${MARKET_DATA_UNIVERSE_SYNC_ENABLED:true}
+      krx-open-api:
+        enabled: ${MARKET_DATA_KRX_OPEN_API_ENABLED:false}
+        auth-key: ${KRX_OPEN_API_AUTH_KEY:}
+        kospi200-url: ${KRX_OPEN_API_KOSPI200_URL:}
+        krx300-url: ${KRX_OPEN_API_KRX300_URL:}
+        code-field-candidates: ${KRX_OPEN_API_CODE_FIELDS:ISU_SRT_CD,ISU_CD,CMPST_ISU_SRT_CD,SHRN_ISU_SRT_CD}
