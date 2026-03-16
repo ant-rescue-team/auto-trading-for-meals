@@ -4,13 +4,18 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { StrategyBuilderTopBar } from '@/domains/strategy/components/StrategyBuilderTopBar';
 import { StrategyBuilderWorkspace } from '@/domains/strategy/components/StrategyBuilderWorkspace';
 import { StrategyBatchBacktestModal } from '@/domains/strategy/components/StrategyBatchBacktestModal';
+import { requestStrategyBacktest } from '@/domains/strategy/api/strategyBacktestApi';
 import {
   BacktestState,
   BatchBacktestParams,
 } from '@/domains/strategy/contracts/strategyContract';
 import { emptyStrategy, filterTemplateOptionsBySection, makeId, sections } from '@/domains/strategy/constants';
-import { STRATEGY_WORKSPACE_MOCK } from '@/domains/strategy/mock/strategyWorkspaceMock';
-import { fromStrategyWorkspaceJson } from '@/domains/strategy/mappers/strategyWorkspaceMapper';
+import { fetchStrategyWorkspace, saveStrategyWorkspace } from '@/domains/strategy/api/strategyWorkspaceApi';
+import {
+  DEFAULT_STRATEGY_WORKSPACE,
+  fromStrategyWorkspaceJson,
+  toStrategyWorkspaceJson,
+} from '@/domains/strategy/mappers/strategyWorkspaceMapper';
 import {
   DataBlock,
   SavedStrategy,
@@ -20,11 +25,11 @@ import {
   UniverseMarket,
 } from '@/domains/strategy/types';
 
-type DataScope = Pick<DataBlock, 'targetMode' | 'universeMarkets' | 'targets'>;
+type DataScope = Pick<DataBlock, 'universeMarkets' | 'sectorScope'>;
 
 const MAX_STRATEGY_COUNT = 5;
 const DEFAULT_UNIVERSE_MARKETS: UniverseMarket[] = ['KOSPI'];
-const INITIAL_STRATEGY_STATE = fromStrategyWorkspaceJson(STRATEGY_WORKSPACE_MOCK);
+const INITIAL_STRATEGY_STATE = fromStrategyWorkspaceJson(DEFAULT_STRATEGY_WORKSPACE);
 const INITIAL_SELECTED_DATA_ID = INITIAL_STRATEGY_STATE.dataBlocks[0]?.id ?? null;
 
 const cloneTargets = (targets: StrategyTarget[]): StrategyTarget[] =>
@@ -33,24 +38,39 @@ const cloneTargets = (targets: StrategyTarget[]): StrategyTarget[] =>
     code: item.code,
     name: item.name,
     market: item.market,
+    sectorMajor: item.sectorMajor,
+    sectorMinor: item.sectorMinor,
   }));
 
+const cloneSectorScope = (scope: DataBlock['sectorScope']): DataBlock['sectorScope'] => ({
+  majors: [...scope.majors],
+  minors: scope.minors.map((item) => ({ ...item })),
+});
+
 const summarizeDataScope = (scope: DataScope): string => {
-  if (scope.targetMode === 'universe') return `유니버스(${scope.universeMarkets.join(', ') || '미선택'})`;
-  if (scope.targets.length === 0) return '종목 미선택';
-  if (scope.targets.length === 1) return `${scope.targets[0].name}(${scope.targets[0].code})`;
-  return `${scope.targets[0].name}(${scope.targets[0].code}) 외 ${scope.targets.length - 1}개`;
+  const marketText = `유니버스(${scope.universeMarkets.join(', ') || '미선택'})`;
+  if (scope.sectorScope.minors.length > 0) {
+    return `${marketText} · 소분류 ${scope.sectorScope.minors.length}개`;
+  }
+  if (scope.sectorScope.majors.length > 0) {
+    return `${marketText} · 대분류 ${scope.sectorScope.majors.length}개`;
+  }
+  return marketText;
 };
 
 const serializeDataScope = (scope: DataScope): string => {
-  if (scope.targetMode === 'universe') return `유니버스: ${scope.universeMarkets.join(', ')}`;
-  if (scope.targets.length === 0) return '종목 미선택';
-  return scope.targets.map((item) => `${item.name}(${item.code})`).join(', ');
+  const marketText = `유니버스: ${scope.universeMarkets.join(', ')}`;
+  if (scope.sectorScope.minors.length > 0) {
+    return `${marketText} · 소분류 ${scope.sectorScope.minors.length}개`;
+  }
+  if (scope.sectorScope.majors.length > 0) {
+    return `${marketText} · 대분류 ${scope.sectorScope.majors.length}개`;
+  }
+  return `${marketText} · 업종 전체`;
 };
 
 const hasConfiguredTargets = (scope: DataScope): boolean => {
-  if (scope.targetMode === 'universe') return scope.universeMarkets.length > 0;
-  return scope.targets.length > 0;
+  return scope.universeMarkets.length > 0;
 };
 
 const cloneStrategyMap = (source: StrategyMap): StrategyMap => ({
@@ -100,9 +120,13 @@ export default function StrategyBuilderPage() {
   const [backtestParams, setBacktestParams] = useState<BatchBacktestParams>(
     INITIAL_STRATEGY_STATE.backtestParams,
   );
+  const [isWorkspaceLoading, setIsWorkspaceLoading] = useState(true);
+  const [workspaceSyncNotice, setWorkspaceSyncNotice] = useState<string | null>(null);
 
   const viewportRefMap = useRef<Record<string, HTMLDivElement | null>>({});
   const selectedDataIdRef = useRef<string | null>(INITIAL_SELECTED_DATA_ID);
+  const hasLoadedWorkspaceRef = useRef(false);
+  const skipFirstAutoSaveRef = useRef(true);
 
   const selectedData = useMemo(
     () => dataBlocks.find((item) => item.id === selectedDataId) ?? null,
@@ -124,6 +148,71 @@ export default function StrategyBuilderPage() {
   const canCreateDataBlock = dataBlocks.length < MAX_STRATEGY_COUNT;
 
   const visibleBlocks = dataBlocks;
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadWorkspace = async () => {
+      setIsWorkspaceLoading(true);
+      try {
+        const workspace = await fetchStrategyWorkspace();
+        if (!isMounted) return;
+
+        const resolvedWorkspace = workspace ?? DEFAULT_STRATEGY_WORKSPACE;
+        const loadedState = fromStrategyWorkspaceJson(resolvedWorkspace);
+        setDataBlocks(loadedState.dataBlocks);
+        setStrategies(loadedState.strategies);
+        setBacktestStateByBlock(loadedState.backtestStateByBlock);
+        setBacktestParams(loadedState.backtestParams);
+        setSelectedDataId(loadedState.dataBlocks[0]?.id ?? null);
+        setActiveItem('entry');
+        setWorkspaceSyncNotice(
+          workspace ? null : '저장된 전략이 없어 기본 워크스페이스를 불러왔습니다.',
+        );
+      } catch {
+        if (!isMounted) return;
+        setWorkspaceSyncNotice('워크스페이스를 불러오지 못해 기본 상태로 시작합니다.');
+      } finally {
+        if (!isMounted) return;
+        hasLoadedWorkspaceRef.current = true;
+        setIsWorkspaceLoading(false);
+      }
+    };
+
+    void loadWorkspace();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!hasLoadedWorkspaceRef.current || isWorkspaceLoading) {
+      return;
+    }
+    if (skipFirstAutoSaveRef.current) {
+      skipFirstAutoSaveRef.current = false;
+      return;
+    }
+
+    const timeoutId = window.setTimeout(async () => {
+      try {
+        const payload = toStrategyWorkspaceJson({
+          dataBlocks,
+          strategies: effectiveStrategies,
+          backtestStateByBlock,
+          backtestParams,
+        });
+        await saveStrategyWorkspace(payload);
+        setWorkspaceSyncNotice(null);
+      } catch {
+        setWorkspaceSyncNotice('변경사항 자동 저장에 실패했습니다.');
+      }
+    }, 800);
+
+    return () => {
+      window.clearTimeout(timeoutId);
+    };
+  }, [isWorkspaceLoading, dataBlocks, effectiveStrategies, backtestStateByBlock, backtestParams]);
 
   useEffect(() => {
     selectedDataIdRef.current = selectedDataId;
@@ -173,7 +262,10 @@ export default function StrategyBuilderPage() {
       return;
     }
     const id = `strategy-${makeId()}`;
-    const scope: DataScope = { targetMode: 'universe', universeMarkets: [...DEFAULT_UNIVERSE_MARKETS], targets: [] };
+    const scope: DataScope = {
+      universeMarkets: [...DEFAULT_UNIVERSE_MARKETS],
+      sectorScope: { majors: [], minors: [] },
+    };
     setDataBlocks((prev) => [
       ...prev,
       {
@@ -181,9 +273,10 @@ export default function StrategyBuilderPage() {
         name: summarizeDataScope(scope),
         summary: `Universe: ${scope.universeMarkets.join(', ')} · Rebalance: ${backtestParams.rebalanceCycle} · Max holdings: ${backtestParams.maxHoldings}`,
         strategyName: `새 전략 ${prev.length + 1}`,
-        targetMode: scope.targetMode,
+        targetMode: 'universe',
         universeMarkets: scope.universeMarkets,
-        targets: scope.targets,
+        targets: [],
+        sectorScope: cloneSectorScope(scope.sectorScope),
         mode: 'custom',
         isCompleted: false,
         hasCompletedOnce: false,
@@ -312,6 +405,26 @@ export default function StrategyBuilderPage() {
     );
   };
 
+  const updateDataScope = useCallback((id: string, scope: DataScope) => {
+    setDataBlocks((prev) =>
+      prev.map((block) =>
+        block.id === id
+          ? {
+              ...block,
+              targetMode: 'universe',
+              universeMarkets: [...scope.universeMarkets],
+              targets: [],
+              sectorScope: cloneSectorScope(scope.sectorScope),
+              name: summarizeDataScope(scope),
+              mode: 'custom',
+              isCompleted: false,
+              editingSection: null,
+            }
+          : block,
+      ),
+    );
+  }, []);
+
   const reopenEditMode = useCallback((dataId: string, section?: Section) => {
     setDataBlocks((prev) =>
       prev.map((item) =>
@@ -351,6 +464,7 @@ export default function StrategyBuilderPage() {
               targetMode: picked.targetMode,
               universeMarkets: [...picked.universeMarkets],
               targets: cloneTargets(picked.targets),
+              sectorScope: cloneSectorScope(picked.sectorScope),
               savedStrategyId: picked.id,
               mode: 'custom',
               isCompleted: false,
@@ -381,20 +495,29 @@ export default function StrategyBuilderPage() {
     [dataBlocks, effectiveStrategies, backtestStateByBlock],
   );
 
-  const runBatchBacktest = (targetIds: string[], params: BatchBacktestParams) => {
-    if (targetIds.length === 0) return;
-    setBacktestStateByBlock((prev) => {
-      const next = { ...prev };
-      targetIds.forEach((id) => {
-        next[id] = 'done';
+  const runBatchBacktest = async (targetId: string, params: BatchBacktestParams) => {
+    if (!targetId) return;
+    const target = backtestTargets.find((item) => item.id === targetId);
+    if (!target) return;
+
+    try {
+      const result = await requestStrategyBacktest({
+        strategyClientId: targetId,
+        ...params,
       });
-      return next;
-    });
-    setBacktestParams(params);
-    setLastBatchRunSummary(
-      `백테스트 완료: ${targetIds.length}개 · ${params.startDate}~${params.endDate} · 리밸런싱 ${params.rebalanceCycle} · 최대보유 ${params.maxHoldings} · 수수료 ${params.fee} · 슬리피지 ${params.slippage}`,
-    );
-    setIsBatchBacktestOpen(false);
+
+      setBacktestStateByBlock((prev) => ({
+        ...prev,
+        [targetId]: 'done',
+      }));
+      setBacktestParams(params);
+      setLastBatchRunSummary(
+        `요청 완료: ${target.label} · 상태 ${result.status} · 요청ID ${result.requestId}`,
+      );
+      setIsBatchBacktestOpen(false);
+    } catch {
+      setLastBatchRunSummary('백테스트 요청에 실패했습니다.');
+    }
   };
 
   return (
@@ -409,6 +532,16 @@ export default function StrategyBuilderPage() {
         strategyLimitNotice={strategyLimitNotice}
         lastBatchRunSummary={lastBatchRunSummary}
       />
+      {workspaceSyncNotice && (
+        <div className="border-b border-blue-200 bg-blue-50 px-5 py-2 text-xs font-medium text-blue-700">
+          {workspaceSyncNotice}
+        </div>
+      )}
+      {isWorkspaceLoading && (
+        <div className="border-b border-zinc-200 bg-zinc-50 px-5 py-2 text-xs font-medium text-zinc-600">
+          전략 워크스페이스를 불러오는 중...
+        </div>
+      )}
 
       <StrategyBuilderWorkspace
         boardProps={{
@@ -430,6 +563,7 @@ export default function StrategyBuilderPage() {
           },
           updateStrategyName,
           updateDataSummary,
+          updateDataScope,
           onEnterEditMode: enterEditMode,
           onCompleteStrategy: completeStrategy,
           onCancelStrategy: cancelStrategyCreation,

@@ -2,11 +2,13 @@ import {
   BacktestState,
   BatchBacktestParams,
   StrategyDraftJson,
+  StrategyLifecycleStatus,
+  StrategyRuleJson,
   StrategyWorkspaceJson,
 } from '@/domains/strategy/contracts/strategyContract';
 import { DataBlock, StrategyMap } from '@/domains/strategy/types';
 
-type StrategyUiState = {
+export type StrategyUiState = {
   dataBlocks: DataBlock[];
   strategies: Record<string, StrategyMap>;
   backtestStateByBlock: Record<string, BacktestState>;
@@ -21,6 +23,22 @@ const EMPTY_STRATEGY_MAP: StrategyMap = {
   exit: [],
 };
 
+const STRATEGY_SECTIONS: Array<keyof StrategyMap> = ['entry', 'ranking', 'risk', 'execution', 'exit'];
+
+export const DEFAULT_STRATEGY_WORKSPACE: StrategyWorkspaceJson = {
+  schemaVersion: 1,
+  backtestDefaults: {
+    startDate: '2025-03',
+    endDate: '2026-03',
+    fee: '0.1%',
+    slippage: '0.00%',
+    capital: '50000000',
+    rebalanceCycle: '1개월',
+    maxHoldings: '10',
+  },
+  strategies: [],
+};
+
 const cloneStrategyMap = (source?: Partial<StrategyMap>): StrategyMap => ({
   entry: [...(source?.entry ?? [])],
   ranking: [...(source?.ranking ?? [])],
@@ -30,21 +48,20 @@ const cloneStrategyMap = (source?: Partial<StrategyMap>): StrategyMap => ({
 });
 
 const summarizeScope = (draft: StrategyDraftJson): string => {
-  if (draft.scope.targetMode === 'universe') {
-    return `유니버스(${draft.scope.universeMarkets.join(', ') || '미선택'})`;
+  const majors = draft.scope.sectorMajors ?? [];
+  const minors = draft.scope.sectorMinors ?? [];
+  if (minors.length > 0) {
+    return `유니버스(${draft.scope.universeMarkets.join(', ') || '미선택'}) · 소분류 ${minors.length}개`;
   }
-  if (draft.scope.symbols.length === 0) return '종목 미선택';
-  if (draft.scope.symbols.length === 1) {
-    const target = draft.scope.symbols[0];
-    return `${target.name}(${target.code})`;
+  if (majors.length > 0) {
+    return `유니버스(${draft.scope.universeMarkets.join(', ') || '미선택'}) · 대분류 ${majors.length}개`;
   }
-  const first = draft.scope.symbols[0];
-  return `${first.name}(${first.code}) 외 ${draft.scope.symbols.length - 1}개`;
+  return `유니버스(${draft.scope.universeMarkets.join(', ') || '미선택'})`;
 };
 
 const toStrategyMap = (draft: StrategyDraftJson): StrategyMap => {
   const mapped = cloneStrategyMap();
-  (Object.keys(mapped) as Array<keyof StrategyMap>).forEach((section) => {
+  STRATEGY_SECTIONS.forEach((section) => {
     const rules = draft.rulesBySection[section] ?? [];
     mapped[section] = [...rules]
       .sort((a, b) => a.order - b.order)
@@ -63,12 +80,79 @@ const toDataBlock = (draft: StrategyDraftJson): DataBlock => ({
   targetMode: draft.scope.targetMode,
   universeMarkets: [...draft.scope.universeMarkets],
   targets: draft.scope.symbols.map((symbol) => ({ ...symbol })),
+  sectorScope: {
+    majors: [...(draft.scope.sectorMajors ?? [])],
+    minors: [...(draft.scope.sectorMinors ?? [])],
+  },
   mode: draft.ui.mode,
   isCompleted: draft.ui.isCompleted,
   hasCompletedOnce: draft.ui.hasCompletedOnce,
   editingSection: draft.ui.editingSection,
   savedStrategyId: draft.ui.savedStrategyId,
 });
+
+const toDraftStatus = (block: DataBlock): StrategyLifecycleStatus => {
+  if (block.isCompleted) return 'ready';
+  if (block.mode === 'preset') return 'ready';
+  return 'draft';
+};
+
+const toRuleJsonList = (section: keyof StrategyMap, lines: string[]): StrategyRuleJson[] => {
+  return lines
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+    .map((line, index) => ({
+      id: `${section}-${index + 1}`,
+      section,
+      order: index + 1,
+      templateCode: null,
+      expression: line,
+      params: [],
+      enabled: true,
+    }));
+};
+
+export const toStrategyWorkspaceJson = (state: StrategyUiState): StrategyWorkspaceJson => {
+  const strategies = state.dataBlocks.map((block) => {
+    const strategyMap = cloneStrategyMap(state.strategies[block.id] ?? EMPTY_STRATEGY_MAP);
+    const rulesBySection = {
+      entry: toRuleJsonList('entry', strategyMap.entry),
+      ranking: toRuleJsonList('ranking', strategyMap.ranking),
+      risk: toRuleJsonList('risk', strategyMap.risk),
+      execution: toRuleJsonList('execution', strategyMap.execution),
+      exit: toRuleJsonList('exit', strategyMap.exit),
+    };
+
+    return {
+      clientId: block.id,
+      name: block.strategyName,
+      description: block.summary,
+      status: toDraftStatus(block),
+      scope: {
+        targetMode: block.targetMode,
+        universeMarkets: [...block.universeMarkets],
+        symbols: block.targets.map((target) => ({ ...target })),
+        sectorMajors: [...block.sectorScope.majors],
+        sectorMinors: block.sectorScope.minors.map((minor) => ({ ...minor })),
+      },
+      rulesBySection,
+      backtestState: state.backtestStateByBlock[block.id] ?? 'none',
+      ui: {
+        mode: block.mode ?? 'custom',
+        isCompleted: Boolean(block.isCompleted),
+        hasCompletedOnce: Boolean(block.hasCompletedOnce),
+        editingSection: block.editingSection ?? null,
+        savedStrategyId: block.savedStrategyId,
+      },
+    };
+  });
+
+  return {
+    schemaVersion: 1,
+    backtestDefaults: { ...state.backtestParams },
+    strategies,
+  };
+};
 
 export const fromStrategyWorkspaceJson = (workspace: StrategyWorkspaceJson): StrategyUiState => {
   const drafts = workspace.strategies;
@@ -83,6 +167,10 @@ export const fromStrategyWorkspaceJson = (workspace: StrategyWorkspaceJson): Str
           targetMode: 'universe',
           universeMarkets: ['KOSPI'],
           targets: [],
+          sectorScope: {
+            majors: [],
+            minors: [],
+          },
           mode: 'custom',
           isCompleted: false,
           hasCompletedOnce: false,

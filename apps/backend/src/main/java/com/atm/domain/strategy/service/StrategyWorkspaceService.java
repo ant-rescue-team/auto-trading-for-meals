@@ -1,0 +1,411 @@
+package com.atm.domain.strategy.service;
+
+import com.atm.domain.strategy.dto.StrategyWorkspacePayload;
+import com.atm.domain.strategy.entity.*;
+import com.atm.domain.strategy.exception.StrategyErrorCode;
+import com.atm.domain.strategy.repository.StrategyBacktestDefaultsRepository;
+import com.atm.domain.strategy.repository.StrategyDraftRepository;
+import com.atm.domain.user.entity.User;
+import com.atm.domain.user.repository.UserRepository;
+import com.atm.global.exception.BusinessException;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.util.*;
+import java.util.stream.Collectors;
+
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class StrategyWorkspaceService {
+
+    private static final String DEFAULT_PROVIDER = "GOOGLE";
+    private static final String DEFAULT_SOCIAL_ID = "dev-default-user";
+    private static final List<String> SECTION_ORDER = List.of("entry", "ranking", "risk", "execution", "exit");
+
+    private static final String DEFAULT_START_DATE = "2025-03";
+    private static final String DEFAULT_END_DATE = "2026-03";
+    private static final String DEFAULT_FEE = "0.1%";
+    private static final String DEFAULT_SLIPPAGE = "0.00%";
+    private static final String DEFAULT_CAPITAL = "50000000";
+    private static final String DEFAULT_REBALANCE_CYCLE = "1개월";
+    private static final String DEFAULT_MAX_HOLDINGS = "10";
+
+    private final StrategyBacktestDefaultsRepository strategyBacktestDefaultsRepository;
+    private final StrategyDraftRepository strategyDraftRepository;
+    private final UserRepository userRepository;
+
+    public StrategyWorkspacePayload getWorkspace(Long userId) {
+        User user = resolveOrCreateUser(userId);
+        StrategyBacktestDefaults backtestDefaults = strategyBacktestDefaultsRepository.findByUserId(user.getId())
+                .orElse(null);
+        List<StrategyDraft> drafts = strategyDraftRepository.findByUserIdOrderByDisplayOrderAsc(user.getId());
+
+        StrategyWorkspacePayload payload = new StrategyWorkspacePayload();
+        payload.setSchemaVersion(1);
+        payload.setBacktestDefaults(toBacktestDefaultsPayload(backtestDefaults));
+        payload.setStrategies(drafts.stream().map(this::toDraftPayload).toList());
+        return payload;
+    }
+
+    @Transactional
+    public StrategyWorkspacePayload saveWorkspace(Long userId, StrategyWorkspacePayload workspace) {
+        if (workspace == null) {
+            throw new BusinessException(StrategyErrorCode.INVALID_WORKSPACE_PAYLOAD);
+        }
+
+        User user = resolveOrCreateUser(userId);
+        upsertBacktestDefaults(user, workspace.getBacktestDefaults());
+        saveDrafts(user, workspace.getStrategies());
+        return getWorkspace(user.getId());
+    }
+
+    private void saveDrafts(User user, List<StrategyWorkspacePayload.StrategyDraftPayload> incomingDrafts) {
+        List<StrategyWorkspacePayload.StrategyDraftPayload> safeDrafts = incomingDrafts == null
+                ? List.of()
+                : incomingDrafts;
+
+        List<StrategyDraft> existingDrafts = strategyDraftRepository.findByUserIdOrderByDisplayOrderAsc(user.getId());
+        Map<String, StrategyDraft> existingByClientId = existingDrafts.stream()
+                .collect(Collectors.toMap(StrategyDraft::getClientId, draft -> draft, (left, right) -> left, LinkedHashMap::new));
+
+        Set<String> incomingClientIds = new LinkedHashSet<>();
+        List<StrategyDraft> toSave = new ArrayList<>();
+
+        int displayOrder = 1;
+        for (StrategyWorkspacePayload.StrategyDraftPayload incomingDraft : safeDrafts) {
+            String clientId = normalizeClientId(incomingDraft.getClientId());
+            incomingClientIds.add(clientId);
+
+            StrategyDraft draft = existingByClientId.getOrDefault(clientId, StrategyDraft.builder()
+                    .user(user)
+                    .clientId(clientId)
+                    .build());
+
+            applyDraftPayload(draft, incomingDraft, displayOrder++);
+            toSave.add(draft);
+        }
+
+        List<StrategyDraft> toDelete = existingDrafts.stream()
+                .filter(draft -> !incomingClientIds.contains(draft.getClientId()))
+                .toList();
+        if (!toDelete.isEmpty()) {
+            strategyDraftRepository.deleteAll(toDelete);
+        }
+
+        if (!toSave.isEmpty()) {
+            strategyDraftRepository.saveAll(toSave);
+        }
+    }
+
+    private void applyDraftPayload(
+            StrategyDraft draft,
+            StrategyWorkspacePayload.StrategyDraftPayload payload,
+            int displayOrder
+    ) {
+        StrategyWorkspacePayload.ScopePayload scope = payload.getScope() != null
+                ? payload.getScope()
+                : new StrategyWorkspacePayload.ScopePayload();
+        StrategyWorkspacePayload.UiPayload ui = payload.getUi() != null
+                ? payload.getUi()
+                : new StrategyWorkspacePayload.UiPayload();
+
+        draft.updateCore(
+                normalize(payload.getName(), draft.getClientId()),
+                normalize(payload.getDescription(), ""),
+                normalize(payload.getStatus(), "draft"),
+                normalize(scope.getTargetMode(), "universe"),
+                normalize(payload.getBacktestState(), "none"),
+                normalize(ui.getMode(), "custom"),
+                ui.isCompleted(),
+                ui.isCompletedOnce(),
+                toNullableText(ui.getEditingSection()),
+                toNullableText(ui.getSavedStrategyId()),
+                displayOrder
+        );
+
+        // orphanRemoval 삭제와 재삽입이 같은 flush 사이클에 섞이면 unique 제약에 걸릴 수 있어
+        // 기존 자식 레코드를 먼저 비우고 flush 후 새 값을 채운다.
+        if (draft.getId() != null) {
+            draft.replaceScope(List.of(), List.of(), List.of(), List.of());
+            draft.replaceRules(List.of());
+            strategyDraftRepository.saveAndFlush(draft);
+        }
+
+        List<StrategyScopeMarket> markets = distinct(scope.getUniverseMarkets()).stream()
+                .map(market -> new StrategyScopeMarket(draft, market))
+                .toList();
+        List<StrategyScopeSymbol> symbols = safeList(scope.getSymbols()).stream()
+                .map(symbol -> new StrategyScopeSymbol(
+                        draft,
+                        symbol.getSymbolId(),
+                        toNullableText(symbol.getCode()),
+                        toNullableText(symbol.getName()),
+                        toNullableText(symbol.getMarket()),
+                        toNullableText(symbol.getSectorMajor()),
+                        toNullableText(symbol.getSectorMinor())
+                ))
+                .toList();
+        List<StrategyScopeSectorMajor> sectorMajors = distinct(scope.getSectorMajors()).stream()
+                .map(major -> new StrategyScopeSectorMajor(draft, major))
+                .toList();
+        List<StrategyScopeSectorMinor> sectorMinors = safeList(scope.getSectorMinors()).stream()
+                .filter(item -> hasText(item.getSectorMajor()) && hasText(item.getSectorMinor()))
+                .collect(Collectors.toMap(
+                        item -> item.getSectorMajor().trim() + "::" + item.getSectorMinor().trim(),
+                        item -> new StrategyScopeSectorMinor(draft, item.getSectorMajor().trim(), item.getSectorMinor().trim()),
+                        (left, right) -> left,
+                        LinkedHashMap::new
+                ))
+                .values()
+                .stream()
+                .toList();
+
+        draft.replaceScope(markets, symbols, sectorMajors, sectorMinors);
+        draft.replaceRules(buildRuleEntities(draft, payload.getRulesBySection()));
+    }
+
+    private List<StrategyRule> buildRuleEntities(
+            StrategyDraft draft,
+            Map<String, List<StrategyWorkspacePayload.RulePayload>> rulesBySection
+    ) {
+        Map<String, List<StrategyWorkspacePayload.RulePayload>> safeRules = rulesBySection == null
+                ? Map.of()
+                : rulesBySection;
+        List<StrategyRule> rules = new ArrayList<>();
+
+        for (String section : SECTION_ORDER) {
+            List<StrategyWorkspacePayload.RulePayload> sectionRules = safeList(safeRules.get(section));
+            int fallbackOrder = 1;
+            for (StrategyWorkspacePayload.RulePayload rulePayload : sectionRules) {
+                int ruleOrder = rulePayload.getOrder() > 0 ? rulePayload.getOrder() : fallbackOrder;
+                fallbackOrder = ruleOrder + 1;
+
+                StrategyRule rule = new StrategyRule(
+                        draft,
+                        section,
+                        ruleOrder,
+                        toNullableText(rulePayload.getTemplateCode()),
+                        normalize(rulePayload.getExpression(), ""),
+                        rulePayload.isEnabled()
+                );
+
+                List<StrategyWorkspacePayload.RuleParamPayload> params = safeList(rulePayload.getParams());
+                int fallbackParamOrder = 1;
+                for (StrategyWorkspacePayload.RuleParamPayload paramPayload : params) {
+                    int paramOrder = paramPayload.getOrder() > 0 ? paramPayload.getOrder() : fallbackParamOrder;
+                    fallbackParamOrder = paramOrder + 1;
+
+                    StrategyRuleParam param = new StrategyRuleParam(
+                            rule,
+                            paramOrder,
+                            normalize(paramPayload.getKey(), ""),
+                            normalize(paramPayload.getType(), "string"),
+                            stringifyValue(paramPayload.getValue()),
+                            toNullableText(paramPayload.getUnit())
+                    );
+                    rule.addParam(param);
+                }
+                rules.add(rule);
+            }
+        }
+
+        return rules;
+    }
+
+    private StrategyWorkspacePayload.StrategyDraftPayload toDraftPayload(StrategyDraft draft) {
+        StrategyWorkspacePayload.StrategyDraftPayload payload = new StrategyWorkspacePayload.StrategyDraftPayload();
+        payload.setClientId(draft.getClientId());
+        payload.setName(draft.getName());
+        payload.setDescription(draft.getDescription());
+        payload.setStatus(draft.getStatus());
+        payload.setBacktestState(draft.getBacktestState());
+
+        StrategyWorkspacePayload.ScopePayload scopePayload = new StrategyWorkspacePayload.ScopePayload();
+        scopePayload.setTargetMode(draft.getTargetMode());
+        scopePayload.setUniverseMarkets(
+                draft.getScopeMarkets().stream().map(StrategyScopeMarket::getMarket).toList()
+        );
+        scopePayload.setSymbols(draft.getScopeSymbols().stream().map(symbol -> {
+            StrategyWorkspacePayload.SymbolTargetPayload symbolPayload = new StrategyWorkspacePayload.SymbolTargetPayload();
+            symbolPayload.setSymbolId(symbol.getSymbolId());
+            symbolPayload.setCode(symbol.getCode());
+            symbolPayload.setName(symbol.getName());
+            symbolPayload.setMarket(symbol.getMarket());
+            symbolPayload.setSectorMajor(symbol.getSectorMajor());
+            symbolPayload.setSectorMinor(symbol.getSectorMinor());
+            return symbolPayload;
+        }).toList());
+        scopePayload.setSectorMajors(
+                draft.getScopeSectorMajors().stream().map(StrategyScopeSectorMajor::getSectorMajor).toList()
+        );
+        scopePayload.setSectorMinors(draft.getScopeSectorMinors().stream().map(minor -> {
+            StrategyWorkspacePayload.SectorMinorPayload minorPayload = new StrategyWorkspacePayload.SectorMinorPayload();
+            minorPayload.setSectorMajor(minor.getSectorMajor());
+            minorPayload.setSectorMinor(minor.getSectorMinor());
+            return minorPayload;
+        }).toList());
+        payload.setScope(scopePayload);
+
+        Map<String, List<StrategyWorkspacePayload.RulePayload>> rulesBySection = new LinkedHashMap<>();
+        Map<String, List<StrategyRule>> grouped = draft.getRules().stream()
+                .collect(Collectors.groupingBy(StrategyRule::getSection, LinkedHashMap::new, Collectors.toList()));
+
+        for (String section : SECTION_ORDER) {
+            List<StrategyWorkspacePayload.RulePayload> sectionPayloads = safeList(grouped.get(section)).stream()
+                    .sorted(Comparator.comparingInt(StrategyRule::getRuleOrder))
+                    .map(rule -> {
+                        StrategyWorkspacePayload.RulePayload rulePayload = new StrategyWorkspacePayload.RulePayload();
+                        rulePayload.setId(rule.getId() != null ? rule.getId().toString() : null);
+                        rulePayload.setSection(rule.getSection());
+                        rulePayload.setOrder(rule.getRuleOrder());
+                        rulePayload.setTemplateCode(rule.getTemplateCode());
+                        rulePayload.setExpression(rule.getExpression());
+                        rulePayload.setEnabled(rule.isEnabled());
+                        rulePayload.setParams(rule.getParams().stream()
+                                .sorted(Comparator.comparingInt(StrategyRuleParam::getParamOrder))
+                                .map(param -> {
+                                    StrategyWorkspacePayload.RuleParamPayload paramPayload = new StrategyWorkspacePayload.RuleParamPayload();
+                                    paramPayload.setOrder(param.getParamOrder());
+                                    paramPayload.setKey(param.getKey());
+                                    paramPayload.setType(param.getType());
+                                    paramPayload.setValue(parseValue(param.getType(), param.getValue()));
+                                    paramPayload.setUnit(param.getUnit());
+                                    return paramPayload;
+                                }).toList());
+                        return rulePayload;
+                    })
+                    .toList();
+            rulesBySection.put(section, sectionPayloads);
+        }
+        payload.setRulesBySection(rulesBySection);
+
+        StrategyWorkspacePayload.UiPayload uiPayload = new StrategyWorkspacePayload.UiPayload();
+        uiPayload.setMode(draft.getUiMode());
+        uiPayload.setCompleted(draft.isCompleted());
+        uiPayload.setCompletedOnce(draft.isHasCompletedOnce());
+        uiPayload.setEditingSection(draft.getEditingSection());
+        uiPayload.setSavedStrategyId(draft.getSavedStrategyId());
+        payload.setUi(uiPayload);
+
+        return payload;
+    }
+
+    private StrategyWorkspacePayload.BacktestDefaultsPayload toBacktestDefaultsPayload(StrategyBacktestDefaults defaults) {
+        StrategyWorkspacePayload.BacktestDefaultsPayload payload = new StrategyWorkspacePayload.BacktestDefaultsPayload();
+        payload.setStartDate(defaults != null ? defaults.getStartDate() : DEFAULT_START_DATE);
+        payload.setEndDate(defaults != null ? defaults.getEndDate() : DEFAULT_END_DATE);
+        payload.setFee(defaults != null ? defaults.getFee() : DEFAULT_FEE);
+        payload.setSlippage(defaults != null ? defaults.getSlippage() : DEFAULT_SLIPPAGE);
+        payload.setCapital(defaults != null ? defaults.getCapital() : DEFAULT_CAPITAL);
+        payload.setRebalanceCycle(defaults != null ? defaults.getRebalanceCycle() : DEFAULT_REBALANCE_CYCLE);
+        payload.setMaxHoldings(defaults != null ? defaults.getMaxHoldings() : DEFAULT_MAX_HOLDINGS);
+        return payload;
+    }
+
+    private void upsertBacktestDefaults(User user, StrategyWorkspacePayload.BacktestDefaultsPayload payload) {
+        StrategyWorkspacePayload.BacktestDefaultsPayload safePayload = payload != null
+                ? payload
+                : new StrategyWorkspacePayload.BacktestDefaultsPayload();
+
+        StrategyBacktestDefaults defaults = strategyBacktestDefaultsRepository.findByUserId(user.getId())
+                .orElseGet(() -> StrategyBacktestDefaults.builder()
+                        .user(user)
+                        .startDate(DEFAULT_START_DATE)
+                        .endDate(DEFAULT_END_DATE)
+                        .fee(DEFAULT_FEE)
+                        .slippage(DEFAULT_SLIPPAGE)
+                        .capital(DEFAULT_CAPITAL)
+                        .rebalanceCycle(DEFAULT_REBALANCE_CYCLE)
+                        .maxHoldings(DEFAULT_MAX_HOLDINGS)
+                        .build());
+
+        defaults.update(
+                normalize(safePayload.getStartDate(), DEFAULT_START_DATE),
+                normalize(safePayload.getEndDate(), DEFAULT_END_DATE),
+                normalize(safePayload.getFee(), DEFAULT_FEE),
+                normalize(safePayload.getSlippage(), DEFAULT_SLIPPAGE),
+                normalize(safePayload.getCapital(), DEFAULT_CAPITAL),
+                normalize(safePayload.getRebalanceCycle(), DEFAULT_REBALANCE_CYCLE),
+                normalize(safePayload.getMaxHoldings(), DEFAULT_MAX_HOLDINGS)
+        );
+        strategyBacktestDefaultsRepository.save(defaults);
+    }
+
+    private User resolveOrCreateUser(Long userId) {
+        if (userId != null) {
+            var byId = userRepository.findById(userId);
+            if (byId.isPresent()) {
+                return byId.get();
+            }
+        }
+
+        return userRepository.findByProviderAndSocialId(DEFAULT_PROVIDER, DEFAULT_SOCIAL_ID)
+                .orElseGet(this::createDefaultUser);
+    }
+
+    private User createDefaultUser() {
+        return userRepository.save(User.builder()
+                .provider(DEFAULT_PROVIDER)
+                .socialId(DEFAULT_SOCIAL_ID)
+                .build());
+    }
+
+    private String normalizeClientId(String value) {
+        if (hasText(value)) {
+            return value.trim();
+        }
+        return "strategy-" + UUID.randomUUID();
+    }
+
+    private String normalize(String value, String defaultValue) {
+        return hasText(value) ? value.trim() : defaultValue;
+    }
+
+    private String stringifyValue(Object value) {
+        return value == null ? "" : String.valueOf(value);
+    }
+
+    private Object parseValue(String type, String value) {
+        if (type == null) {
+            return value;
+        }
+        String normalizedType = type.trim().toLowerCase(Locale.ROOT);
+        if ("number".equals(normalizedType)) {
+            try {
+                return new BigDecimal(value);
+            } catch (Exception ignored) {
+                return value;
+            }
+        }
+        if ("boolean".equals(normalizedType)) {
+            return Boolean.parseBoolean(value);
+        }
+        return value;
+    }
+
+    private String toNullableText(String value) {
+        return hasText(value) ? value.trim() : null;
+    }
+
+    private boolean hasText(String value) {
+        return value != null && !value.trim().isEmpty();
+    }
+
+    private List<String> distinct(List<String> values) {
+        if (values == null) {
+            return List.of();
+        }
+        return values.stream()
+                .filter(this::hasText)
+                .map(String::trim)
+                .distinct()
+                .toList();
+    }
+
+    private <T> List<T> safeList(List<T> values) {
+        return values == null ? List.of() : values;
+    }
+}

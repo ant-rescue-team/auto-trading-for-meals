@@ -1,0 +1,28 @@
+package com.atm.domain.strategy.controller;
+
+import com.atm.domain.strategy.dto.StrategyWorkspacePayload;
+import com.atm.domain.strategy.service.StrategyWorkspaceService;
+import com.atm.global.dto.ApiResponse;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/strategies")
+@RequiredArgsConstructor
+public class StrategyWorkspaceController {
+
+    private final StrategyWorkspaceService strategyWorkspaceService;
+
+    @GetMapping("/workspace")
+    public ApiResponse<StrategyWorkspacePayload> getWorkspace(@AuthenticationPrincipal Long userId) {
+        return ApiResponse.success(strategyWorkspaceService.getWorkspace(userId));
+    }
+
+    @PutMapping("/workspace")
+    public ApiResponse<StrategyWorkspacePayload> saveWorkspace(
+            @AuthenticationPrincipal Long userId,
+            @RequestBody StrategyWorkspacePayload workspace) {
+        return ApiResponse.success(strategyWorkspaceService.saveWorkspace(userId, workspace));
+    }
+}

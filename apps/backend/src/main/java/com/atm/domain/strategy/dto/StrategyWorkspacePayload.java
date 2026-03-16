@@ -1,0 +1,116 @@
+package com.atm.domain.strategy.dto;
+
+import com.fasterxml.jackson.annotation.JsonProperty;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+@Getter
+@Setter
+@NoArgsConstructor
+public class StrategyWorkspacePayload {
+
+    private int schemaVersion;
+    private BacktestDefaultsPayload backtestDefaults;
+    private List<StrategyDraftPayload> strategies = new ArrayList<>();
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    public static class BacktestDefaultsPayload {
+        private String startDate;
+        private String endDate;
+        private String fee;
+        private String slippage;
+        private String capital;
+        private String rebalanceCycle;
+        private String maxHoldings;
+    }
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    public static class StrategyDraftPayload {
+        private String clientId;
+        private String name;
+        private String description;
+        private String status;
+        private ScopePayload scope;
+        private Map<String, List<RulePayload>> rulesBySection = new LinkedHashMap<>();
+        private String backtestState;
+        private UiPayload ui;
+    }
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    public static class ScopePayload {
+        private String targetMode;
+        private List<String> universeMarkets = new ArrayList<>();
+        private List<SymbolTargetPayload> symbols = new ArrayList<>();
+        private List<String> sectorMajors = new ArrayList<>();
+        private List<SectorMinorPayload> sectorMinors = new ArrayList<>();
+    }
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    public static class SymbolTargetPayload {
+        private Long symbolId;
+        private String code;
+        private String name;
+        private String market;
+        private String sectorMajor;
+        private String sectorMinor;
+    }
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    public static class SectorMinorPayload {
+        private String sectorMajor;
+        private String sectorMinor;
+    }
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    public static class RulePayload {
+        private String id;
+        private String section;
+        private int order;
+        private String templateCode;
+        private String expression;
+        private List<RuleParamPayload> params = new ArrayList<>();
+        private boolean enabled;
+    }
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    public static class RuleParamPayload {
+        private int order;
+        private String key;
+        private String type;
+        private Object value;
+        private String unit;
+    }
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    public static class UiPayload {
+        private String mode;
+        @JsonProperty("isCompleted")
+        private boolean completed;
+        @JsonProperty("hasCompletedOnce")
+        private boolean completedOnce;
+        private String editingSection;
+        private String savedStrategyId;
+    }
+}

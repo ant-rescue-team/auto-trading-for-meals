@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronRight, Info, Trash2, Globe, Target, Activity, Shield, Flag, TrendingUp } from 'lucide-react';
+import { ChevronRight, Info, Trash2, Globe, Target, Activity, Shield, Flag, TrendingUp, X } from 'lucide-react';
 import { emptyStrategy, getNodeKey, sectionCardTone, sectionMaxFilters, sectionMeta, sections, formatKoreanLine, getBadge } from '@/domains/strategy/constants';
 import {
   DataBlock,
@@ -10,6 +10,7 @@ import {
 } from '@/domains/strategy/types';
 import { StrategyNodeCard } from '@/domains/strategy/components/StrategyNodeCard';
 import { StrategyCompactSectionCard } from '@/domains/strategy/components/StrategyCompactSectionCard';
+import { StrategyScopeEditor } from '@/domains/strategy/components/StrategyScopeEditor';
 import Tooltip from '@/components/ui/Tooltip';
 
 const NUMBER_REGEX = /-?\d+(?:\.\d+)?/g;
@@ -86,6 +87,7 @@ export type StrategyBoardProps = {
   setActiveSection: (section: Section | null, options?: { skipAutoFocus?: boolean }) => void;
   updateStrategyName: (id: string, strategyName: string) => void;
   updateDataSummary: (id: string, summary: string) => void;
+  updateDataScope: (id: string, scope: Pick<DataBlock, 'universeMarkets' | 'sectorScope'>) => void;
   onEnterEditMode: (dataId: string) => void;
   onCompleteStrategy: (dataId: string) => void;
   onCancelStrategy?: (dataId: string) => void;
@@ -111,6 +113,7 @@ export function StrategyBoard({
   setActiveSection,
   updateStrategyName,
   updateDataSummary,
+  updateDataScope,
   onEnterEditMode,
   onCompleteStrategy,
   onCancelStrategy,
@@ -125,6 +128,7 @@ export function StrategyBoard({
   setViewportRef,
 }: StrategyBoardProps) {
   const [infoOpenDataId, setInfoOpenDataId] = useState<string | null>(null);
+  const [scopeOpenDataId, setScopeOpenDataId] = useState<string | null>(null);
   const [replaceDropdownDataId, setReplaceDropdownDataId] = useState<string | null>(null);
   const [openAdvancedEditorBySection, setOpenAdvancedEditorBySection] = useState<Record<string, boolean>>({});
   const [templateDraftBySection, setTemplateDraftBySection] = useState<Record<string, TemplateDraft>>({});
@@ -234,7 +238,7 @@ export function StrategyBoard({
           };
 
           return (
-            <div key={block.id} ref={(el) => { blockContainerRefMap.current[block.id] = el; }} className="flex w-full items-start justify-center">
+            <div key={block.id} ref={(el) => { blockContainerRefMap.current[block.id] = el; }} className="relative flex w-full items-start justify-center">
               <div
                 className={`min-w-0 w-full rounded-xl border ${isCompact ? 'p-2.5' : 'p-3'} ${selectedDataId === block.id ? 'border-zinc-300 bg-zinc-900/45' : 'border-zinc-700 bg-zinc-900/35'}`}
                 onClick={() => setSelectedDataId(block.id)}
@@ -262,7 +266,30 @@ export function StrategyBoard({
                       )}
                       
                       {canEditInBoard && (
-                        <button type="button" onClick={(e) => { e.stopPropagation(); setInfoOpenDataId((prev) => (prev === block.id ? null : block.id)); }} className="rounded-md border border-zinc-600 bg-zinc-900/70 px-2 py-1 text-xs text-zinc-100 hover:bg-zinc-800">정보 수정</button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setInfoOpenDataId((prev) => (prev === block.id ? null : block.id));
+                              setScopeOpenDataId((prev) => (prev === block.id ? null : prev));
+                            }}
+                            className="rounded-md border border-zinc-600 bg-zinc-900/70 px-2 py-1 text-xs text-zinc-100 hover:bg-zinc-800"
+                          >
+                            정보 수정
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setScopeOpenDataId((prev) => (prev === block.id ? null : block.id));
+                              setInfoOpenDataId((prev) => (prev === block.id ? null : prev));
+                            }}
+                            className="rounded-md border border-zinc-600 bg-zinc-900/70 px-2 py-1 text-xs text-zinc-100 hover:bg-zinc-800"
+                          >
+                            종목/업종 선택
+                          </button>
+                        </>
                       )}
 
                       {hasCompletedOnce && canEditInBoard && (
@@ -293,12 +320,6 @@ export function StrategyBoard({
                     </div>
                   )}
 
-                  {infoOpenDataId === block.id && (
-                    <div className="mt-2 grid gap-2 rounded-md border border-zinc-700 bg-zinc-950/60 p-2">
-                      <input value={block.strategyName} onChange={(e) => updateStrategyName(block.id, e.target.value)} onFocus={() => setSelectedDataId(block.id)} className="h-9 w-full rounded-md border border-zinc-600 bg-zinc-950/70 px-3 text-sm text-zinc-100 outline-none focus:border-zinc-400" placeholder="전략 이름" />
-                      <input value={block.summary} onChange={(e) => updateDataSummary(block.id, e.target.value)} onFocus={() => setSelectedDataId(block.id)} className="h-9 w-full rounded-md border border-zinc-600 bg-zinc-950/70 px-3 text-sm text-zinc-100 outline-none focus:border-zinc-400" placeholder="기본 정보 요약" />
-                    </div>
-                  )}
                 </div>
 
                 <div ref={(el) => setViewportRef(block.id, el)} className={`rounded-lg border border-zinc-700/80 bg-zinc-950/50 p-2 ${isCompact ? 'overflow-hidden' : 'overflow-visible'}`}>
@@ -647,6 +668,78 @@ export function StrategyBoard({
                   )}
                 </div>
               </div>
+
+              {canEditInBoard && infoOpenDataId === block.id && (
+                <div
+                  className="absolute inset-0 z-[70] rounded-xl bg-black/60 p-3"
+                  onClick={() => setInfoOpenDataId(null)}
+                >
+                  <div
+                    className="mx-auto mt-4 w-full max-w-xl rounded-xl border border-zinc-700 bg-zinc-950 p-4 shadow-2xl"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="mb-3 flex items-center justify-between">
+                      <div className="text-sm font-semibold text-zinc-100">정보 수정</div>
+                      <button
+                        type="button"
+                        onClick={() => setInfoOpenDataId(null)}
+                        className="rounded border border-zinc-600 bg-zinc-900/70 p-1 text-zinc-200 hover:bg-zinc-800"
+                        aria-label="닫기"
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                    <div className="grid gap-2">
+                      <input
+                        value={block.strategyName}
+                        onChange={(e) => updateStrategyName(block.id, e.target.value)}
+                        onFocus={() => setSelectedDataId(block.id)}
+                        className="h-9 w-full rounded-md border border-zinc-600 bg-zinc-950/70 px-3 text-sm text-zinc-100 outline-none focus:border-zinc-400"
+                        placeholder="전략 이름"
+                      />
+                      <input
+                        value={block.summary}
+                        onChange={(e) => updateDataSummary(block.id, e.target.value)}
+                        onFocus={() => setSelectedDataId(block.id)}
+                        className="h-9 w-full rounded-md border border-zinc-600 bg-zinc-950/70 px-3 text-sm text-zinc-100 outline-none focus:border-zinc-400"
+                        placeholder="기본 정보 요약"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {canEditInBoard && scopeOpenDataId === block.id && (
+                <div
+                  className="absolute inset-0 z-[70] rounded-xl bg-black/60 p-3"
+                  onClick={() => setScopeOpenDataId(null)}
+                >
+                  <div
+                    className="mx-auto mt-2 h-[calc(100%-0.5rem)] w-full max-w-5xl rounded-xl border border-zinc-700 bg-zinc-950 p-4 shadow-2xl"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="mb-3 flex items-center justify-between">
+                      <div className="text-sm font-semibold text-zinc-100">종목/업종 선택</div>
+                      <button
+                        type="button"
+                        onClick={() => setScopeOpenDataId(null)}
+                        className="rounded border border-zinc-600 bg-zinc-900/70 p-1 text-zinc-200 hover:bg-zinc-800"
+                        aria-label="닫기"
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                    <div className="h-[calc(100%-2rem)] overflow-y-auto pr-1">
+                      <StrategyScopeEditor
+                        block={block}
+                        onChangeScope={(scope) => {
+                          updateDataScope(block.id, scope);
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           );
         })}

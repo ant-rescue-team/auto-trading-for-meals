@@ -2,13 +2,24 @@ export type Section = 'entry' | 'exit' | 'ranking' | 'risk' | 'execution';
 
 export type Mode = 'custom' | 'preset';
 export type TargetMode = 'universe' | 'symbols';
-export type UniverseMarket = 'KOSPI' | 'KOSDAQ';
+export type UniverseMarket = 'KOSPI' | 'KOSDAQ' | 'KOSPI200' | 'KRX300';
+export type StrategySectorMinor = {
+  sectorMajor: string;
+  sectorMinor: string;
+};
+
+export type StrategySectorScope = {
+  majors: string[];
+  minors: StrategySectorMinor[];
+};
 
 export type StrategyTarget = {
   symbolId: number;
   code: string;
   name: string;
   market?: string;
+  sectorMajor?: string;
+  sectorMinor?: string;
 };
 
 export type DataBlock = {
@@ -19,6 +30,7 @@ export type DataBlock = {
   targetMode: TargetMode;
   universeMarkets: UniverseMarket[];
   targets: StrategyTarget[];
+  sectorScope: StrategySectorScope;
   mode?: Mode;
   isCompleted?: boolean;
   hasCompletedOnce?: boolean;
@@ -95,6 +107,7 @@ export type SavedStrategy = {
   targetMode: TargetMode;
   universeMarkets: UniverseMarket[];
   targets: StrategyTarget[];
+  sectorScope: StrategySectorScope;
   strategy: StrategyMap;
   backtestState: 'none' | 'done' | 'stale';
   updatedAt: string;

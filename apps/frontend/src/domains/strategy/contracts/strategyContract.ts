@@ -1,4 +1,10 @@
-import { Section, StrategyTarget, TargetMode, UniverseMarket } from '@/domains/strategy/types';
+import {
+  Section,
+  StrategySectorMinor,
+  StrategyTarget,
+  TargetMode,
+  UniverseMarket,
+} from '@/domains/strategy/types';
 
 export type BacktestState = 'none' | 'done' | 'stale';
 
@@ -37,6 +43,8 @@ export type StrategyScopeJson = {
   targetMode: TargetMode;
   universeMarkets: UniverseMarket[];
   symbols: StrategyTarget[];
+  sectorMajors: string[];
+  sectorMinors: StrategySectorMinor[];
 };
 
 export type StrategyUiMetaJson = {

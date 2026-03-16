@@ -21,6 +21,11 @@ export const STRATEGY_WORKSPACE_MOCK: StrategyWorkspaceJson = {
         targetMode: 'universe',
         universeMarkets: ['KOSPI'],
         symbols: [],
+        sectorMajors: ['IT'],
+        sectorMinors: [
+          { sectorMajor: 'IT', sectorMinor: '반도체' },
+          { sectorMajor: 'IT', sectorMinor: '전자결제' },
+        ],
       },
       rulesBySection: {
         entry: [
@@ -99,6 +104,8 @@ export const STRATEGY_WORKSPACE_MOCK: StrategyWorkspaceJson = {
         targetMode: 'universe',
         universeMarkets: ['KOSPI', 'KOSDAQ'],
         symbols: [],
+        sectorMajors: [],
+        sectorMinors: [],
       },
       rulesBySection: {
         entry: [

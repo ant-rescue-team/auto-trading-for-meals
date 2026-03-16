@@ -1,22 +1,13 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Play, X } from 'lucide-react';
-
-type BatchBacktestParams = {
-  startDate: string;
-  endDate: string;
-  fee: string;
-  slippage: string;
-  capital: string;
-  rebalanceCycle: string;
-  maxHoldings: string;
-};
+import { BatchBacktestParams } from '@/domains/strategy/contracts/strategyContract';
 
 type StrategyBatchBacktestModalProps = {
   isOpen: boolean;
   targets: Array<{ id: string; label: string; detail: string }>;
   initialParams: BatchBacktestParams;
   onClose: () => void;
-  onRun: (targetIds: string[], params: BatchBacktestParams) => void;
+  onRun: (targetId: string, params: BatchBacktestParams) => void;
 };
 
 export function StrategyBatchBacktestModal({
@@ -33,11 +24,18 @@ export function StrategyBatchBacktestModal({
   const [capital, setCapital] = useState(initialParams.capital);
   const [rebalanceCycle, setRebalanceCycle] = useState(initialParams.rebalanceCycle);
   const [maxHoldings, setMaxHoldings] = useState(initialParams.maxHoldings);
-  const [checkedById, setCheckedById] = useState<Record<string, boolean>>({});
-  const selectedIds = useMemo(
-    () => targets.filter((item) => checkedById[item.id] !== false).map((item) => item.id),
-    [targets, checkedById],
-  );
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (targets.length === 0) {
+      setSelectedId(null);
+      return;
+    }
+    if (!selectedId || !targets.some((item) => item.id === selectedId)) {
+      setSelectedId(targets[0].id);
+    }
+  }, [isOpen, targets, selectedId]);
 
   const resetToInitialParams = () => {
     setStartDate(initialParams.startDate);
@@ -81,15 +79,14 @@ export function StrategyBatchBacktestModal({
                 <div className="text-xs text-zinc-500">실행 가능한 전략이 없습니다.</div>
               )}
               {targets.map((item) => {
-                const checked = selectedIds.includes(item.id);
+                const checked = selectedId === item.id;
                 return (
                   <label key={item.id} className="flex cursor-pointer items-center gap-2 rounded-md border border-zinc-700 bg-zinc-950/70 px-2 py-1.5">
                     <input
-                      type="checkbox"
+                      type="radio"
+                      name="backtest-target"
                       checked={checked}
-                      onChange={(e) => {
-                        setCheckedById((prev) => ({ ...prev, [item.id]: e.target.checked }));
-                      }}
+                      onChange={() => setSelectedId(item.id)}
                     />
                     <div className="min-w-0">
                       <div className="truncate text-xs font-semibold text-zinc-200">{item.label}</div>
@@ -190,9 +187,9 @@ export function StrategyBatchBacktestModal({
           </button>
           <button
             type="button"
-            disabled={selectedIds.length === 0}
+            disabled={!selectedId}
             onClick={() =>
-              onRun(selectedIds, {
+              onRun(selectedId as string, {
                 startDate,
                 endDate,
                 fee,
@@ -205,7 +202,7 @@ export function StrategyBatchBacktestModal({
             className="inline-flex items-center gap-1 rounded-md bg-emerald-500 px-3 py-1.5 text-sm font-semibold text-emerald-50 hover:bg-emerald-400"
           >
             <Play size={14} />
-            실행 ({selectedIds.length})
+            실행
           </button>
         </div>
       </div>
