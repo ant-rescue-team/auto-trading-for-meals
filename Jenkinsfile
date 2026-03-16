@@ -86,8 +86,8 @@ pipeline {
               }
               steps {
                 echo "🚀 [Master 배포] 백엔드 컨테이너 갱신..."
-                sh "docker compose -f ${COMPOSE_FILE} build backend"
-                sh "docker compose -f ${COMPOSE_FILE} up -d --no-deps backend"
+                sh "docker compose --env-file docker/jenkins/envs/docker/.env -f ${COMPOSE_FILE} build backend"
+                sh "docker compose --env-file docker/jenkins/envs/docker/.env -f ${COMPOSE_FILE} up -d --no-deps backend"
               }
             }
             stage('Deploy Frontend Engine') {
@@ -100,8 +100,8 @@ pipeline {
               }
               steps {
                 echo "🌐 [Master 배포] 프론트엔드 컨테이너 갱신..."
-                sh "docker compose -f ${COMPOSE_FILE} build frontend"
-                sh "docker compose -f ${COMPOSE_FILE} up -d --no-deps frontend"
+                sh "docker compose --env-file docker/jenkins/envs/docker/.env -f ${COMPOSE_FILE} build frontend"
+                sh "docker compose --env-file docker/jenkins/envs/docker/.env -f ${COMPOSE_FILE} up -d --no-deps frontend"
               }
             }
           }
