@@ -27,7 +27,7 @@ services:
     container_name: postgres
     env_file:
       - ./jenkins/envs/docker/.env
-    expose:
+    ports:
       - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
@@ -42,7 +42,7 @@ services:
     env_file:
       - ./jenkins/envs/docker/.env
     command: redis-server --requirepass ${REDIS_PASSWORD}
-    expose:
+    ports:
       - "127.0.0.1:6379:6379"
     volumes:
       - redis_data:/data
