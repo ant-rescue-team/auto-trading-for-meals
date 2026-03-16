@@ -49,9 +49,6 @@ pipeline {
 
               // 프론트엔드 테스트 및 빌드 진행
               sh "pnpm install --frozen-lockfile && pnpm test && pnpm run build"
-              
-              // 보안을 위해 빌드 후 임시 .env 파일 삭제
-              sh "rm -f ./.env"
             }
           }
         }
