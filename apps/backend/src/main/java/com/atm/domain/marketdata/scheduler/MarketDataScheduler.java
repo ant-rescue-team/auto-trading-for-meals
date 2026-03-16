@@ -1,6 +1,7 @@
 package com.atm.domain.marketdata.scheduler;
 
 import com.atm.domain.marketdata.service.MarketDataFetchService;
+import com.atm.domain.marketdata.service.MarketDataFundamentalSyncService;
 import com.atm.domain.symbol.service.SymbolUniverseSyncService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -20,6 +21,7 @@ public class MarketDataScheduler {
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
     private final MarketDataFetchService marketDataFetchService;
+    private final MarketDataFundamentalSyncService marketDataFundamentalSyncService;
     private final SymbolUniverseSyncService symbolUniverseSyncService;
     @Value("${app.market-data.scheduler.start-symbol-id}")
     private long startSymbolId;
@@ -28,7 +30,7 @@ public class MarketDataScheduler {
     @Value("${app.market-data.scheduler.minute-trading-days}")
     private int minuteTradingDays;
 
-    @Scheduled(cron = "0 0 6 * * *", zone = "Asia/Seoul")
+    @Scheduled(cron = "0 0 6 * * MON-FRI", zone = "Asia/Seoul")
     public void schedulePreviousTradingDayRefresh() {
         LocalDate today = LocalDate.now(KST);
         LocalDate previousTradingDay = resolvePreviousTradingDay(today);
@@ -39,21 +41,28 @@ public class MarketDataScheduler {
             log.error("[MarketDataScheduler] universe sync failed. continue market-data refresh. message={}", e.getMessage(), e);
         }
 
-        if (marketDataFetchService.isDailyAndMinuteCollectedForDate(startSymbolId, previousTradingDay)) {
-            log.info("[MarketDataScheduler] skip. previousTradingDay={} is already collected (daily+minute).", previousTradingDay);
-            return;
+        boolean candlesCollected = marketDataFetchService.isDailyAndMinuteCollectedForDate(startSymbolId, previousTradingDay);
+        if (candlesCollected) {
+            log.info("[MarketDataScheduler] candles already collected for {}. skip candle refresh only.", previousTradingDay);
+        } else {
+            log.info("[MarketDataScheduler] start candle refresh. previousTradingDay={} (daily/weekly/monthly:{} -> minute:{})",
+                    previousTradingDay, dailyAggregateTradingDays, minuteTradingDays);
+            marketDataFetchService.fetchDailyAllAndAggregateRecentTradingDays(
+                    startSymbolId,
+                    previousTradingDay,
+                    dailyAggregateTradingDays);
+            marketDataFetchService.fetchMinuteAllRecentTradingDays(
+                    startSymbolId,
+                    previousTradingDay,
+                    minuteTradingDays);
         }
 
-        log.info("[MarketDataScheduler] start. previousTradingDay={} (daily/weekly/monthly:{} -> minute:{})",
-                previousTradingDay, dailyAggregateTradingDays, minuteTradingDays);
-        marketDataFetchService.fetchDailyAllAndAggregateRecentTradingDays(
-                startSymbolId,
-                previousTradingDay,
-                dailyAggregateTradingDays);
-        marketDataFetchService.fetchMinuteAllRecentTradingDays(
-                startSymbolId,
-                previousTradingDay,
-                minuteTradingDays);
+        try {
+            marketDataFundamentalSyncService.syncForActiveSymbols(startSymbolId, previousTradingDay);
+        } catch (Exception e) {
+            log.error("[MarketDataScheduler] indicator sync failed. previousTradingDay={} message={}",
+                    previousTradingDay, e.getMessage(), e);
+        }
         log.info("[MarketDataScheduler] done. previousTradingDay={}", previousTradingDay);
     }
 

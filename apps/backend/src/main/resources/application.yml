@@ -34,13 +34,24 @@ app:
   market-data:
     scheduler:
       start-symbol-id: ${MARKET_DATA_SCHEDULER_START_SYMBOL_ID:1}
-      daily-aggregate-trading-days: ${MARKET_DATA_SCHEDULER_DAILY_TRADING_DAYS:5}
-      minute-trading-days: ${MARKET_DATA_SCHEDULER_MINUTE_TRADING_DAYS:2}
+      daily-aggregate-trading-days: ${MARKET_DATA_SCHEDULER_DAILY_TRADING_DAYS:1}
+      minute-trading-days: ${MARKET_DATA_SCHEDULER_MINUTE_TRADING_DAYS:1}
     fetch:
       recent-daily-trading-days: ${MARKET_DATA_FETCH_RECENT_DAILY_TRADING_DAYS:5}
-      recent-minute-trading-days: ${MARKET_DATA_FETCH_RECENT_MINUTE_TRADING_DAYS:2}
+      recent-minute-trading-days: ${MARKET_DATA_FETCH_RECENT_MINUTE_TRADING_DAYS:5}
     universe-sync:
       enabled: ${MARKET_DATA_UNIVERSE_SYNC_ENABLED:true}
+      krx-open-api:
+        enabled: ${MARKET_DATA_KRX_OPEN_API_ENABLED:false}
+        auth-key: ${KRX_OPEN_API_AUTH_KEY:}
+        kospi200-url: ${KRX_OPEN_API_KOSPI200_URL:}
+        code-field-candidates: ${KRX_OPEN_API_CODE_FIELDS:ISU_SRT_CD,ISU_CD,CMPST_ISU_SRT_CD,SHRN_ISU_SRT_CD}
+    opendart:
+      enabled: ${MARKET_DATA_OPENDART_ENABLED:true}
+      api-key: ${DART_API_KEY:}
+      base-url: ${DART_API_BASE_URL:https://opendart.fss.or.kr}
+      min-interval-ms: ${DART_API_MIN_INTERVAL_MS:120}
+      max-api-calls-per-run: ${DART_API_MAX_CALLS_PER_RUN:5000}
       naver:
         enabled: ${MARKET_DATA_NAVER_UNIVERSE_ENABLED:true}
         kospi200-url-template: ${MARKET_DATA_NAVER_KOSPI200_URL_TEMPLATE:https://finance.naver.com/sise/entryJongmok.naver?type=KPI200&page=%d}

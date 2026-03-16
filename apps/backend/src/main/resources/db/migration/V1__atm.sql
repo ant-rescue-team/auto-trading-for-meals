@@ -154,13 +154,11 @@ CREATE TABLE fundamentals_half (
     -- Per-Share
     eps                NUMERIC(18,4),
     bps                NUMERIC(18,4),
-    cps                NUMERIC(18,4),
     sps                NUMERIC(18,4),
 
     -- EBITDA 산출용
     operating_income   NUMERIC(24,4),
     depreciation_amortization NUMERIC(24,4),
-    net_debt           NUMERIC(24,4),
 
     -- Dividend
     dps                NUMERIC(18,4),

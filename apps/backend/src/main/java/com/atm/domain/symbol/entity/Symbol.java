@@ -71,7 +71,4 @@ public class Symbol extends BaseTimeEntity {
 
     @Column(name = "is_kospi200", nullable = false)
     private boolean isKospi200 = false;
-
-    @Column(name = "is_krx300", nullable = false)
-    private boolean isKrx300 = false;
 }

@@ -2,6 +2,9 @@ package com.atm.domain.strategy.controller;
 
 import com.atm.domain.strategy.dto.StrategyBacktestRequest;
 import com.atm.domain.strategy.dto.StrategyBacktestRequestResponse;
+import com.atm.domain.strategy.dto.StrategyBacktestOverviewResponse;
+import com.atm.domain.strategy.dto.StrategyBacktestReturnsResponse;
+import com.atm.domain.strategy.service.StrategyBacktestQueryService;
 import com.atm.domain.strategy.service.StrategyBacktestRequestService;
 import com.atm.global.dto.ApiResponse;
 import jakarta.validation.Valid;
@@ -10,12 +13,15 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDate;
+
 @RestController
 @RequestMapping("/api/strategies/backtests")
 @RequiredArgsConstructor
 public class StrategyBacktestController {
 
     private final StrategyBacktestRequestService strategyBacktestRequestService;
+    private final StrategyBacktestQueryService strategyBacktestQueryService;
 
     @PostMapping("/requests")
     @ResponseStatus(HttpStatus.ACCEPTED)
@@ -24,5 +30,21 @@ public class StrategyBacktestController {
             @Valid @RequestBody StrategyBacktestRequest request
     ) {
         return ApiResponse.success(strategyBacktestRequestService.createRequest(userId, request));
+    }
+
+    @GetMapping("/{backtestId}/overview")
+    public ApiResponse<StrategyBacktestOverviewResponse> getBacktestOverview(
+            @PathVariable String backtestId
+    ) {
+        return ApiResponse.success(strategyBacktestQueryService.getOverview(backtestId));
+    }
+
+    @GetMapping("/{backtestId}/returns")
+    public ApiResponse<StrategyBacktestReturnsResponse> getBacktestReturns(
+            @PathVariable String backtestId,
+            @RequestParam(required = false) LocalDate from,
+            @RequestParam(required = false) LocalDate to
+    ) {
+        return ApiResponse.success(strategyBacktestQueryService.getReturns(backtestId, from, to));
     }
 }

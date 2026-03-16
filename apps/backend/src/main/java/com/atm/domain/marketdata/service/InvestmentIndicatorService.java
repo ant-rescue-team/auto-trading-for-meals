@@ -104,7 +104,7 @@ public class InvestmentIndicatorService {
         if (annual != null) {
             builder.eps(annual.getEps())
                     .bps(annual.getBps())
-                    .cps(annual.getCps())
+                    .cps(null)
                     .sps(annual.getSps())
                     .dps(annual.getDps())
                     .dividendYieldPct(annual.getDividendYieldPct())
@@ -114,9 +114,8 @@ public class InvestmentIndicatorService {
         if (snapshot != null) {
             builder.per(snapshot.getPerTtm())
                     .pbr(snapshot.getPbr())
-                    .pcr(snapshot.getPcrTtm())
                     .psr(snapshot.getPsrTtm())
-                    .evEbitda(snapshot.getEvEbitdaTtm());
+                    .evEbitda(null);
         }
 
         return builder.build();
@@ -130,24 +129,16 @@ public class InvestmentIndicatorService {
         // 선형 회귀로 Per-Share 추정
         BigDecimal estEps = estimateByRegression(annualMap, FundamentalsAnnual::getEps);
         BigDecimal estBps = estimateByRegression(annualMap, FundamentalsAnnual::getBps);
-        BigDecimal estCps = estimateByRegression(annualMap, FundamentalsAnnual::getCps);
         BigDecimal estSps = estimateByRegression(annualMap, FundamentalsAnnual::getSps);
         BigDecimal estDps = estimateByRegression(annualMap, FundamentalsAnnual::getDps);
 
-        // EBITDA 관련 추정
-        BigDecimal estOperatingIncome = estimateByRegression(annualMap, FundamentalsAnnual::getOperatingIncome);
-        BigDecimal estDA = estimateByRegression(annualMap, FundamentalsAnnual::getDepreciationAmortization);
-        BigDecimal estNetDebt = estimateByRegression(annualMap, FundamentalsAnnual::getNetDebt);
-
         // Valuation 계산 (현재가 기반)
         BigDecimal currentPrice = (quote != null) ? quote.getLast() : null;
-        BigDecimal marketCap = (quote != null) ? quote.getMarketCap() : null;
 
         BigDecimal estPer = safeDiv(currentPrice, estEps);
         BigDecimal estPbr = safeDiv(currentPrice, estBps);
-        BigDecimal estPcr = safeDiv(currentPrice, estCps);
         BigDecimal estPsr = safeDiv(currentPrice, estSps);
-        BigDecimal estEvEbitda = calcEvEbitda(marketCap, estNetDebt, estOperatingIncome, estDA);
+        BigDecimal estEvEbitda = null;
 
         // Dividend 계산
         BigDecimal estDividendYield = safeDivPercent(estDps, currentPrice);
@@ -158,11 +149,10 @@ public class InvestmentIndicatorService {
                 .isEstimate(true)
                 .eps(estEps)
                 .bps(estBps)
-                .cps(estCps)
+                .cps(null)
                 .sps(estSps)
                 .per(estPer)
                 .pbr(estPbr)
-                .pcr(estPcr)
                 .psr(estPsr)
                 .evEbitda(estEvEbitda)
                 .dps(estDps)
@@ -241,22 +231,4 @@ public class InvestmentIndicatorService {
                 .divide(denominator, 3, RoundingMode.HALF_UP);
     }
 
-    private BigDecimal calcEvEbitda(BigDecimal marketCap, BigDecimal netDebt,
-            BigDecimal operatingIncome, BigDecimal da) {
-        if (marketCap == null || operatingIncome == null) {
-            return null;
-        }
-        BigDecimal ev = marketCap;
-        if (netDebt != null) {
-            ev = ev.add(netDebt);
-        }
-        BigDecimal ebitda = operatingIncome;
-        if (da != null) {
-            ebitda = ebitda.add(da);
-        }
-        if (ebitda.compareTo(BigDecimal.ZERO) == 0) {
-            return null;
-        }
-        return ev.divide(ebitda, 4, RoundingMode.HALF_UP);
-    }
 }

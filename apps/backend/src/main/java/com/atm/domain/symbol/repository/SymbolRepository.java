@@ -23,16 +23,14 @@ public interface SymbolRepository extends JpaRepository<Symbol, Long> {
 
     @Modifying
     @Transactional
-    @Query("update Symbol s set s.isKrx300 = false")
-    int clearKrx300Flags();
-
-    @Modifying
-    @Transactional
     @Query("update Symbol s set s.isKospi200 = true where s.code in :codes")
     int markKospi200ByCodes(@Param("codes") List<String> codes);
 
     @Modifying
     @Transactional
-    @Query("update Symbol s set s.isKrx300 = true where s.code in :codes")
-    int markKrx300ByCodes(@Param("codes") List<String> codes);
+    @Query("update Symbol s set s.isAdministrativeIssue = :isAdministrativeIssue, s.isTradingHalted = :isTradingHalted where s.id = :symbolId")
+    int updateStatusFlags(
+            @Param("symbolId") Long symbolId,
+            @Param("isAdministrativeIssue") boolean isAdministrativeIssue,
+            @Param("isTradingHalted") boolean isTradingHalted);
 }

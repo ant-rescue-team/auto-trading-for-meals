@@ -32,14 +32,8 @@ public class FundamentalSnapshotDaily {
     @Column(name = "psr_ttm", precision = 12, scale = 4)
     private BigDecimal psrTtm;
 
-    @Column(name = "pcr_ttm", precision = 12, scale = 4)
-    private BigDecimal pcrTtm;
-
-    @Column(name = "ev_ebitda_ttm", precision = 12, scale = 4)
-    private BigDecimal evEbitdaTtm;
-
-    @Column(name = "market_cap", precision = 24, scale = 4)
-    private BigDecimal marketCap;
+    @Column(name = "dividend_yield_pct", precision = 6, scale = 3)
+    private BigDecimal dividendYieldPct;
 
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;

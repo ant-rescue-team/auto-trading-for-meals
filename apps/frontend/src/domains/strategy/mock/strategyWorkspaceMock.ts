@@ -14,7 +14,7 @@ export const STRATEGY_WORKSPACE_MOCK: StrategyWorkspaceJson = {
   strategies: [
     {
       clientId: 'strategy-root',
-      name: '추세 + 레짐 기본형',
+      name: '추세 기본형',
       description: 'Universe: KOSPI · Rebalance: 1개월 · Max holdings: 10',
       status: 'ready',
       scope: {
@@ -28,17 +28,7 @@ export const STRATEGY_WORKSPACE_MOCK: StrategyWorkspaceJson = {
         ],
       },
       rulesBySection: {
-        entry: [
-          {
-            id: 'entry-1',
-            section: 'entry',
-            order: 1,
-            templateCode: 'MARKET_CAP_MIN',
-            expression: '시가총액 >= 300000000000',
-            params: [{ order: 1, key: 'market_cap_min', type: 'number', value: 300000000000 }],
-            enabled: true,
-          },
-        ],
+        entry: [],
         ranking: [
           {
             id: 'ranking-1',
@@ -50,17 +40,7 @@ export const STRATEGY_WORKSPACE_MOCK: StrategyWorkspaceJson = {
             enabled: true,
           },
         ],
-        risk: [
-          {
-            id: 'risk-1',
-            section: 'risk',
-            order: 1,
-            templateCode: 'INDEX_OVER_MA',
-            expression: '코스피지수 > MA120',
-            params: [{ order: 1, key: 'ma_period', type: 'number', value: 120 }],
-            enabled: true,
-          },
-        ],
+        risk: [],
         execution: [
           {
             id: 'execution-1',

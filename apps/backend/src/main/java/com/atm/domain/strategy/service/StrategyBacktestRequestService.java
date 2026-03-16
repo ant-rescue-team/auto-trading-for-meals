@@ -16,7 +16,7 @@ import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
+@Transactional
 public class StrategyBacktestRequestService {
 
     private static final String DEFAULT_PROVIDER = "GOOGLE";

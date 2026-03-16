@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
+import java.util.Optional;
 
 public interface FundamentalsAnnualRepository extends JpaRepository<FundamentalsAnnual, FundamentalsAnnualId> {
 
@@ -19,4 +20,6 @@ public interface FundamentalsAnnualRepository extends JpaRepository<Fundamentals
             @Param("symbolId") Long symbolId,
             @Param("startYear") int startYear,
             @Param("endYear") int endYear);
+
+    Optional<FundamentalsAnnual> findTopByIdSymbolIdAndIdIsEstimateFalseOrderByIdFiscalYearDesc(Long symbolId);
 }

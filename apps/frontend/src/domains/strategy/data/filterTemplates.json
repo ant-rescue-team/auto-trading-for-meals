@@ -1,16 +1,5 @@
 [
   {
-    "id": "entry-market-cap-min",
-    "section": "entry",
-    "kind": "유니버스",
-    "filterName": "시가총액 필터",
-    "summaryName": "시가총액 하한",
-    "detailDescription": "최소 시가총액 기준입니다. 값이 클수록 대형주 중심으로 필터링됩니다.",
-    "parameterCount": 1,
-    "expression": "시가총액 >= 300000000000",
-    "presets": [["100000000000", "300000000000", "500000000000", "1000000000000", "5000000000000"]]
-  },
-  {
     "id": "entry-avg-trade-value-min",
     "section": "entry",
     "kind": "유니버스",
@@ -77,61 +66,6 @@
     "presets": [["50", "60", "70", "80", "90"]]
   },
   {
-    "id": "ranking-foreign-flow-min",
-    "section": "ranking",
-    "kind": "진입조건",
-    "filterName": "외국인 수급 강도",
-    "summaryName": "외국인 순매수 강도",
-    "detailDescription": "최근 N일 외국인 순매수 강도가 일정 기준 이상인 종목을 선택합니다.",
-    "parameterCount": 2,
-    "expression": "외국인순매수(5일) >= 0.05",
-    "presets": [["3", "5", "10", "20"], ["0.01", "0.03", "0.05", "0.10"]]
-  },
-  {
-    "id": "risk-index-over-ma",
-    "section": "risk",
-    "kind": "시장필터",
-    "filterName": "시장 추세 레짐",
-    "summaryName": "지수 추세 통과",
-    "detailDescription": "지수가 장기 평균 위일 때만 전략을 가동해 하락장 노출을 줄입니다.",
-    "parameterCount": 1,
-    "expression": "코스피지수 > MA120",
-    "presets": [["20", "60", "120", "200"]]
-  },
-  {
-    "id": "risk-vix-max",
-    "section": "risk",
-    "kind": "시장필터",
-    "filterName": "변동성 제한",
-    "summaryName": "VIX 상한",
-    "detailDescription": "시장 공포 구간(VIX 급등)에서는 진입을 제한합니다.",
-    "parameterCount": 1,
-    "expression": "VIX < 25",
-    "presets": [["15", "20", "25", "30", "35"]]
-  },
-  {
-    "id": "risk-fx-under-ma",
-    "section": "risk",
-    "kind": "시장필터",
-    "filterName": "환율 안정 레짐",
-    "summaryName": "환율 안정 통과",
-    "detailDescription": "환율이 완화 추세일 때만 진입해 거시 변동성 영향을 줄입니다.",
-    "parameterCount": 1,
-    "expression": "USDKRW < MA60",
-    "presets": [["20", "60", "120"]]
-  },
-  {
-    "id": "risk-regime-pass-min",
-    "section": "risk",
-    "kind": "시장필터",
-    "filterName": "복합 레짐 통과수",
-    "summaryName": "레짐 통과 개수",
-    "detailDescription": "여러 레짐 조건 중 최소 통과 개수를 지정해 보수적으로 운용합니다.",
-    "parameterCount": 1,
-    "expression": "레짐통과개수 >= 2",
-    "presets": [["1", "2", "3"]]
-  },
-  {
     "id": "execution-risk-per-trade",
     "section": "execution",
     "kind": "리스크관리",
@@ -196,16 +130,5 @@
     "parameterCount": 1,
     "expression": "최대보유일수 = 20",
     "presets": [["5", "10", "20", "40", "60"]]
-  },
-  {
-    "id": "exit-regime-break-liquidate",
-    "section": "exit",
-    "kind": "청산조건",
-    "filterName": "레짐 악화 전량청산",
-    "summaryName": "레짐 이탈 청산",
-    "detailDescription": "시장 환경 악화가 지속되면 남은 포지션을 정리합니다.",
-    "parameterCount": 1,
-    "expression": "레짐이탈 3일 = 전량청산",
-    "presets": [["1", "2", "3", "5"]]
   }
 ]

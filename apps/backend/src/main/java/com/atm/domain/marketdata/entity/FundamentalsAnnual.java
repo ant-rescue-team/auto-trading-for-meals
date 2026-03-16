@@ -25,9 +25,6 @@ public class FundamentalsAnnual {
     private BigDecimal bps;
 
     @Column(precision = 18, scale = 4)
-    private BigDecimal cps;
-
-    @Column(precision = 18, scale = 4)
     private BigDecimal sps;
 
     // 손익계산서
@@ -39,13 +36,6 @@ public class FundamentalsAnnual {
 
     @Column(name = "net_income", precision = 24, scale = 4)
     private BigDecimal netIncome;
-
-    // EBITDA 산출용
-    @Column(name = "depreciation_amortization", precision = 24, scale = 4)
-    private BigDecimal depreciationAmortization;
-
-    @Column(name = "net_debt", precision = 24, scale = 4)
-    private BigDecimal netDebt;
 
     // 재무상태표
     @Column(name = "total_assets", precision = 24, scale = 4)
@@ -75,4 +65,11 @@ public class FundamentalsAnnual {
 
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
+
+    public BigDecimal getNetDebt() {
+        if (totalLiabilities == null || cash == null) {
+            return null;
+        }
+        return totalLiabilities.subtract(cash);
+    }
 }

@@ -18,7 +18,7 @@ import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
+@Transactional
 public class StrategyWorkspaceService {
 
     private static final String DEFAULT_PROVIDER = "GOOGLE";

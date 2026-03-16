@@ -25,7 +25,6 @@ public class InvestmentIndicatorYearDto {
     // Valuation
     private final BigDecimal per;
     private final BigDecimal pbr;
-    private final BigDecimal pcr;
     private final BigDecimal psr;
     private final BigDecimal evEbitda;
 

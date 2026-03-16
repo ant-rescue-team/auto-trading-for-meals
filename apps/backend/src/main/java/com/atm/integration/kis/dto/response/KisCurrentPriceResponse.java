@@ -12,6 +12,9 @@ public class KisCurrentPriceResponse {
 
     @Data
     public static class Output {
+        @JsonProperty("stck_bsop_date")
+        private String stckBsopDate;
+
         @JsonProperty("stck_prpr")
         private String stckPrpr;
 
@@ -29,5 +32,47 @@ public class KisCurrentPriceResponse {
 
         @JsonProperty("acml_tr_pbmn")
         private String acmlTrPbmn;
+
+        @JsonProperty("stck_oprc")
+        private String stckOprc;
+
+        @JsonProperty("stck_hgpr")
+        private String stckHgpr;
+
+        @JsonProperty("stck_lwpr")
+        private String stckLwpr;
+
+        @JsonProperty("stck_sdpr")
+        private String stckSdpr;
+
+        @JsonProperty("lstn_stcn")
+        private String lstnStcn;
+
+        @JsonProperty("hts_avls")
+        private String htsAvls;
+
+        @JsonProperty("per")
+        private String per;
+
+        @JsonProperty("pbr")
+        private String pbr;
+
+        @JsonProperty("eps")
+        private String eps;
+
+        @JsonProperty("bps")
+        private String bps;
+
+        @JsonProperty("hts_frgn_ehrt")
+        private String htsFrgnEhrt;
+
+        @JsonProperty("frgn_hldn_qty")
+        private String frgnHldnQty;
+
+        @JsonProperty("mang_issu_cls_code")
+        private String mangIssuClsCode;
+
+        @JsonProperty("temp_stop_yn")
+        private String tempStopYn;
     }
 }

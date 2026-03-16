@@ -20,14 +20,13 @@ public class SymbolSearchResponse {
     private String sectorMajor;
     private String sectorMinor;
     private boolean isKospi200;
-    private boolean isKrx300;
 
     @Builder
     public SymbolSearchResponse(Long id, String code, String name, String market,
             String type, String sector, String industry,
             String industryCode,
             String sectorMajor, String sectorMinor,
-            boolean isKospi200, boolean isKrx300) {
+            boolean isKospi200) {
         this.id = id;
         this.code = code;
         this.name = name;
@@ -39,7 +38,6 @@ public class SymbolSearchResponse {
         this.sectorMajor = sectorMajor;
         this.sectorMinor = sectorMinor;
         this.isKospi200 = isKospi200;
-        this.isKrx300 = isKrx300;
     }
 
     public static SymbolSearchResponse from(Symbol symbol) {
@@ -55,7 +53,6 @@ public class SymbolSearchResponse {
                 .sectorMajor(symbol.getSectorMajor())
                 .sectorMinor(symbol.getSectorMinor())
                 .isKospi200(symbol.isKospi200())
-                .isKrx300(symbol.isKrx300())
                 .build();
     }
 }
