@@ -10,7 +10,7 @@ type StrategyScopeEditorProps = {
   onChangeScope: (scope: DataScope) => void;
 };
 
-const MARKET_OPTIONS: UniverseMarket[] = ['KOSPI', 'KOSDAQ', 'KOSPI200', 'KRX300'];
+const MARKET_OPTIONS: UniverseMarket[] = ['KOSPI', 'KOSDAQ', 'KOSPI200'];
 
 const SECTOR_MAJOR_LABEL_MAP: Record<string, string> = {
   MANUFACTURING: '제조',

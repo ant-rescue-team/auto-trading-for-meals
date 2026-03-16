@@ -147,7 +147,6 @@ public class SymbolRepositoryCustomImpl implements SymbolRepositoryCustom {
                 case KOSPI -> universeBuilder.or(symbol.market.eq(Market.KOSPI));
                 case KOSDAQ -> universeBuilder.or(symbol.market.eq(Market.KOSDAQ));
                 case KOSPI200 -> universeBuilder.or(symbol.isKospi200.isTrue());
-                case KRX300 -> universeBuilder.or(symbol.isKrx300.isTrue());
             }
         }
 

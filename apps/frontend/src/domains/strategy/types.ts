@@ -2,7 +2,7 @@ export type Section = 'entry' | 'exit' | 'ranking' | 'risk' | 'execution';
 
 export type Mode = 'custom' | 'preset';
 export type TargetMode = 'universe' | 'symbols';
-export type UniverseMarket = 'KOSPI' | 'KOSDAQ' | 'KOSPI200' | 'KRX300';
+export type UniverseMarket = 'KOSPI' | 'KOSDAQ' | 'KOSPI200';
 export type StrategySectorMinor = {
   sectorMajor: string;
   sectorMinor: string;

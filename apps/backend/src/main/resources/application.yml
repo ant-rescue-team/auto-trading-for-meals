@@ -41,9 +41,8 @@ app:
       recent-minute-trading-days: ${MARKET_DATA_FETCH_RECENT_MINUTE_TRADING_DAYS:2}
     universe-sync:
       enabled: ${MARKET_DATA_UNIVERSE_SYNC_ENABLED:true}
-      krx-open-api:
-        enabled: ${MARKET_DATA_KRX_OPEN_API_ENABLED:false}
-        auth-key: ${KRX_OPEN_API_AUTH_KEY:}
-        kospi200-url: ${KRX_OPEN_API_KOSPI200_URL:}
-        krx300-url: ${KRX_OPEN_API_KRX300_URL:}
-        code-field-candidates: ${KRX_OPEN_API_CODE_FIELDS:ISU_SRT_CD,ISU_CD,CMPST_ISU_SRT_CD,SHRN_ISU_SRT_CD}
+      naver:
+        enabled: ${MARKET_DATA_NAVER_UNIVERSE_ENABLED:true}
+        kospi200-url-template: ${MARKET_DATA_NAVER_KOSPI200_URL_TEMPLATE:https://finance.naver.com/sise/entryJongmok.naver?type=KPI200&page=%d}
+        max-pages: ${MARKET_DATA_NAVER_KOSPI200_MAX_PAGES:30}
+        user-agent: ${MARKET_DATA_NAVER_USER_AGENT:Mozilla/5.0}
