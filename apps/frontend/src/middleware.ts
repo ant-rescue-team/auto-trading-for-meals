@@ -15,5 +15,5 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/market-data/:path*', '/signup'],
+  matcher: ['/market-data/:path*'],
 };

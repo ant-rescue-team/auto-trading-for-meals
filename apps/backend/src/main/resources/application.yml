@@ -57,3 +57,7 @@ app:
         kospi200-url-template: ${MARKET_DATA_NAVER_KOSPI200_URL_TEMPLATE:https://finance.naver.com/sise/entryJongmok.naver?type=KPI200&page=%d}
         max-pages: ${MARKET_DATA_NAVER_KOSPI200_MAX_PAGES:30}
         user-agent: ${MARKET_DATA_NAVER_USER_AGENT:Mozilla/5.0}
+
+  oauth2:
+    authorized-redirect-uri: http://localhost:3000/oauth/callback
+    signup-redirect-uri: http://localhost:3000/signup

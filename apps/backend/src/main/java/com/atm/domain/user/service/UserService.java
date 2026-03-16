@@ -4,7 +4,6 @@ import com.atm.domain.user.dto.response.UserProfileResponse;
 import com.atm.domain.user.entity.User;
 import com.atm.domain.user.exception.UserErrorCode;
 import com.atm.domain.user.repository.UserRepository;
-import com.atm.domain.auth.dto.OAuth2UserInfo;
 import com.atm.domain.watchlist.entity.Watchlist;
 import com.atm.domain.watchlist.repository.WatchlistRepository;
 import com.atm.global.exception.BusinessException;
@@ -28,7 +27,8 @@ public class UserService {
         requireAuthenticated(userId);
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new BusinessException(UserErrorCode.USER_NOT_FOUND));
-        return new UserProfileResponse(user.getId(), user.getNickname(), user.getProvider(), user.getLastViewedSymbolId());
+        return new UserProfileResponse(user.getId(), user.getNickname(), user.getProvider(),
+                user.getLastViewedSymbolId());
     }
 
     public boolean isNicknameDuplicate(String nickname) {
@@ -47,28 +47,27 @@ public class UserService {
         user.updateNickname(nickname);
     }
 
-    @Transactional
-    public User getOrSaveUser(OAuth2UserInfo userInfo) {
-        String provider = userInfo.getProvider().toUpperCase();
-        String socialId = userInfo.getProviderId();
+    public User findByProviderAndSocialId(String provider, String socialId) {
+        return userRepository.findByProviderAndSocialId(provider, socialId).orElse(null);
+    }
 
+    @Transactional
+    public User createNewUser(String provider, String socialId, String nickname) {
         if (socialId == null) {
             log.error("Social ID not found from provider: {}", provider);
             throw new OAuth2AuthenticationException("Social ID not found from " + provider);
         }
 
-        return userRepository.findByProviderAndSocialId(provider, socialId)
-                .orElseGet(() -> {
-                    log.info("Creating new user for provider: {}, socialId: {}", provider, socialId);
-                    User newUser = userRepository.saveAndFlush(
-                            User.builder()
-                                    .socialId(socialId)
-                                    .provider(provider)
-                                    .build());
+        log.info("Creating new user for provider: {}, socialId: {}", provider, socialId);
+        User newUser = userRepository.saveAndFlush(
+                User.builder()
+                        .socialId(socialId)
+                        .provider(provider)
+                        .nickname(nickname)
+                        .build());
 
-                    createDefaultWatchlist(newUser);
-                    return newUser;
-                });
+        createDefaultWatchlist(newUser);
+        return newUser;
     }
 
     private void createDefaultWatchlist(User user) {

@@ -26,16 +26,31 @@ public class OAuth2SuccessHandler extends SimpleUrlAuthenticationSuccessHandler 
     @org.springframework.beans.factory.annotation.Value("${app.oauth2.authorized-redirect-uri}")
     private String redirectUri;
 
+    @org.springframework.beans.factory.annotation.Value("${app.oauth2.signup-redirect-uri}")
+    private String signupRedirectUri;
+
     @Override
     public void onAuthenticationSuccess(HttpServletRequest request, HttpServletResponse response,
             Authentication authentication) throws IOException {
 
         OAuth2User oAuth2User = (OAuth2User) authentication.getPrincipal();
-        Object userIdObj = oAuth2User.getAttribute("userId");
 
+        Object tempIdObj = oAuth2User.getAttribute("tempId");
+        if (tempIdObj != null) {
+            String tempId = (String) tempIdObj;
+            log.info("OAuth2 Login Pending (New User): tempId={}", tempId);
+
+            String targetUrl = UriComponentsBuilder.fromUriString(signupRedirectUri)
+                    .queryParam("tempId", tempId)
+                    .build().toUriString();
+            getRedirectStrategy().sendRedirect(request, response, targetUrl);
+            return;
+        }
+
+        Object userIdObj = oAuth2User.getAttribute("userId");
         if (userIdObj == null) {
-            log.error("OAuth2 Login failed: userId not found in attributes");
-            response.sendRedirect("http://localhost:3000/login?error=userId_null");
+            log.error("OAuth2 Login failed: neither userId nor tempId found in attributes");
+            response.sendRedirect("http://localhost:3000/login?error=auth_failed");
             return;
         }
 
@@ -54,6 +69,7 @@ public class OAuth2SuccessHandler extends SimpleUrlAuthenticationSuccessHandler 
         refreshCookie.setHttpOnly(true);
         refreshCookie.setPath("/");
         refreshCookie.setMaxAge((int) (expiration / 1000));
+        refreshCookie.setAttribute("SameSite", "Lax"); // SameSite=Lax 속성 추가 (인증 유실 방지)
         // refreshCookie.setSecure(true);
         response.addCookie(refreshCookie);
 

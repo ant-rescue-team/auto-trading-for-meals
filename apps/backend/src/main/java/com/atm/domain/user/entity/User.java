@@ -33,9 +33,10 @@ public class User extends BaseTimeEntity {
     private Long lastViewedSymbolId;
 
     @Builder
-    public User(String socialId, String provider) {
+    public User(String socialId, String provider, String nickname) {
         this.socialId = socialId;
         this.provider = provider;
+        this.nickname = nickname;
     }
 
     public void updateNickname(String nickname) {

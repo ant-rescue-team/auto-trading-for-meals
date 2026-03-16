@@ -2,6 +2,8 @@ package com.atm.domain.auth.service;
 
 import com.atm.domain.auth.dto.OAuth2UserInfo;
 import com.atm.domain.auth.dto.OAuth2UserInfoFactory;
+import com.atm.domain.auth.entity.PendingUser;
+import com.atm.domain.auth.repository.PendingUserRepository;
 import com.atm.domain.user.entity.User;
 import com.atm.domain.user.service.UserService;
 import lombok.RequiredArgsConstructor;
@@ -23,6 +25,7 @@ import java.util.Map;
 public class CustomOidcUserService extends OidcUserService {
 
     private final UserService userService;
+    private final PendingUserRepository pendingUserRepository;
 
     @Override
     @Transactional
@@ -35,12 +38,28 @@ public class CustomOidcUserService extends OidcUserService {
         OAuth2UserInfo userInfo = OAuth2UserInfoFactory.getOAuth2UserInfo(registrationId,
                 oidcUser.getAttributes());
 
-        User user = userService.getOrSaveUser(userInfo);
-        log.info("OIDC Loaded User: id={}, provider={}, socialId={}", user.getId(), user.getProvider(),
-                user.getSocialId());
-
         Map<String, Object> customAttributes = new HashMap<>(oidcUser.getAttributes());
-        customAttributes.put("userId", user.getId());
+
+        User user = userService.findByProviderAndSocialId(registrationId.toUpperCase(), userInfo.getProviderId());
+
+        if (user != null) {
+            log.info("Existing OIDC User: id={}, provider={}, socialId={}", user.getId(), user.getProvider(),
+                    user.getSocialId());
+            customAttributes.put("userId", user.getId());
+        } else {
+            String tempId = java.util.UUID.randomUUID().toString();
+            log.info("New OIDC User Pending: provider={}, socialId={}, tempId={}", registrationId.toUpperCase(),
+                    userInfo.getProviderId(), tempId);
+
+            PendingUser pendingUser = PendingUser.builder()
+                    .tempId(tempId)
+                    .socialId(userInfo.getProviderId())
+                    .provider(registrationId.toUpperCase())
+                    .build();
+            pendingUserRepository.save(pendingUser);
+
+            customAttributes.put("tempId", tempId);
+        }
 
         return new DefaultOidcUser(
                 oidcUser.getAuthorities(),

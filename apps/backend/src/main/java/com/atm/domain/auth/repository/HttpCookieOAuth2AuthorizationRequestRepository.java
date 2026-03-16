@@ -83,6 +83,7 @@ public class HttpCookieOAuth2AuthorizationRequestRepository
         cookie.setHttpOnly(true);
         // cookie.setSecure(true); // 💡 나중에 https 적용하시면 주석 해제하세요!
         cookie.setMaxAge(maxAge);
+        cookie.setAttribute("SameSite", "Lax"); // Add SameSite=Lax for cross-site OAuth2 redirects
         response.addCookie(cookie);
     }
 

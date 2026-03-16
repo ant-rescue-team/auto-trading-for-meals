@@ -1,13 +1,20 @@
 package com.atm.domain.auth.service;
 
+import com.atm.domain.auth.dto.request.SignupRequest;
+import com.atm.domain.auth.entity.PendingUser;
 import com.atm.domain.auth.exception.AuthErrorCode;
 import com.atm.domain.auth.jwt.JwtTokenProvider;
+import com.atm.domain.auth.repository.PendingUserRepository;
+import com.atm.domain.user.entity.User;
+import com.atm.domain.user.exception.UserErrorCode;
+import com.atm.domain.user.service.UserService;
 import com.atm.global.exception.BusinessException;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
@@ -15,6 +22,48 @@ public class AuthService {
 
     private final JwtTokenProvider jwtTokenProvider;
     private final RefreshTokenService refreshTokenService;
+    private final PendingUserRepository pendingUserRepository;
+    private final UserService userService;
+
+    @Transactional
+    public String completeSignup(SignupRequest request, HttpServletResponse response) {
+        // 1. Redis에서 데이터 조회 (아직 삭제하지 않음)
+        PendingUser pendingUser = pendingUserRepository.findById(request.getTempId())
+                .orElseThrow(() -> new BusinessException(AuthErrorCode.INVALID_REFRESH_TOKEN)); // 만료된 tempId 시 예외 처리
+
+        // 2. 닉네임 중복 검사
+        if (userService.isNicknameDuplicate(request.getNickname())) {
+            throw new BusinessException(UserErrorCode.DUPLICATE_NICKNAME);
+        }
+
+        // 3. DB에 진짜 User 생성 (소셜 ID가 중복되면 Unique 제약 조건에 의해 튕김)
+        User newUser = userService.createNewUser(
+                pendingUser.getProvider(),
+                pendingUser.getSocialId(),
+                request.getNickname());
+
+        // 4. DB 저장이 성공적으로 완료되었으므로 Redis에서 임시 데이터 삭제
+        pendingUserRepository.deleteById(request.getTempId());
+
+        // 5. 최종 JWT 토큰 발급
+        return issueTokens(newUser.getId(), response);
+    }
+
+    private String issueTokens(Long userId, HttpServletResponse response) {
+        String accessToken = jwtTokenProvider.createAccessToken(userId);
+        String refreshToken = jwtTokenProvider.createRefreshToken(userId);
+
+        long expiration = jwtTokenProvider.getRefreshTokenExpiration();
+        refreshTokenService.save(userId, refreshToken, expiration);
+
+        Cookie refreshCookie = new Cookie("refresh_token", refreshToken);
+        refreshCookie.setHttpOnly(true);
+        refreshCookie.setPath("/");
+        refreshCookie.setMaxAge((int) (expiration / 1000));
+        response.addCookie(refreshCookie);
+
+        return accessToken;
+    }
 
     // 쿠키에서 Refresh Token을 꺼내 검증 후 새 Access Token 반환
     public String refreshAccessToken(HttpServletRequest request) {
