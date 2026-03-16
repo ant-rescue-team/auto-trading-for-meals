@@ -18,7 +18,13 @@ pipeline {
     stage('Build (CI)') {
       parallel {
         stage('Build Backend') {
-          when { changeset "apps/backend/**" }
+          when { 
+            anyOf {
+              changeset "apps/backend/**"
+              changeset "docker/**"
+              changeset "Jenkinsfile"
+            }
+          }
           steps {
             echo "🛠️ 백엔드(Spring Boot) 빌드 및 테스트를 진행합니다... (저장소 컴파일)"
             dir('apps/backend') {
@@ -28,7 +34,13 @@ pipeline {
           }
         }
         stage('Build Frontend') {
-          when { changeset "apps/frontend/**" }
+          when { 
+            anyOf {
+              changeset "apps/frontend/**"
+              changeset "docker/**"
+              changeset "Jenkinsfile"
+            }
+          }
           steps {
             echo "🛠️ 프론트엔드(Next.js) 빌드 및 테스트를 진행합니다... (저장소 컴파일)"
             dir('apps/frontend') {
@@ -55,10 +67,23 @@ pipeline {
         branch 'master'
       }
       stages { // (stages 안에 또 배포용 stage들을 그룹핑할 수 있습니다)
+        stage('Prepare Environment') {
+          steps {
+            echo "🔧 마운트된 환경 변수 파일들을 워크스페이스로 복사합니다..."
+            sh "mkdir -p docker/jenkins/envs"
+            sh "cp -R /var/jenkins_home/envs/* docker/jenkins/envs/ || true"
+          }
+        }
         stage('Deploy Apps') {
           parallel {
             stage('Deploy Backend Engine') {
-              when { changeset "apps/backend/**" }
+              when { 
+                anyOf {
+                  changeset "apps/backend/**"
+                  changeset "docker/**"
+                  changeset "Jenkinsfile"
+                }
+              }
               steps {
                 echo "🚀 [Master 배포] 백엔드 컨테이너 갱신..."
                 sh "docker compose -f ${COMPOSE_FILE} build backend"
@@ -66,7 +91,13 @@ pipeline {
               }
             }
             stage('Deploy Frontend Engine') {
-              when { changeset "apps/frontend/**" }
+              when { 
+                anyOf {
+                  changeset "apps/frontend/**"
+                  changeset "docker/**"
+                  changeset "Jenkinsfile"
+                }
+              }
               steps {
                 echo "🌐 [Master 배포] 프론트엔드 컨테이너 갱신..."
                 sh "docker compose -f ${COMPOSE_FILE} build frontend"
