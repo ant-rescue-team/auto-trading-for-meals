@@ -5,11 +5,20 @@ import { StrategyBuilderTopBar } from '@/domains/strategy/components/StrategyBui
 import { StrategyBuilderWorkspace } from '@/domains/strategy/components/StrategyBuilderWorkspace';
 import { StrategyBatchBacktestModal } from '@/domains/strategy/components/StrategyBatchBacktestModal';
 import { requestStrategyBacktest } from '@/domains/strategy/api/strategyBacktestApi';
+import { fetchStrategyFilterCatalog } from '@/domains/strategy/api/strategyFilterTemplateApi';
 import {
   BacktestState,
   BatchBacktestParams,
 } from '@/domains/strategy/contracts/strategyContract';
-import { emptyStrategy, filterTemplateOptionsBySection, makeId, sections } from '@/domains/strategy/constants';
+import {
+  createEmptyFilterTemplateOptionsBySection,
+  createDefaultSectionPolicies,
+  emptyStrategy,
+  groupFilterTemplateOptionsBySection,
+  groupSectionPoliciesBySection,
+  makeId,
+  sections,
+} from '@/domains/strategy/constants';
 import { fetchStrategyWorkspace, saveStrategyWorkspace } from '@/domains/strategy/api/strategyWorkspaceApi';
 import {
   DEFAULT_STRATEGY_WORKSPACE,
@@ -18,14 +27,19 @@ import {
 } from '@/domains/strategy/mappers/strategyWorkspaceMapper';
 import {
   DataBlock,
+  FilterSectionPolicyJson,
+  FilterTemplateOption,
   SavedStrategy,
   Section,
   StrategyMap,
+  StrategyRuleParamValue,
+  StrategyRuleValue,
   StrategyTarget,
   UniverseMarket,
 } from '@/domains/strategy/types';
 
 type DataScope = Pick<DataBlock, 'universeMarkets' | 'sectorScope'>;
+const NUMBER_REGEX = /-?\d+(?:\.\d+)?/g;
 
 const MAX_STRATEGY_COUNT = 5;
 const DEFAULT_UNIVERSE_MARKETS: UniverseMarket[] = ['KOSPI'];
@@ -46,6 +60,116 @@ const cloneSectorScope = (scope: DataBlock['sectorScope']): DataBlock['sectorSco
   majors: [...scope.majors],
   minors: scope.minors.map((item) => ({ ...item })),
 });
+
+const extractNumbers = (line: string): string[] => {
+  NUMBER_REGEX.lastIndex = 0;
+  const matches = line.match(NUMBER_REGEX);
+  return matches ? [...matches] : [];
+};
+
+const normalizeExpressionPattern = (line: string): string =>
+  line.replace(/-?\d+(?:\.\d+)?/g, '#').replace(/\s+/g, '');
+
+const cloneRule = (rule: StrategyRuleValue): StrategyRuleValue => ({
+  ...rule,
+  params: rule.params.map((param) => ({ ...param })),
+});
+
+const cloneRuleParamsFromExpression = (expression: string): StrategyRuleParamValue[] =>
+  extractNumbers(expression).map((value, index) => ({
+    order: index + 1,
+    key: `param${index + 1}`,
+    type: 'number',
+    value: Number(value),
+  }));
+
+const createRuleFromTemplate = (
+  section: Section,
+  option: FilterTemplateOption,
+  expression = option.line,
+): StrategyRuleValue => ({
+  id: `${section}-${option.id}`,
+  section,
+  order: 0,
+  templateCode: option.id,
+  expression,
+  params: cloneRuleParamsFromExpression(expression),
+  enabled: true,
+});
+
+const matchTemplateOption = (
+  rule: StrategyRuleValue,
+  options: FilterTemplateOption[],
+): FilterTemplateOption | undefined => {
+  if (rule.templateCode) {
+    const byCode = options.find((option) => option.id === rule.templateCode);
+    if (byCode) return byCode;
+  }
+  const pattern = normalizeExpressionPattern(rule.expression);
+  return options.find((option) => normalizeExpressionPattern(option.line) === pattern);
+};
+
+const normalizeSectionRules = (
+  section: Section,
+  rules: StrategyRuleValue[],
+  options: FilterTemplateOption[],
+): StrategyRuleValue[] =>
+  rules
+    .map((rule, index) => {
+      const matchedOption = matchTemplateOption(rule, options);
+      return {
+        ...cloneRule(rule),
+        id: rule.id || `${section}-${matchedOption?.id ?? index + 1}`,
+        section,
+        order: rule.order > 0 ? rule.order : index + 1,
+        templateCode: rule.templateCode ?? matchedOption?.id ?? null,
+        params:
+          rule.params.length > 0
+            ? rule.params.map((param) => ({ ...param }))
+            : cloneRuleParamsFromExpression(rule.expression),
+        enabled: rule.enabled ?? true,
+      };
+    })
+    .sort((left, right) => left.order - right.order);
+
+const applyCatalogDefaultsToStrategyMap = (
+  source: StrategyMap,
+  optionsBySection: Record<Section, FilterTemplateOption[]>,
+  sectionsToMaterialize: Section[] = sections,
+): StrategyMap => {
+  const next = cloneStrategyMap(source);
+
+  sectionsToMaterialize.forEach((section) => {
+    const options = optionsBySection[section] ?? [];
+    const existing = normalizeSectionRules(section, next[section], options);
+    const byTemplateCode = new Map(
+      existing
+        .filter((rule) => rule.templateCode)
+        .map((rule) => [rule.templateCode as string, rule]),
+    );
+
+    options
+      .filter((option) => option.defaultEnabled)
+      .forEach((option) => {
+        if (!byTemplateCode.has(option.id)) {
+          existing.push(createRuleFromTemplate(section, option));
+        }
+      });
+
+    const optionOrder = new Map(options.map((option, index) => [option.id, index]));
+    next[section] = existing
+      .map((rule, index) => ({ ...rule, order: index + 1 }))
+      .sort((left, right) => {
+        const leftIndex = left.templateCode ? optionOrder.get(left.templateCode) ?? Number.MAX_SAFE_INTEGER : Number.MAX_SAFE_INTEGER;
+        const rightIndex = right.templateCode ? optionOrder.get(right.templateCode) ?? Number.MAX_SAFE_INTEGER : Number.MAX_SAFE_INTEGER;
+        if (leftIndex !== rightIndex) return leftIndex - rightIndex;
+        return left.order - right.order;
+      })
+      .map((rule, index) => ({ ...rule, order: index + 1 }));
+  });
+
+  return next;
+};
 
 const summarizeDataScope = (scope: DataScope): string => {
   const marketText = `유니버스(${scope.universeMarkets.join(', ') || '미선택'})`;
@@ -74,33 +198,41 @@ const hasConfiguredTargets = (scope: DataScope): boolean => {
 };
 
 const cloneStrategyMap = (source: StrategyMap): StrategyMap => ({
-  entry: [...source.entry],
-  exit: [...source.exit],
-  ranking: [...source.ranking],
-  risk: [...source.risk],
-  execution: [...source.execution],
+  entry: source.entry.map(cloneRule),
+  exit: source.exit.map(cloneRule),
+  ranking: source.ranking.map(cloneRule),
+  risk: source.risk.map(cloneRule),
+  execution: source.execution.map(cloneRule),
 });
 
 const toSingleLineStrategyMap = (source: StrategyMap): StrategyMap => ({
-  entry: source.entry.length > 0 ? [source.entry[0]] : [],
-  ranking: source.ranking.length > 0 ? [source.ranking[0]] : [],
-  risk: source.risk.length > 0 ? [source.risk[0]] : [],
-  execution: source.execution.length > 0 ? [source.execution[0]] : [],
-  exit: source.exit.length > 0 ? [source.exit[0]] : [],
+  entry: source.entry.length > 0 ? [cloneRule(source.entry[0])] : [],
+  ranking: source.ranking.length > 0 ? [cloneRule(source.ranking[0])] : [],
+  risk: source.risk.length > 0 ? [cloneRule(source.risk[0])] : [],
+  execution: source.execution.length > 0 ? [cloneRule(source.execution[0])] : [],
+  exit: source.exit.length > 0 ? [cloneRule(source.exit[0])] : [],
 });
 
-const isBacktestOwnedStrategyLine = (line: string): boolean => /^최대보유종목수\s*=/.test(line.trim());
+const isBacktestOwnedStrategyLine = (rule: StrategyRuleValue): boolean =>
+  /^최대보유종목수\s*=/.test(rule.expression.trim());
 
 const sanitizeBacktestOwnedLines = (source: StrategyMap): StrategyMap => ({
-  entry: source.entry.filter((line) => !isBacktestOwnedStrategyLine(line)),
-  ranking: source.ranking.filter((line) => !isBacktestOwnedStrategyLine(line)),
-  risk: source.risk.filter((line) => !isBacktestOwnedStrategyLine(line)),
-  execution: source.execution.filter((line) => !isBacktestOwnedStrategyLine(line)),
-  exit: source.exit.filter((line) => !isBacktestOwnedStrategyLine(line)),
+  entry: source.entry.filter((rule) => !isBacktestOwnedStrategyLine(rule)).map(cloneRule),
+  ranking: source.ranking.filter((rule) => !isBacktestOwnedStrategyLine(rule)).map(cloneRule),
+  risk: source.risk.filter((rule) => !isBacktestOwnedStrategyLine(rule)).map(cloneRule),
+  execution: source.execution.filter((rule) => !isBacktestOwnedStrategyLine(rule)).map(cloneRule),
+  exit: source.exit.filter((rule) => !isBacktestOwnedStrategyLine(rule)).map(cloneRule),
 });
 
-const isStrategyFullySelected = (source: StrategyMap): boolean =>
-  sections.every((section) => source[section].length > 0);
+const isSectionSatisfied = (
+  rules: StrategyRuleValue[],
+  policy: FilterSectionPolicyJson | undefined,
+): boolean => {
+  const selected = rules.length;
+  const minSelectable = policy?.minSelectable ?? 0;
+  const maxSelectable = policy?.maxSelectable ?? Number.MAX_SAFE_INTEGER;
+  return selected >= minSelectable && selected <= maxSelectable;
+};
 
 export default function StrategyBuilderPage() {
   const [dataBlocks, setDataBlocks] = useState<DataBlock[]>(INITIAL_STRATEGY_STATE.dataBlocks);
@@ -119,6 +251,12 @@ export default function StrategyBuilderPage() {
   const [strategyLimitNotice, setStrategyLimitNotice] = useState<string | null>(null);
   const [backtestParams, setBacktestParams] = useState<BatchBacktestParams>(
     INITIAL_STRATEGY_STATE.backtestParams,
+  );
+  const [filterTemplateOptionsBySection, setFilterTemplateOptionsBySection] = useState<
+    Record<Section, FilterTemplateOption[]>
+  >(createEmptyFilterTemplateOptionsBySection());
+  const [sectionPolicies, setSectionPolicies] = useState<Record<Section, FilterSectionPolicyJson>>(
+    createDefaultSectionPolicies(),
   );
   const [isWorkspaceLoading, setIsWorkspaceLoading] = useState(true);
   const [workspaceSyncNotice, setWorkspaceSyncNotice] = useState<string | null>(null);
@@ -155,23 +293,47 @@ export default function StrategyBuilderPage() {
     const loadWorkspace = async () => {
       setIsWorkspaceLoading(true);
       try {
-        const workspace = await fetchStrategyWorkspace();
+        const [workspace, catalog] = await Promise.all([
+          fetchStrategyWorkspace(),
+          fetchStrategyFilterCatalog().catch(() => null),
+        ]);
         if (!isMounted) return;
 
         const resolvedWorkspace = workspace ?? DEFAULT_STRATEGY_WORKSPACE;
         const loadedState = fromStrategyWorkspaceJson(resolvedWorkspace);
+        const nextTemplateOptionsBySection = catalog
+          ? groupFilterTemplateOptionsBySection(catalog.templates)
+          : createEmptyFilterTemplateOptionsBySection();
+        const nextSectionPolicies = catalog
+          ? groupSectionPoliciesBySection(catalog.sectionPolicies)
+          : createDefaultSectionPolicies();
         setDataBlocks(loadedState.dataBlocks);
-        setStrategies(loadedState.strategies);
+        setStrategies(
+          Object.fromEntries(
+            Object.entries(loadedState.strategies).map(([dataId, strategy]) => [
+              dataId,
+              cloneStrategyMap(strategy),
+            ]),
+          ) as Record<string, StrategyMap>,
+        );
         setBacktestStateByBlock(loadedState.backtestStateByBlock);
         setBacktestParams(loadedState.backtestParams);
+        setFilterTemplateOptionsBySection(nextTemplateOptionsBySection);
+        setSectionPolicies(nextSectionPolicies);
         setSelectedDataId(loadedState.dataBlocks[0]?.id ?? null);
         setActiveItem('entry');
-        setWorkspaceSyncNotice(
-          workspace ? null : '저장된 전략이 없어 기본 워크스페이스를 불러왔습니다.',
-        );
+        if (!workspace) {
+          setWorkspaceSyncNotice('저장된 전략이 없어 기본 워크스페이스를 불러왔습니다.');
+        } else if (!catalog) {
+          setWorkspaceSyncNotice('필터 템플릿을 불러오지 못해 전략 필터 목록이 비어 있습니다.');
+        } else {
+          setWorkspaceSyncNotice(null);
+        }
       } catch {
         if (!isMounted) return;
         setWorkspaceSyncNotice('워크스페이스를 불러오지 못해 기본 상태로 시작합니다.');
+        setFilterTemplateOptionsBySection(createEmptyFilterTemplateOptionsBySection());
+        setSectionPolicies(createDefaultSectionPolicies());
       } finally {
         if (!isMounted) return;
         hasLoadedWorkspaceRef.current = true;
@@ -217,6 +379,31 @@ export default function StrategyBuilderPage() {
   useEffect(() => {
     selectedDataIdRef.current = selectedDataId;
   }, [selectedDataId]);
+
+  useEffect(() => {
+    if (isWorkspaceLoading || !selectedDataId || !activeItem || selectedData?.mode !== 'custom') {
+      return;
+    }
+
+    setStrategies((prev) => {
+      const currentStrategy = cloneStrategyMap(prev[selectedDataId] ?? emptyStrategy());
+      const nextStrategy = applyCatalogDefaultsToStrategyMap(
+        currentStrategy,
+        filterTemplateOptionsBySection,
+        [activeItem],
+      );
+      const currentSignature = currentStrategy[activeItem]
+        .map((rule) => `${rule.templateCode ?? ''}:${rule.expression}`)
+        .join('|');
+      const nextSignature = nextStrategy[activeItem]
+        .map((rule) => `${rule.templateCode ?? ''}:${rule.expression}`)
+        .join('|');
+      if (currentSignature === nextSignature) {
+        return prev;
+      }
+      return { ...prev, [selectedDataId]: nextStrategy };
+    });
+  }, [activeItem, filterTemplateOptionsBySection, isWorkspaceLoading, selectedData, selectedDataId]);
 
   const setViewportRef = useCallback((dataId: string, el: HTMLDivElement | null) => {
     viewportRefMap.current[dataId] = el;
@@ -283,7 +470,10 @@ export default function StrategyBuilderPage() {
         editingSection: null,
       },
     ]);
-    setStrategies((prev) => ({ ...prev, [id]: emptyStrategy() }));
+    setStrategies((prev) => ({
+      ...prev,
+      [id]: emptyStrategy(),
+    }));
     setBacktestStateByBlock((prev) => ({ ...prev, [id]: 'none' }));
     window.requestAnimationFrame(() => {
       setSelectedDataId(id);
@@ -315,41 +505,66 @@ export default function StrategyBuilderPage() {
     }
   };
 
-  const applyTemplateLine = (dataId: string, section: Section, templateLine: string) => {
-    const trimmed = templateLine.trim();
-    if (!trimmed || isBacktestOwnedStrategyLine(trimmed)) return;
-    const base = strategies[dataId] ?? emptyStrategy();
-    if (base[section].includes(trimmed)) return;
-    const nextSectionLines = [...base[section], trimmed];
-    const next: StrategyMap = sanitizeBacktestOwnedLines({ ...base, [section]: nextSectionLines });
-    setStrategies((prev) => ({ ...prev, [dataId]: next }));
-  };
+  const applyTemplateLine = (dataId: string, section: Section, option: FilterTemplateOption) => {
+    const base = cloneStrategyMap(strategies[dataId] ?? emptyStrategy());
+    const currentRules = normalizeSectionRules(section, base[section], filterTemplateOptionsBySection[section] ?? []);
+    if (currentRules.some((rule) => rule.templateCode === option.id)) return;
 
-  const replaceTemplateLine = (dataId: string, section: Section, fromLine: string, toLine: string) => {
-    const trimmed = toLine.trim();
-    if (!trimmed || isBacktestOwnedStrategyLine(trimmed)) return;
-    const base = strategies[dataId] ?? emptyStrategy();
-    const currentLines = base[section];
-    const fromIndex = currentLines.findIndex((line) => line === fromLine);
-    if (fromIndex < 0) return;
+    const policy = sectionPolicies[section];
+    const conflictingRule = option.exclusiveGroup
+      ? currentRules.find((rule) => {
+          const matchedOption = matchTemplateOption(rule, filterTemplateOptionsBySection[section] ?? []);
+          return matchedOption?.exclusiveGroup === option.exclusiveGroup;
+        })
+      : undefined;
 
-    let nextSectionLines = [...currentLines];
-    const alreadyExists = nextSectionLines.some((line, idx) => idx !== fromIndex && line === trimmed);
-    if (alreadyExists) {
-      nextSectionLines = nextSectionLines.filter((_, idx) => idx !== fromIndex);
-    } else {
-      nextSectionLines[fromIndex] = trimmed;
+    let nextSectionRules = currentRules;
+    if (conflictingRule?.templateCode) {
+      nextSectionRules = nextSectionRules.filter((rule) => rule.templateCode !== conflictingRule.templateCode);
     }
 
-    const next: StrategyMap = sanitizeBacktestOwnedLines({ ...base, [section]: nextSectionLines });
+    const maxSelectable = policy?.maxSelectable ?? Number.MAX_SAFE_INTEGER;
+    if (nextSectionRules.length >= maxSelectable) {
+      return;
+    }
+
+    nextSectionRules = [...nextSectionRules, createRuleFromTemplate(section, option)];
+    const next: StrategyMap = sanitizeBacktestOwnedLines({ ...base, [section]: nextSectionRules });
     setStrategies((prev) => ({ ...prev, [dataId]: next }));
   };
 
-  const removeTemplateLine = useCallback((dataId: string, section: Section, targetLine: string) => {
+  const replaceTemplateLine = (
+    dataId: string,
+    section: Section,
+    templateCode: string,
+    nextExpression: string,
+  ) => {
+    const trimmed = nextExpression.trim();
+    if (!trimmed) return;
+    const base = cloneStrategyMap(strategies[dataId] ?? emptyStrategy());
+    const currentRules = normalizeSectionRules(section, base[section], filterTemplateOptionsBySection[section] ?? []);
+    const targetIndex = currentRules.findIndex((rule) => rule.templateCode === templateCode);
+    if (targetIndex < 0) return;
+
+    currentRules[targetIndex] = {
+      ...currentRules[targetIndex],
+      expression: trimmed,
+      params: cloneRuleParamsFromExpression(trimmed),
+    };
+
+    const next: StrategyMap = sanitizeBacktestOwnedLines({ ...base, [section]: currentRules });
+    setStrategies((prev) => ({ ...prev, [dataId]: next }));
+  };
+
+  const removeTemplateLine = useCallback((dataId: string, section: Section, templateCode: string) => {
     setStrategies((prev) => {
-      const base = prev[dataId] ?? emptyStrategy();
-      const nextSectionLines = base[section].filter((line) => line !== targetLine);
-      const next: StrategyMap = sanitizeBacktestOwnedLines({ ...base, [section]: nextSectionLines });
+      const base = cloneStrategyMap(prev[dataId] ?? emptyStrategy());
+      const matchedOption = (filterTemplateOptionsBySection[section] ?? []).find((option) => option.id === templateCode);
+      if (matchedOption?.locked) {
+        return prev;
+      }
+      const nextSectionRules = base[section].filter((rule) => rule.templateCode !== templateCode);
+      const next: StrategyMap = sanitizeBacktestOwnedLines({ ...base, [section]: nextSectionRules });
       return { ...prev, [dataId]: next };
     });
     setDataBlocks((prev) =>
@@ -369,11 +584,17 @@ export default function StrategyBuilderPage() {
     window.requestAnimationFrame(() => {
       focusSectionInCanvasWithRetry(dataId, section);
     });
-  }, [focusSectionInCanvasWithRetry]);
+  }, [filterTemplateOptionsBySection, focusSectionInCanvasWithRetry]);
 
   const completeStrategy = useCallback((dataId: string) => {
-    const targetStrategy = strategies[dataId] ?? emptyStrategy();
-    if (!isStrategyFullySelected(targetStrategy)) return;
+    const targetStrategy = applyCatalogDefaultsToStrategyMap(
+      cloneStrategyMap(strategies[dataId] ?? emptyStrategy()),
+      filterTemplateOptionsBySection,
+    );
+    const isComplete = sections.every((section) =>
+      isSectionSatisfied(targetStrategy[section], sectionPolicies[section]),
+    );
+    if (!isComplete) return;
     setDataBlocks((prev) =>
       prev.map((item) =>
         item.id === dataId
@@ -387,7 +608,7 @@ export default function StrategyBuilderPage() {
           : item,
       ),
     );
-  }, [strategies]);
+  }, [filterTemplateOptionsBySection, sectionPolicies, strategies]);
 
   const updateStrategyName = (id: string, strategyName: string) => {
     setDataBlocks((prev) =>
@@ -475,7 +696,10 @@ export default function StrategyBuilderPage() {
       ),
     );
     const normalized = toSingleLineStrategyMap(cloneStrategyMap(picked.strategy));
-    setStrategies((prev) => ({ ...prev, [dataId]: sanitizeBacktestOwnedLines(normalized) }));
+    setStrategies((prev) => ({
+      ...prev,
+      [dataId]: sanitizeBacktestOwnedLines(normalized),
+    }));
     setSelectedDataId(dataId);
   };
 
@@ -571,6 +795,7 @@ export default function StrategyBuilderPage() {
           savedStrategies,
           applySavedStrategy: applySavedStrategyToBlock,
           filterTemplateOptionsBySection,
+          sectionPolicies,
           onApplyTemplateLine: applyTemplateLine,
           onReplaceTemplateLine: replaceTemplateLine,
           onRemoveTemplateLine: removeTemplateLine,

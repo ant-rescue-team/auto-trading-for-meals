@@ -6,7 +6,7 @@ import {
   StrategyRuleJson,
   StrategyWorkspaceJson,
 } from '@/domains/strategy/contracts/strategyContract';
-import { DataBlock, StrategyMap } from '@/domains/strategy/types';
+import { DataBlock, StrategyMap, StrategyRuleValue } from '@/domains/strategy/types';
 
 export type StrategyUiState = {
   dataBlocks: DataBlock[];
@@ -40,11 +40,11 @@ export const DEFAULT_STRATEGY_WORKSPACE: StrategyWorkspaceJson = {
 };
 
 const cloneStrategyMap = (source?: Partial<StrategyMap>): StrategyMap => ({
-  entry: [...(source?.entry ?? [])],
-  ranking: [...(source?.ranking ?? [])],
-  risk: [...(source?.risk ?? [])],
-  execution: [...(source?.execution ?? [])],
-  exit: [...(source?.exit ?? [])],
+  entry: (source?.entry ?? []).map((rule) => ({ ...rule, params: rule.params.map((param) => ({ ...param })) })),
+  ranking: (source?.ranking ?? []).map((rule) => ({ ...rule, params: rule.params.map((param) => ({ ...param })) })),
+  risk: (source?.risk ?? []).map((rule) => ({ ...rule, params: rule.params.map((param) => ({ ...param })) })),
+  execution: (source?.execution ?? []).map((rule) => ({ ...rule, params: rule.params.map((param) => ({ ...param })) })),
+  exit: (source?.exit ?? []).map((rule) => ({ ...rule, params: rule.params.map((param) => ({ ...param })) })),
 });
 
 const summarizeScope = (draft: StrategyDraftJson): string => {
@@ -66,8 +66,16 @@ const toStrategyMap = (draft: StrategyDraftJson): StrategyMap => {
     mapped[section] = [...rules]
       .sort((a, b) => a.order - b.order)
       .filter((rule) => rule.enabled)
-      .map((rule) => rule.expression.trim())
-      .filter((line) => line.length > 0);
+      .map((rule) => ({
+        id: rule.id,
+        section,
+        order: rule.order,
+        templateCode: rule.templateCode,
+        expression: rule.expression.trim(),
+        params: [...rule.params].sort((a, b) => a.order - b.order),
+        enabled: rule.enabled,
+      }))
+      .filter((rule) => rule.expression.length > 0);
   });
   return mapped;
 };
@@ -97,18 +105,24 @@ const toDraftStatus = (block: DataBlock): StrategyLifecycleStatus => {
   return 'draft';
 };
 
-const toRuleJsonList = (section: keyof StrategyMap, lines: string[]): StrategyRuleJson[] => {
-  return lines
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0)
-    .map((line, index) => ({
-      id: `${section}-${index + 1}`,
+const toRuleJsonList = (section: keyof StrategyMap, rules: StrategyRuleValue[]): StrategyRuleJson[] => {
+  return rules
+    .map((rule) => ({ ...rule, expression: rule.expression.trim() }))
+    .filter((rule) => rule.expression.length > 0)
+    .map((rule, index) => ({
+      id: rule.id || `${section}-${index + 1}`,
       section,
       order: index + 1,
-      templateCode: null,
-      expression: line,
-      params: [],
-      enabled: true,
+      templateCode: rule.templateCode,
+      expression: rule.expression,
+      params: rule.params.map((param, paramIndex) => ({
+        order: param.order > 0 ? param.order : paramIndex + 1,
+        key: param.key,
+        type: param.type,
+        value: param.value,
+        unit: param.unit,
+      })),
+      enabled: rule.enabled,
     }));
 };
 

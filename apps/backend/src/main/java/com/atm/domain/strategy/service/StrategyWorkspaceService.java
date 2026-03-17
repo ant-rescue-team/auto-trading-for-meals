@@ -32,6 +32,8 @@ public class StrategyWorkspaceService {
     private static final String DEFAULT_CAPITAL = "50000000";
     private static final String DEFAULT_REBALANCE_CYCLE = "1개월";
     private static final String DEFAULT_MAX_HOLDINGS = "10";
+    private static final String IMPLICIT_TRADABLE_STATUS_TEMPLATE_CODE = "entry-tradable-status";
+    private static final String IMPLICIT_TRADABLE_STATUS_EXPRESSION = "관리종목제외=1AND거래정지제외=1";
 
     private final StrategyBacktestDefaultsRepository strategyBacktestDefaultsRepository;
     private final StrategyDraftRepository strategyDraftRepository;
@@ -180,6 +182,9 @@ public class StrategyWorkspaceService {
             List<StrategyWorkspacePayload.RulePayload> sectionRules = safeList(safeRules.get(section));
             int fallbackOrder = 1;
             for (StrategyWorkspacePayload.RulePayload rulePayload : sectionRules) {
+                if (isImplicitSystemRule(rulePayload)) {
+                    continue;
+                }
                 int ruleOrder = rulePayload.getOrder() > 0 ? rulePayload.getOrder() : fallbackOrder;
                 fallbackOrder = ruleOrder + 1;
 
@@ -256,6 +261,7 @@ public class StrategyWorkspaceService {
         for (String section : SECTION_ORDER) {
             List<StrategyWorkspacePayload.RulePayload> sectionPayloads = safeList(grouped.get(section)).stream()
                     .sorted(Comparator.comparingInt(StrategyRule::getRuleOrder))
+                    .filter(rule -> !isImplicitSystemRule(rule))
                     .map(rule -> {
                         StrategyWorkspacePayload.RulePayload rulePayload = new StrategyWorkspacePayload.RulePayload();
                         rulePayload.setId(rule.getId() != null ? rule.getId().toString() : null);
@@ -362,6 +368,33 @@ public class StrategyWorkspaceService {
 
     private String normalize(String value, String defaultValue) {
         return hasText(value) ? value.trim() : defaultValue;
+    }
+
+    private boolean isImplicitSystemRule(StrategyWorkspacePayload.RulePayload rulePayload) {
+        if (rulePayload == null) {
+            return false;
+        }
+        if (IMPLICIT_TRADABLE_STATUS_TEMPLATE_CODE.equals(normalize(rulePayload.getTemplateCode(), ""))) {
+            return true;
+        }
+        return IMPLICIT_TRADABLE_STATUS_EXPRESSION.equals(normalizeExpression(rulePayload.getExpression()));
+    }
+
+    private boolean isImplicitSystemRule(StrategyRule rule) {
+        if (rule == null) {
+            return false;
+        }
+        if (IMPLICIT_TRADABLE_STATUS_TEMPLATE_CODE.equals(normalize(rule.getTemplateCode(), ""))) {
+            return true;
+        }
+        return IMPLICIT_TRADABLE_STATUS_EXPRESSION.equals(normalizeExpression(rule.getExpression()));
+    }
+
+    private String normalizeExpression(String expression) {
+        if (!hasText(expression)) {
+            return "";
+        }
+        return expression.replaceAll("\\s+", "").trim();
     }
 
     private String stringifyValue(Object value) {

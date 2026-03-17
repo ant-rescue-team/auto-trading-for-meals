@@ -38,7 +38,27 @@ export type DataBlock = {
   savedStrategyId?: string;
 };
 
-export type StrategyMap = Record<Section, string[]>;
+export type RuleParamType = 'number' | 'string' | 'boolean';
+
+export type StrategyRuleParamValue = {
+  order: number;
+  key: string;
+  type: RuleParamType;
+  value: number | string | boolean;
+  unit?: string;
+};
+
+export type StrategyRuleValue = {
+  id: string;
+  section: Section;
+  order: number;
+  templateCode: string | null;
+  expression: string;
+  params: StrategyRuleParamValue[];
+  enabled: boolean;
+};
+
+export type StrategyMap = Record<Section, StrategyRuleValue[]>;
 
 export type SectionMeta = {
   code: string;
@@ -79,8 +99,23 @@ export type FilterTemplateJson = {
   parameterCount: number;
   expression: string;
   isAdjustable?: boolean;
+  locked?: boolean;
+  defaultEnabled?: boolean;
+  exclusiveGroup?: string;
+  displayGroupId?: string;
+  displayGroupLabel?: string;
+  displayGroupDescription?: string;
   /** 파라미터 슬롯별 프리셋 값 목록. presets[0]은 첫 번째 파라미터, presets[1]은 두 번째 등 */
   presets?: string[][];
+};
+
+export type FilterSectionSelectionMode = 'choose' | 'required_all' | 'base_plus_optional';
+
+export type FilterSectionPolicyJson = {
+  section: Section;
+  selectionMode: FilterSectionSelectionMode;
+  minSelectable?: number;
+  maxSelectable?: number;
 };
 
 export type FilterTemplateOption = {
@@ -95,8 +130,20 @@ export type FilterTemplateOption = {
   line: string;
   description: string;
   isAdjustable?: boolean;
+  locked?: boolean;
+  defaultEnabled?: boolean;
+  exclusiveGroup?: string;
+  displayGroupId?: string;
+  displayGroupLabel?: string;
+  displayGroupDescription?: string;
   /** 파라미터 슬롯별 프리셋 값 목록. presets[0]은 line의 첫 번째 숫자, presets[1]은 두 번째 등 */
   presets?: string[][];
+};
+
+export type FilterCatalogJson = {
+  schemaVersion: number;
+  sectionPolicies: FilterSectionPolicyJson[];
+  templates: FilterTemplateJson[];
 };
 
 export type SavedStrategy = {

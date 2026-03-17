@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { Play, X } from 'lucide-react';
 import { BatchBacktestParams } from '@/domains/strategy/contracts/strategyContract';
 
@@ -25,17 +25,10 @@ export function StrategyBatchBacktestModal({
   const [rebalanceCycle, setRebalanceCycle] = useState(initialParams.rebalanceCycle);
   const [maxHoldings, setMaxHoldings] = useState(initialParams.maxHoldings);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    if (targets.length === 0) {
-      setSelectedId(null);
-      return;
-    }
-    if (!selectedId || !targets.some((item) => item.id === selectedId)) {
-      setSelectedId(targets[0].id);
-    }
-  }, [isOpen, targets, selectedId]);
+  const resolvedSelectedId =
+    selectedId && targets.some((item) => item.id === selectedId)
+      ? selectedId
+      : (targets[0]?.id ?? null);
 
   const resetToInitialParams = () => {
     setStartDate(initialParams.startDate);
@@ -79,7 +72,7 @@ export function StrategyBatchBacktestModal({
                 <div className="text-xs text-zinc-500">실행 가능한 전략이 없습니다.</div>
               )}
               {targets.map((item) => {
-                const checked = selectedId === item.id;
+                const checked = resolvedSelectedId === item.id;
                 return (
                   <label key={item.id} className="flex cursor-pointer items-center gap-2 rounded-md border border-zinc-700 bg-zinc-950/70 px-2 py-1.5">
                     <input
@@ -187,9 +180,9 @@ export function StrategyBatchBacktestModal({
           </button>
           <button
             type="button"
-            disabled={!selectedId}
+            disabled={!resolvedSelectedId}
             onClick={() =>
-              onRun(selectedId as string, {
+              onRun(resolvedSelectedId as string, {
                 startDate,
                 endDate,
                 fee,

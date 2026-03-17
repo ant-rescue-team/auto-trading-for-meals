@@ -1,5 +1,6 @@
 import {
   DataOption,
+  FilterSectionPolicyJson,
   FilterTemplateJson,
   FilterTemplateOption,
   Section,
@@ -7,7 +8,6 @@ import {
   SectionMeta,
   StrategyMap,
 } from './types';
-import filterTemplatesJson from './data/filterTemplates.json';
 
 export const sectionMeta: Record<Section, SectionMeta> = {
   entry: { code: 'UNIVERSE', label: '유니버스 필터', step: 1 },
@@ -94,9 +94,23 @@ export const makeId = () => `${Date.now()}-${Math.random().toString(36).slice(2,
 
 export const getNodeKey = (dataId: string, section: Section, idx: number) => `${dataId}:${section}:${idx}`;
 
-const filterTemplateJsonList = filterTemplatesJson as FilterTemplateJson[];
+export const createEmptyFilterTemplateOptionsBySection = (): Record<Section, FilterTemplateOption[]> => ({
+  entry: [],
+  ranking: [],
+  risk: [],
+  execution: [],
+  exit: [],
+});
 
-const toFilterTemplateOption = (item: FilterTemplateJson): FilterTemplateOption => ({
+export const createDefaultSectionPolicies = (): Record<Section, FilterSectionPolicyJson> => ({
+  entry: { section: 'entry', selectionMode: 'choose', minSelectable: 1, maxSelectable: 4 },
+  ranking: { section: 'ranking', selectionMode: 'choose', minSelectable: 1, maxSelectable: 3 },
+  risk: { section: 'risk', selectionMode: 'choose', minSelectable: 1, maxSelectable: 2 },
+  execution: { section: 'execution', selectionMode: 'required_all', minSelectable: 5, maxSelectable: 5 },
+  exit: { section: 'exit', selectionMode: 'base_plus_optional', minSelectable: 3, maxSelectable: 4 },
+});
+
+export const toFilterTemplateOption = (item: FilterTemplateJson): FilterTemplateOption => ({
   id: item.id,
   section: item.section,
   kind: item.kind,
@@ -108,24 +122,32 @@ const toFilterTemplateOption = (item: FilterTemplateJson): FilterTemplateOption 
   line: item.expression,
   description: item.detailDescription,
   isAdjustable: item.isAdjustable,
+  locked: item.locked,
+  defaultEnabled: item.defaultEnabled,
+  exclusiveGroup: item.exclusiveGroup,
+  displayGroupId: item.displayGroupId,
+  displayGroupLabel: item.displayGroupLabel,
+  displayGroupDescription: item.displayGroupDescription,
   presets: item.presets,
 });
 
-export const filterTemplateOptionsBySection: Record<Section, FilterTemplateOption[]> = sections.reduce(
-  (acc, section) => {
-    acc[section] = filterTemplateJsonList
+export const groupFilterTemplateOptionsBySection = (
+  templates: FilterTemplateJson[],
+): Record<Section, FilterTemplateOption[]> =>
+  sections.reduce((acc, section) => {
+    acc[section] = templates
       .filter((item) => item.section === section)
       .map(toFilterTemplateOption);
     return acc;
-  },
-  {
-    entry: [],
-    ranking: [],
-    risk: [],
-    execution: [],
-    exit: [],
-  } as Record<Section, FilterTemplateOption[]>,
-);
+  }, createEmptyFilterTemplateOptionsBySection());
+
+export const groupSectionPoliciesBySection = (
+  policies: FilterSectionPolicyJson[],
+): Record<Section, FilterSectionPolicyJson> =>
+  policies.reduce((acc, policy) => {
+    acc[policy.section] = policy;
+    return acc;
+  }, createDefaultSectionPolicies());
 
 export const formatKoreanLine = (line: string, options: FilterTemplateOption[] = []) => {
   if (line.trim().endsWith('= 1')) {

@@ -1,11 +1,12 @@
 import React from 'react';
 import { Globe, Target, Shield, Flag, TrendingUp } from 'lucide-react';
-import { sectionCardTone, sectionMeta, formatKoreanLine, getBadge, filterTemplateOptionsBySection } from '@/domains/strategy/constants';
-import { Section } from '@/domains/strategy/types';
+import { sectionCardTone, sectionMeta, formatKoreanLine, getBadge } from '@/domains/strategy/constants';
+import { FilterTemplateOption, Section } from '@/domains/strategy/types';
 
 type StrategyCompactSectionCardProps = {
   section: Section;
   lines: string[];
+  options?: FilterTemplateOption[];
   isActive?: boolean;
   editable?: boolean;
   onActivate?: () => void;
@@ -14,11 +15,11 @@ type StrategyCompactSectionCardProps = {
 export function StrategyCompactSectionCard({
   section,
   lines,
+  options = [],
   isActive = false,
   onActivate,
 }: StrategyCompactSectionCardProps) {
   const tone = sectionCardTone[section];
-  const visibleLines = lines.slice(0, 3);
   const isEmpty = lines.length === 0;
 
   return (
@@ -52,8 +53,7 @@ export function StrategyCompactSectionCard({
           </div>
         ) : (
           <div className="mt-2 space-y-1.5">
-            {visibleLines.map((line, idx) => {
-              const options = filterTemplateOptionsBySection[section] || [];
+            {lines.map((line, idx) => {
               const sanitize = (str: string) => str.replace(/\s+/g, '');
               const appliedOption = options.find((opt) => sanitize(opt.line) === sanitize(line));
               return (
