@@ -8,6 +8,7 @@ import { requestStrategyBacktest } from '@/domains/strategy/api/strategyBacktest
 import { fetchStrategyFilterCatalog } from '@/domains/strategy/api/strategyFilterTemplateApi';
 import {
   BacktestState,
+  BacktestRunParams,
   BatchBacktestParams,
 } from '@/domains/strategy/contracts/strategyContract';
 import {
@@ -719,7 +720,7 @@ export default function StrategyBuilderPage() {
     [dataBlocks, effectiveStrategies, backtestStateByBlock],
   );
 
-  const runBatchBacktest = async (targetId: string, params: BatchBacktestParams) => {
+  const runBatchBacktest = async (targetId: string, params: BacktestRunParams) => {
     if (!targetId) return;
     const target = backtestTargets.find((item) => item.id === targetId);
     if (!target) return;
@@ -734,7 +735,10 @@ export default function StrategyBuilderPage() {
         ...prev,
         [targetId]: 'done',
       }));
-      setBacktestParams(params);
+      setBacktestParams((prev) => ({
+        ...prev,
+        ...params,
+      }));
       setLastBatchRunSummary(
         `요청 완료: ${target.label} · 상태 ${result.status} · 요청ID ${result.requestId}`,
       );

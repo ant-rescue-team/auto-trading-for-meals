@@ -18,6 +18,8 @@ export type BatchBacktestParams = {
   maxHoldings: string;
 };
 
+export type BacktestRunParams = Omit<BatchBacktestParams, 'endDate'>;
+
 export type StrategyLifecycleStatus = 'draft' | 'ready' | 'active' | 'paused' | 'archived';
 export type RuleParamType = 'number' | 'string' | 'boolean';
 

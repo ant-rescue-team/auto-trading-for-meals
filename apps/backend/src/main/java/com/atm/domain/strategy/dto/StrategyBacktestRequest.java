@@ -16,9 +16,6 @@ public class StrategyBacktestRequest {
     @NotBlank(message = "startDate는 필수입니다.")
     private String startDate;
 
-    @NotBlank(message = "endDate는 필수입니다.")
-    private String endDate;
-
     @NotBlank(message = "fee는 필수입니다.")
     private String fee;
 

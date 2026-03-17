@@ -1,5 +1,5 @@
 import apiClient from '@/lib/apiClient';
-import { BatchBacktestParams } from '@/domains/strategy/contracts/strategyContract';
+import { BacktestRunParams } from '@/domains/strategy/contracts/strategyContract';
 
 interface ApiResponse<T> {
   data: T;
@@ -7,7 +7,7 @@ interface ApiResponse<T> {
   status?: string;
 }
 
-export type StrategyBacktestRequestPayload = BatchBacktestParams & {
+export type StrategyBacktestRequestPayload = BacktestRunParams & {
   strategyClientId: string;
 };
 

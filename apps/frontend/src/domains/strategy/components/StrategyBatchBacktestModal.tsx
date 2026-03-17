@@ -1,13 +1,24 @@
 import React, { useState } from 'react';
 import { Play, X } from 'lucide-react';
-import { BatchBacktestParams } from '@/domains/strategy/contracts/strategyContract';
+import { BacktestRunParams, BatchBacktestParams } from '@/domains/strategy/contracts/strategyContract';
+
+const CAPITAL_OPTIONS = [
+  { value: '50000000', label: '5천만원' },
+  { value: '100000000', label: '1억' },
+  { value: '200000000', label: '2억' },
+] as const;
+
+const DEFAULT_CAPITAL = CAPITAL_OPTIONS[0].value;
+
+const normalizeCapital = (value: string): string =>
+  CAPITAL_OPTIONS.some((option) => option.value === value) ? value : DEFAULT_CAPITAL;
 
 type StrategyBatchBacktestModalProps = {
   isOpen: boolean;
   targets: Array<{ id: string; label: string; detail: string }>;
   initialParams: BatchBacktestParams;
   onClose: () => void;
-  onRun: (targetId: string, params: BatchBacktestParams) => void;
+  onRun: (targetId: string, params: BacktestRunParams) => void;
 };
 
 export function StrategyBatchBacktestModal({
@@ -18,10 +29,9 @@ export function StrategyBatchBacktestModal({
   onRun,
 }: StrategyBatchBacktestModalProps) {
   const [startDate, setStartDate] = useState(initialParams.startDate);
-  const [endDate, setEndDate] = useState(initialParams.endDate);
   const [fee, setFee] = useState(initialParams.fee);
   const [slippage, setSlippage] = useState(initialParams.slippage);
-  const [capital, setCapital] = useState(initialParams.capital);
+  const [capital, setCapital] = useState(normalizeCapital(initialParams.capital));
   const [rebalanceCycle, setRebalanceCycle] = useState(initialParams.rebalanceCycle);
   const [maxHoldings, setMaxHoldings] = useState(initialParams.maxHoldings);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -32,10 +42,9 @@ export function StrategyBatchBacktestModal({
 
   const resetToInitialParams = () => {
     setStartDate(initialParams.startDate);
-    setEndDate(initialParams.endDate);
     setFee(initialParams.fee);
     setSlippage(initialParams.slippage);
-    setCapital(initialParams.capital);
+    setCapital(normalizeCapital(initialParams.capital));
     setRebalanceCycle(initialParams.rebalanceCycle);
     setMaxHoldings(initialParams.maxHoldings);
   };
@@ -90,34 +99,40 @@ export function StrategyBatchBacktestModal({
               })}
             </div>
           </div>
-          <div className="grid gap-2 sm:grid-cols-2">
-            <label className="text-xs text-zinc-400">
-              투자 시작일
-              <input
-                type="month"
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-                className="mt-1 h-9 w-full rounded-md border border-zinc-600 bg-zinc-950/70 px-3 text-sm text-zinc-100 outline-none focus:border-zinc-400"
-              />
-            </label>
-            <label className="text-xs text-zinc-400">
-              투자 종료일
-              <input
-                type="month"
-                value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
-                className="mt-1 h-9 w-full rounded-md border border-zinc-600 bg-zinc-950/70 px-3 text-sm text-zinc-100 outline-none focus:border-zinc-400"
-              />
-            </label>
-          </div>
           <label className="text-xs text-zinc-400">
-            투자 금액 (원)
+            투자 시작일
             <input
-              value={capital}
-              onChange={(e) => setCapital(e.target.value)}
+              type="month"
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
               className="mt-1 h-9 w-full rounded-md border border-zinc-600 bg-zinc-950/70 px-3 text-sm text-zinc-100 outline-none focus:border-zinc-400"
             />
+            <div className="mt-1 text-[11px] leading-snug text-zinc-500">
+              투자 종료일은 투자 시작일 기준 1년입니다.
+            </div>
           </label>
+          <div className="text-xs text-zinc-400">
+            투자 금액
+            <div className="mt-1 grid grid-cols-3 gap-2">
+              {CAPITAL_OPTIONS.map((option) => {
+                const isSelected = capital === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    onClick={() => setCapital(option.value)}
+                    className={`h-9 rounded-md border text-sm font-semibold transition ${
+                      isSelected
+                        ? 'border-emerald-300/50 bg-emerald-500/20 text-emerald-100'
+                        : 'border-zinc-600 bg-zinc-950/70 text-zinc-200 hover:bg-zinc-900'
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
           <label className="text-xs text-zinc-400">
             리밸런싱 주기
             <select
@@ -184,7 +199,6 @@ export function StrategyBatchBacktestModal({
             onClick={() =>
               onRun(resolvedSelectedId as string, {
                 startDate,
-                endDate,
                 fee,
                 slippage,
                 capital,
