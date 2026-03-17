@@ -10,21 +10,23 @@ import {
   TrendingUp,
   Link as LinkIcon,
   Settings,
+  MessageCircle,
+  Trophy,
 } from 'lucide-react';
 import Image from 'next/image';
-import { useAuthStore } from '@/domains/auth/store/authStore';
 
 const NAV_ITEMS = [
   { name: '대시보드', href: '/dashboard', icon: LayoutDashboard },
   { name: '전략 / 백테스트', href: '/strategy', icon: FlaskConical },
   { name: '시장 데이터', href: '/market-data', icon: TrendingUp },
+  { name: '커뮤니티', href: '/community', icon: MessageCircle },
+  { name: '리더보드', href: '/leaderboard', icon: Trophy },
   { name: '증권사 연동', href: '/broker', icon: LinkIcon },
 ];
 
 const SideNavigation = () => {
   const [isOpen, setIsOpen] = useState(true);
   const pathname = usePathname();
-  const { user } = useAuthStore();
 
   return (
     <>
