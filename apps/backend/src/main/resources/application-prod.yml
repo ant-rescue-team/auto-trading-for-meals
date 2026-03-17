@@ -90,3 +90,4 @@ jwt:
 app:
   oauth2:
     authorized-redirect-uri: ${AUTH_REDIRECT_URI:http://localhost:3000/oauth/callback}
+    signup-redirect-uri: ${SIGNUP_REDIRECT_URI:http://localhost:3000/signup}
