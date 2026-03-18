@@ -2,13 +2,17 @@
 
 import { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { checkNickname, updateNickname } from '@/domains/user/api/userApi';
+import { checkNickname, getMyProfile } from '@/domains/user/api/userApi';
 import Image from 'next/image';
+import apiClient from '@/lib/apiClient';
+import { setAccessToken } from '@/lib/authToken';
+import { useAuthStore } from '@/domains/auth/store/authStore';
 
 const DEFAULT_SYMBOL_ID = 782;
 
 function SignupForm() {
   const router = useRouter();
+  const { setUser } = useAuthStore();
   const [nickname, setNickname] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -44,20 +48,18 @@ function SignupForm() {
         return;
       }
 
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/auth/signup`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tempId, nickname: trimmed }),
+      const response = await apiClient.post('/api/auth/signup', {
+        tempId,
+        nickname: trimmed,
       });
 
-      if (!response.ok) {
-        throw new Error('회원가입 실패');
-      }
-
-      const { data } = await response.json();
+      const { data } = response.data;
       if (data && data.accessToken) {
-        // 새로 발급된 액세스 토큰을 쿠키에 안전하게 저장합니다
-        document.cookie = `access_token=${data.accessToken}; path=/; max-age=3600; SameSite=Lax`;
+        setAccessToken(data.accessToken);
+
+        // 프로필 정보 즉시 갱신 (헤더 반영용)
+        const profile = await getMyProfile();
+        setUser(profile);
       }
 
       router.replace(`/market-data?symbol_id=${DEFAULT_SYMBOL_ID}`);

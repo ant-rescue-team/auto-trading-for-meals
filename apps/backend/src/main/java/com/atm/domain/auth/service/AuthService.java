@@ -60,6 +60,7 @@ public class AuthService {
         refreshCookie.setHttpOnly(true);
         refreshCookie.setPath("/");
         refreshCookie.setMaxAge((int) (expiration / 1000));
+        refreshCookie.setAttribute("SameSite", "Lax"); // SameSite=Lax 설정 추가
         response.addCookie(refreshCookie);
 
         return accessToken;
@@ -94,6 +95,7 @@ public class AuthService {
         cookie.setHttpOnly(true);
         cookie.setPath("/");
         cookie.setMaxAge(0);
+        cookie.setAttribute("SameSite", "Lax"); // SameSite=Lax 설정 추가
         response.addCookie(cookie);
     }
 
