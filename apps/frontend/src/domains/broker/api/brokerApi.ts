@@ -36,6 +36,23 @@ export const getBrokerAccountBalance = async (tradingMode: 'PAPER' | 'LIVE') => 
   return response.data.data;
 };
 
+export interface AccountSummary {
+  deposit: string; // 예수금
+  stockValue: string; // 나의 투자 (주식 평가금액)
+  totalAsset: string; // 총 자산
+  todayPnl: string; // 오늘 손익
+  todayPnlRate: string; // 오늘 수익률 %
+  tradingMode: string; // PAPER | LIVE
+}
+
+/** 대시보드용 계좌 요약 (예수금 / 나의 투자 / 총 자산 / 오늘 손익) */
+export const getAccountSummary = async (tradingMode: 'PAPER' | 'LIVE') => {
+  const response = await apiClient.get<{ data: AccountSummary }>('/api/broker/account/summary', {
+    params: { tradingMode },
+  });
+  return response.data.data;
+};
+
 /** API 키 연동 해제 */
 export const disconnectBrokerKey = async (tradingMode: 'PAPER' | 'LIVE') => {
   const response = await apiClient.delete('/api/broker/keys', {

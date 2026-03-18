@@ -62,6 +62,17 @@ public class BrokerController {
         return ApiResponse.success(brokerService.getAccountBalance(userId, tradingMode));
     }
 
+    /**
+     * 대시보드용 계좌 요약 조회 (예수금 / 나의 투자 / 총 자산 / 오늘 손익)
+     * GET /api/broker/account/summary?tradingMode=PAPER
+     */
+    @GetMapping("/account/summary")
+    public ApiResponse<com.atm.domain.broker.dto.response.BrokerBalanceSummaryResponse> getBalanceSummary(
+            @AuthenticationPrincipal Long userId,
+            @RequestParam String tradingMode) {
+        return ApiResponse.success(brokerService.getBalanceSummary(userId, tradingMode));
+    }
+
     @GetMapping("/debug/balance")
     public org.springframework.http.ResponseEntity<?> debugBalance() {
         try {

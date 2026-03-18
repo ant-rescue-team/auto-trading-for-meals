@@ -16,6 +16,7 @@ import org.springframework.web.client.RestClient;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 @Slf4j
@@ -225,5 +226,126 @@ public class BrokerService {
             log.error("Failed to get account balance. Exception: {}", e.getMessage(), e);
             return new com.atm.domain.broker.dto.response.BrokerAccountBalanceResponse("-");
         }
+    }
+
+    /**
+     * KIS API 잔고 조회 (inquire-balance)
+     * 총 평가금액 / 예수금 / 오늘 손익 / 손익률을 반환한다.
+     *
+     * <pre>
+     * TR_ID:
+     *   - 모의투자(PAPER): VTTC8434R
+     *   - 실전투자(LIVE):  TTTC8434R
+     *
+     * 주요 output2 필드:
+     *   - dnca_tot_amt      : 예수금 총금액
+     *   - tot_evlu_amt      : 총 평가금액 (예수금 + 주식 평가액)
+     *   - scts_evlu_amt     : 주식 평가금액
+     *   - evlu_pfls_smtl_amt: 평가 손익 합계액 (오늘 기준 미실현손익)
+     *   - asst_icdc_erng_rt : 자산 증감 수익률 (오늘 수익률 %)
+     * </pre>
+     *
+     * @param userId      인증된 사용자 ID
+     * @param tradingMode "PAPER" or "LIVE"
+     * @return KIS 잔고 요약 Raw 데이터 Map (output2 기준)
+     * @throws BusinessException BROKER_KEY_NOT_FOUND - KIS 키 미등록 시
+     * @throws RuntimeException  KIS API 호출 실패 시
+     */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> getKisBalanceSummary(Long userId, String tradingMode) {
+        String mode = tradingMode.toUpperCase();
+        UserBrokerKey brokerKey = userBrokerKeyRepository
+                .findByUserIdAndBrokerAndTradingMode(userId, DEFAULT_BROKER, mode)
+                .orElseThrow(() -> new BusinessException(BrokerErrorCode.BROKER_KEY_NOT_FOUND));
+
+        String token = getKisToken(brokerKey.getAppKey(), brokerKey.getAppSecret(), mode);
+
+        // KIS TR_ID: 모의(VTTC8434R) / 실전(TTTC8434R)
+        String trId = "PAPER".equalsIgnoreCase(mode) ? "VTTC8434R" : "TTTC8434R";
+
+        String accountNo = brokerKey.getAccountNo();
+        String cano    = accountNo.length() >= 8 ? accountNo.substring(0, 8) : accountNo;
+        String prdtCd  = accountNo.contains("-") ? accountNo.split("-")[1] : "01";
+
+        String baseUrl = getBaseUrl(mode);
+        String host    = baseUrl.replace("https://", "").split(":")[0];
+        int    port    = Integer.parseInt(baseUrl.split(":")[2]);
+
+        log.info("[Dashboard] KIS inquire-balance 호출 시작 - userId={}, mode={}", userId, mode);
+
+        Map<String, Object> response = restClient.get()
+                .uri(uriBuilder -> uriBuilder
+                        .scheme("https")
+                        .host(host)
+                        .port(port)
+                        .path("/uapi/domestic-stock/v1/trading/inquire-balance")
+                        .queryParam("CANO", cano)
+                        .queryParam("ACNT_PRDT_CD", prdtCd)
+                        .queryParam("AFHR_FLPR_YN", "N")      // 시간외단일가 여부
+                        .queryParam("OFL_YN", "")             // 오프라인 여부
+                        .queryParam("INQR_DVSN", "02")        // 조회구분 02=종목별
+                        .queryParam("UNPR_DVSN", "01")        // 단가구분
+                        .queryParam("FUND_STTL_ICLD_YN", "N") // 펀드결제 포함여부
+                        .queryParam("FNCG_AMT_AUTO_RDPT_YN", "N")
+                        .queryParam("PRCS_DVSN", "00")        // 처리구분
+                        .queryParam("CTX_AREA_FK100", "")     // 연속조회 검색조건
+                        .queryParam("CTX_AREA_NK100", "")     // 연속조회 키
+                        .build())
+                .header("authorization", "Bearer " + token)
+                .header("appkey", brokerKey.getAppKey())
+                .header("appsecret", brokerKey.getAppSecret())
+                .header("tr_id", trId)
+                .retrieve()
+                .body(Map.class);
+
+        if (response == null) {
+            log.warn("[Dashboard] KIS inquire-balance 응답 null - userId={}", userId);
+            return Map.of();
+        }
+
+        // output2: 계좌 총괄 요약 (output1은 종목별 상세)
+        Object output2Raw = response.get("output2");
+        if (output2Raw instanceof java.util.List<?> list && !list.isEmpty()) {
+            log.info("[Dashboard] KIS inquire-balance 성공 - userId={}", userId);
+            return (Map<String, Object>) list.get(0);
+        }
+
+        log.warn("[Dashboard] KIS inquire-balance output2 없음 - userId={}, response={}", userId, response);
+        return Map.of();
+    }
+
+    /**
+     * 대시보드용 계좌 요약 조회
+     * getKisBalanceSummary() 결과를 프론트엔드 친화적인 DTO로 변환한다.
+     *
+     * <pre>
+     * 반환 항목:
+     *   deposit      - 예수금    (dnca_tot_amt)
+     *   stockValue   - 나의 투자 (scts_evlu_amt)
+     *   totalAsset   - 총 자산   (tot_evlu_amt)
+     *   todayPnl     - 오늘 손익 (evlu_pfls_smtl_amt)
+     *   todayPnlRate - 오늘 수익률% (asst_icdc_erng_rt)
+     *   tradingMode  - PAPER or LIVE
+     * </pre>
+     */
+    public com.atm.domain.broker.dto.response.BrokerBalanceSummaryResponse getBalanceSummary(
+            Long userId, String tradingMode) {
+
+        String mode = tradingMode.toUpperCase();
+        Map<String, Object> output2 = getKisBalanceSummary(userId, mode);
+
+        if (output2.isEmpty()) {
+            return new com.atm.domain.broker.dto.response.BrokerBalanceSummaryResponse(
+                    "0", "0", "0", "0", "0", mode);
+        }
+
+        String deposit      = Objects.toString(output2.get("dnca_tot_amt"),       "0");
+        String stockValue   = Objects.toString(output2.get("scts_evlu_amt"),      "0");
+        String totalAsset   = Objects.toString(output2.get("tot_evlu_amt"),       "0");
+        String todayPnl     = Objects.toString(output2.get("evlu_pfls_smtl_amt"), "0");
+        String todayPnlRate = Objects.toString(output2.get("asst_icdc_erng_rt"),  "0");
+
+        return new com.atm.domain.broker.dto.response.BrokerBalanceSummaryResponse(
+                deposit, stockValue, totalAsset, todayPnl, todayPnlRate, mode);
     }
 }

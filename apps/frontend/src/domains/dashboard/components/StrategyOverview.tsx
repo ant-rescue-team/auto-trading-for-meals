@@ -1,42 +1,165 @@
 'use client';
 
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, Landmark, BarChart3, Wallet, TrendingUp, TrendingDown } from 'lucide-react';
 import { StrategyDef } from '../types';
-import { STATUS_CONFIG, PROFIT, LOSS, formatKRW } from '../constants';
+import { STATUS_CONFIG, PROFIT, LOSS } from '../constants';
+import { useAccountSummary } from '../hooks/useAccountSummary';
+import { useBrokerStore } from '@/domains/broker/store/brokerStore';
 
 function cn(...classes: (string | undefined | null | false)[]) {
   return classes.filter(Boolean).join(' ');
 }
 
+function fmt(raw: string): string {
+  const n = parseFloat(raw.replace(/,/g, ''));
+  if (isNaN(n)) return '-';
+  return new Intl.NumberFormat('ko-KR').format(Math.round(n));
+}
+
+function Skeleton() {
+  return <span className="inline-block h-4 w-20 animate-pulse rounded bg-zinc-200" />;
+}
+
+// ── 계좌 통계 바 ──────────────────────────────────────────────
+function AccountStatsBar() {
+  const { data, isLoading, isError } = useAccountSummary();
+  const investmentMode = useBrokerStore((s) => s.investmentMode);
+  const paperConn = useBrokerStore((s) => s.paperConnection);
+  const liveConn = useBrokerStore((s) => s.liveConnection);
+  const isConnected =
+    (investmentMode === 'live' ? liveConn : paperConn).connectionStatus === 'connected';
+
+  const todayRate = data ? parseFloat(data.todayPnlRate.replace(/,/g, '')) || 0 : 0;
+  const isUp = todayRate >= 0;
+
+  if (!isConnected) {
+    return (
+      <div className="flex items-center gap-1.5 border-b border-zinc-100 bg-zinc-50 px-4 py-2.5 lg:px-5">
+        <Landmark className="h-3.5 w-3.5 text-zinc-300" />
+        <span className="text-xs text-zinc-400">
+          증권사 계좌 연동 후 실계좌 데이터가 표시됩니다
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid grid-cols-2 divide-x divide-zinc-100 border-b border-zinc-100 bg-zinc-50 sm:grid-cols-4">
+      {/* 예수금 */}
+      <div className="flex items-center gap-2.5 px-4 py-3 lg:px-5">
+        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white shadow-sm ring-1 ring-zinc-200/60">
+          <Landmark className="h-3.5 w-3.5 text-zinc-400" />
+        </div>
+        <div className="min-w-0">
+          <p className="text-[10px] font-medium text-zinc-400">예수금</p>
+          <p className="font-mono text-sm font-semibold text-zinc-800">
+            {isLoading ? <Skeleton /> : isError ? '-' : `₩${fmt(data!.deposit)}`}
+          </p>
+        </div>
+      </div>
+
+      {/* 나의 투자 */}
+      <div className="flex items-center gap-2.5 px-4 py-3 lg:px-5">
+        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white shadow-sm ring-1 ring-zinc-200/60">
+          <BarChart3 className="h-3.5 w-3.5 text-zinc-400" />
+        </div>
+        <div className="min-w-0">
+          <p className="text-[10px] font-medium text-zinc-400">나의 투자</p>
+          <p className="font-mono text-sm font-semibold text-zinc-800">
+            {isLoading ? <Skeleton /> : isError ? '-' : `₩${fmt(data!.stockValue)}`}
+          </p>
+        </div>
+      </div>
+
+      {/* 총 자산 */}
+      <div className="flex items-center gap-2.5 px-4 py-3 lg:px-5">
+        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--color-oatmeal-green)] shadow-sm ring-1 ring-[var(--color-oatmeal-brown)]/20">
+          <Wallet className="h-3.5 w-3.5 text-[var(--color-oatmeal-brown)]" />
+        </div>
+        <div className="min-w-0">
+          <p className="text-[10px] font-medium text-zinc-400">총 자산</p>
+          <p className="font-mono text-sm font-bold text-[var(--color-oatmeal-brown)]">
+            {isLoading ? <Skeleton /> : isError ? '-' : `₩${fmt(data!.totalAsset)}`}
+          </p>
+        </div>
+      </div>
+
+      {/* 오늘 손익 */}
+      <div className="flex items-center gap-2.5 px-4 py-3 lg:px-5">
+        <div
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white shadow-sm ring-1 ring-zinc-200/60"
+          style={{ background: isUp ? `${PROFIT}12` : `${LOSS}12` }}
+        >
+          {isUp ? (
+            <TrendingUp className="h-3.5 w-3.5" style={{ color: PROFIT }} />
+          ) : (
+            <TrendingDown className="h-3.5 w-3.5" style={{ color: LOSS }} />
+          )}
+        </div>
+        <div className="min-w-0">
+          <p className="text-[10px] font-medium text-zinc-400">오늘 손익</p>
+          {isLoading ? (
+            <Skeleton />
+          ) : isError ? (
+            <p className="text-sm text-zinc-400">-</p>
+          ) : (
+            <div className="flex items-baseline gap-1">
+              <p
+                className="font-mono text-sm font-semibold"
+                style={{ color: isUp ? PROFIT : LOSS }}
+              >
+                {isUp ? '+' : ''}₩{fmt(data!.todayPnl)}
+              </p>
+              <span className="font-mono text-[10px]" style={{ color: isUp ? PROFIT : LOSS }}>
+                ({isUp ? '+' : ''}
+                {todayRate.toFixed(2)}%)
+              </span>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── 메인 컴포넌트 ─────────────────────────────────────────────
 interface StrategyOverviewProps {
   strategies: StrategyDef[];
   activeStrategyId: string;
-  totalAsset: number;
-  totalDailyReturn: number;
   onSelect: (id: string) => void;
 }
 
 export function StrategyOverview({
   strategies,
   activeStrategyId,
-  totalAsset,
-  totalDailyReturn,
   onSelect,
 }: StrategyOverviewProps) {
+  const investmentMode = useBrokerStore((s) => s.investmentMode);
+
   return (
-    <section className="rounded-2xl border border-zinc-200 bg-white shadow-sm">
+    <section className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">
+      {/* 헤더 */}
       <div className="flex items-center justify-between border-b border-zinc-100 px-4 py-3 lg:px-5">
-        <h2 className="text-base font-semibold text-zinc-900">전체 전략 현황</h2>
-        <div className="flex items-center gap-3 text-sm text-zinc-500">
-          <span className="font-mono">총 자산: ₩{formatKRW(totalAsset)}</span>
+        <div className="flex items-center gap-2">
+          <h2 className="text-base font-semibold text-zinc-900">전체 전략 현황</h2>
           <span
-            className="font-mono font-medium"
-            style={{ color: totalDailyReturn >= 0 ? PROFIT : LOSS }}
+            className={cn(
+              'rounded-full border px-2 py-0.5 text-[10px] font-semibold',
+              investmentMode === 'live'
+                ? 'border-[#dc2626]/20 bg-[#dc2626]/10 text-[#dc2626]'
+                : 'border-sky-500/20 bg-sky-500/10 text-sky-600',
+            )}
           >
-            오늘: {totalDailyReturn >= 0 ? '+' : ''}₩{formatKRW(Math.abs(totalDailyReturn))}
+            {investmentMode === 'live' ? '실전투자' : '모의투자'}
           </span>
         </div>
+        <span className="hidden text-[11px] text-zinc-400 sm:block">30초마다 자동 갱신</span>
       </div>
+
+      {/* 계좌 통계 바 */}
+      <AccountStatsBar />
+
+      {/* 전략 카드 목록 */}
       <div className="p-4 lg:p-5">
         <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 lg:grid-cols-5">
           {strategies.map((s) => {
