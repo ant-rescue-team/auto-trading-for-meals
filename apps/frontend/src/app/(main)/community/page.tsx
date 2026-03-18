@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import CommunityTabs from '@/domains/community/components/CommunityTabs';
 import PostCard from '@/domains/community/components/PostCard';
 import NewPostModal from '@/domains/community/components/NewPostModal';
-import { Search, Plus } from 'lucide-react';
+import { Search, Plus, MessageCircle } from 'lucide-react';
 import { useCommunityStore } from '@/domains/community/store/communityStore';
 
 export default function CommunityPage() {
@@ -16,11 +16,14 @@ export default function CommunityPage() {
     activeTab === '전체' ? posts : posts.filter((post) => post.category === activeTab);
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 p-8">
+    <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 p-8">
       {/* Page Header */}
       <div className="mb-2 flex items-end justify-between">
         <div>
-          <h1 className="mb-1 text-[28px] font-bold text-zinc-900">커뮤니티</h1>
+          <h1 className="mb-1 flex items-center gap-2 text-[28px] font-bold text-zinc-900">
+            <MessageCircle className="text-oatmeal-brown h-7 w-7" />
+            커뮤니티
+          </h1>
           <p className="text-sm font-medium text-zinc-500">전략과 종목에 대해 의견을 나누세요</p>
         </div>
         <button
