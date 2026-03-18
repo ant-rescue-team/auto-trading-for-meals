@@ -27,6 +27,12 @@ export const STRATEGY_WORKSPACE_MOCK: StrategyWorkspaceJson = {
           { sectorMajor: 'IT', sectorMinor: '전자결제' },
         ],
       },
+      buyPriority: {
+        primaryCode: 'momentum-score',
+        primaryDirection: 'DESC',
+        secondaryCode: 'relative-trade-value',
+        secondaryDirection: 'DESC',
+      },
       rulesBySection: {
         entry: [],
         ranking: [
@@ -86,6 +92,12 @@ export const STRATEGY_WORKSPACE_MOCK: StrategyWorkspaceJson = {
         symbols: [],
         sectorMajors: [],
         sectorMinors: [],
+      },
+      buyPriority: {
+        primaryCode: 'momentum-score',
+        primaryDirection: 'DESC',
+        secondaryCode: null,
+        secondaryDirection: 'DESC',
       },
       rulesBySection: {
         entry: [

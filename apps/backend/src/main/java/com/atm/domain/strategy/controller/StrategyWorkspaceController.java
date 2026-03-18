@@ -1,7 +1,9 @@
 package com.atm.domain.strategy.controller;
 
 import com.atm.domain.strategy.dto.StrategyWorkspacePayload;
+import com.atm.domain.strategy.dto.StrategyBuyPriorityCatalogResponse;
 import com.atm.domain.strategy.dto.StrategyFilterCatalogResponse;
+import com.atm.domain.strategy.service.StrategyBuyPriorityTemplateService;
 import com.atm.domain.strategy.service.StrategyFilterTemplateService;
 import com.atm.domain.strategy.service.StrategyWorkspaceService;
 import com.atm.global.dto.ApiResponse;
@@ -16,10 +18,16 @@ public class StrategyWorkspaceController {
 
     private final StrategyWorkspaceService strategyWorkspaceService;
     private final StrategyFilterTemplateService strategyFilterTemplateService;
+    private final StrategyBuyPriorityTemplateService strategyBuyPriorityTemplateService;
 
     @GetMapping("/filter-templates")
     public ApiResponse<StrategyFilterCatalogResponse> getFilterTemplates() {
         return ApiResponse.success(strategyFilterTemplateService.getCatalog());
+    }
+
+    @GetMapping("/buy-priority-templates")
+    public ApiResponse<StrategyBuyPriorityCatalogResponse> getBuyPriorityTemplates() {
+        return ApiResponse.success(strategyBuyPriorityTemplateService.getCatalog());
     }
 
     @GetMapping("/workspace")

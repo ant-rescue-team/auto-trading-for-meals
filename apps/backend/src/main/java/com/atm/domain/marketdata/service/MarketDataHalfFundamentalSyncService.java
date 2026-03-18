@@ -97,7 +97,7 @@ public class MarketDataHalfFundamentalSyncService {
             int fromYear,
             int toYear,
             String context) {
-        boolean verboseApiLogging = symbols.size() == 1;
+        boolean verboseApiLogging = symbols.size() == 1 && log.isDebugEnabled();
         int symbolsWithRows = 0;
         int halfRows = 0;
         int skipped = 0;
@@ -273,7 +273,7 @@ public class MarketDataHalfFundamentalSyncService {
 
             if (half1 != null && half1.needsDartEnrichment() && dartApiCalls < remainingDartApiBudget) {
                 if (half1.needsStatementFromDart()) {
-                    log.info("[MarketDataHalfFundamentalSync] DART enrich start. code={} year={} half={} kind=statement",
+                    log.debug("[MarketDataHalfFundamentalSync] DART enrich start. code={} year={} half={} kind=statement",
                             stockCode, year, FIRST_HALF);
                     OpenDartAnnualClient.StatementFetchResult statementFetchResult =
                             openDartAnnualClient.fetchHalfYearStatement(stockCode, year, verboseApiLogging);
@@ -281,7 +281,7 @@ public class MarketDataHalfFundamentalSyncService {
                     mergeFromDartStatement(half1, statementFetchResult.data());
                 }
                 if (half1.needsPerShareFromDart() && dartApiCalls < remainingDartApiBudget) {
-                    log.info("[MarketDataHalfFundamentalSync] DART enrich start. code={} year={} half={} kind=per-share",
+                    log.debug("[MarketDataHalfFundamentalSync] DART enrich start. code={} year={} half={} kind=per-share",
                             stockCode, year, FIRST_HALF);
                     OpenDartAnnualClient.PerShareFetchResult perShareFetchResult =
                             openDartAnnualClient.fetchHalfYearPerShare(stockCode, year, verboseApiLogging);
@@ -292,7 +292,7 @@ public class MarketDataHalfFundamentalSyncService {
 
             if (half2 != null && half2.needsDartEnrichment() && dartApiCalls < remainingDartApiBudget) {
                 if (half2.needsStatementFromDart()) {
-                    log.info("[MarketDataHalfFundamentalSync] DART enrich start. code={} year={} half={} kind=statement",
+                    log.debug("[MarketDataHalfFundamentalSync] DART enrich start. code={} year={} half={} kind=statement",
                             stockCode, year, SECOND_HALF);
                     OpenDartAnnualClient.StatementFetchResult statementFetchResult =
                             openDartAnnualClient.fetchAnnualStatement(stockCode, year, verboseApiLogging);
@@ -300,7 +300,7 @@ public class MarketDataHalfFundamentalSyncService {
                     mergeFromDartStatement(half2, statementFetchResult.data());
                 }
                 if (half2.needsPerShareFromDart() && dartApiCalls < remainingDartApiBudget) {
-                    log.info("[MarketDataHalfFundamentalSync] DART enrich start. code={} year={} half={} kind=per-share",
+                    log.debug("[MarketDataHalfFundamentalSync] DART enrich start. code={} year={} half={} kind=per-share",
                             stockCode, year, SECOND_HALF);
                     OpenDartAnnualClient.PerShareFetchResult perShareFetchResult =
                             openDartAnnualClient.fetchAnnualPerShare(stockCode, year, verboseApiLogging);
@@ -484,7 +484,7 @@ public class MarketDataHalfFundamentalSyncService {
                 if (half == null) {
                     continue;
                 }
-                log.info("[MarketDataHalfFundamentalSync] sourceSnapshot. code={} year={} half={} source={} values={}",
+                log.debug("[MarketDataHalfFundamentalSync] sourceSnapshot. code={} year={} half={} source={} values={}",
                         code, year, fiscalHalf, sourceStage, summarizeHalf(half));
             }
         }

@@ -41,9 +41,20 @@ public class StrategyWorkspacePayload {
         private String description;
         private String status;
         private ScopePayload scope;
+        private BuyPriorityPayload buyPriority;
         private Map<String, List<RulePayload>> rulesBySection = new LinkedHashMap<>();
         private String backtestState;
         private UiPayload ui;
+    }
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    public static class BuyPriorityPayload {
+        private String primaryCode;
+        private String primaryDirection;
+        private String secondaryCode;
+        private String secondaryDirection;
     }
 
     @Getter

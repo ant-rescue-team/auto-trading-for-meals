@@ -1,4 +1,5 @@
 import {
+  BuyPriorityDirection,
   Section,
   StrategySectorMinor,
   StrategyTarget,
@@ -49,6 +50,13 @@ export type StrategyScopeJson = {
   sectorMinors: StrategySectorMinor[];
 };
 
+export type StrategyBuyPriorityJson = {
+  primaryCode: string | null;
+  primaryDirection: BuyPriorityDirection;
+  secondaryCode: string | null;
+  secondaryDirection: BuyPriorityDirection;
+};
+
 export type StrategyUiMetaJson = {
   mode: 'custom' | 'preset';
   isCompleted: boolean;
@@ -63,6 +71,7 @@ export type StrategyDraftJson = {
   description: string;
   status: StrategyLifecycleStatus;
   scope: StrategyScopeJson;
+  buyPriority: StrategyBuyPriorityJson;
   rulesBySection: Record<Section, StrategyRuleJson[]>;
   backtestState: BacktestState;
   ui: StrategyUiMetaJson;

@@ -107,7 +107,7 @@ public class MarketDataAnnualFundamentalSyncService {
             int fromYear,
             int toYear,
             String context) {
-        boolean verboseApiLogging = symbols.size() == 1;
+        boolean verboseApiLogging = symbols.size() == 1 && log.isDebugEnabled();
         int symbolsWithRows = 0;
         int annualRows = 0;
         int skipped = 0;
@@ -288,7 +288,7 @@ public class MarketDataAnnualFundamentalSyncService {
             }
 
             if (annual.needsStatementFromDart()) {
-                log.info("[MarketDataAnnualFundamentalSync] DART enrich start. code={} year={} kind=statement",
+                log.debug("[MarketDataAnnualFundamentalSync] DART enrich start. code={} year={} kind=statement",
                         stockCode, year);
                 OpenDartAnnualClient.StatementFetchResult statementFetchResult =
                         openDartAnnualClient.fetchAnnualStatement(stockCode, year, verboseApiLogging);
@@ -301,7 +301,7 @@ public class MarketDataAnnualFundamentalSyncService {
             }
 
             if (annual.needsPerShareFromDart()) {
-                log.info("[MarketDataAnnualFundamentalSync] DART enrich start. code={} year={} kind=per-share",
+                log.debug("[MarketDataAnnualFundamentalSync] DART enrich start. code={} year={} kind=per-share",
                         stockCode, year);
                 OpenDartAnnualClient.PerShareFetchResult perShareFetchResult =
                         openDartAnnualClient.fetchAnnualPerShare(stockCode, year, verboseApiLogging);
@@ -309,7 +309,7 @@ public class MarketDataAnnualFundamentalSyncService {
                 mergeFromDartPerShare(annual, perShareFetchResult.data());
             }
 
-            log.info("[MarketDataAnnualFundamentalSync] DART enrich done. code={} year={} values={}",
+            log.debug("[MarketDataAnnualFundamentalSync] DART enrich done. code={} year={} values={}",
                     stockCode,
                     year,
                     summarizeAnnual(annual));
@@ -556,7 +556,7 @@ public class MarketDataAnnualFundamentalSyncService {
             if (annual == null) {
                 continue;
             }
-            log.info("[MarketDataAnnualFundamentalSync] sourceSnapshot. code={} year={} source={} values={}",
+            log.debug("[MarketDataAnnualFundamentalSync] sourceSnapshot. code={} year={} source={} values={}",
                     code, year, sourceStage, summarizeAnnual(annual));
         }
     }

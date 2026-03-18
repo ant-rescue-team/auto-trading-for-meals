@@ -87,7 +87,7 @@ public class MarketDataCollectionOrchestrationService {
                 dailySkipped += dailyResult.skipped();
                 dailyFailed += dailyResult.failed();
 
-                log.info("[MarketDataCollectionOrchestration] ({}/{}) symbolId={} code={} done",
+                log.debug("[MarketDataCollectionOrchestration] ({}/{}) symbolId={} code={} done",
                         i + 1, symbols.size(), symbol.getId(), symbol.getCode());
             } catch (Exception e) {
                 log.warn("[MarketDataCollectionOrchestration] ({}/{}) symbolId={} code={} failed. message={}",

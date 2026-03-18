@@ -1,7 +1,17 @@
 ﻿import React, { useEffect, useRef, useState } from 'react';
 import { ChevronRight, Info, Trash2, Globe, Target, Shield, Flag, TrendingUp, X } from 'lucide-react';
-import { emptyStrategy, getNodeKey, sectionCardTone, sectionMeta, sections, formatKoreanLine, getBadge } from '@/domains/strategy/constants';
 import {
+  emptyStrategy,
+  getNodeKey,
+  sectionCardTone,
+  sectionMeta,
+  sections,
+  formatBuyPrioritySummary,
+  formatKoreanLine,
+  getBadge,
+} from '@/domains/strategy/constants';
+import {
+  BuyPriorityTemplateOption,
   DataBlock,
   FilterSectionPolicyJson,
   FilterTemplateOption,
@@ -12,6 +22,7 @@ import {
 } from '@/domains/strategy/types';
 import { StrategyNodeCard } from '@/domains/strategy/components/StrategyNodeCard';
 import { StrategyCompactSectionCard } from '@/domains/strategy/components/StrategyCompactSectionCard';
+import { StrategyBuyPriorityModal } from '@/domains/strategy/components/StrategyBuyPriorityModal';
 import { StrategyScopeEditor } from '@/domains/strategy/components/StrategyScopeEditor';
 import Tooltip from '@/components/ui/Tooltip';
 
@@ -236,12 +247,14 @@ export type StrategyBoardProps = {
   updateStrategyName: (id: string, strategyName: string) => void;
   updateDataSummary: (id: string, summary: string) => void;
   updateDataScope: (id: string, scope: Pick<DataBlock, 'universeMarkets' | 'sectorScope'>) => void;
+  updateDataBuyPriority: (id: string, buyPriority: DataBlock['buyPriority']) => void;
   onEnterEditMode: (dataId: string) => void;
   onCompleteStrategy: (dataId: string) => void;
   onCancelStrategy?: (dataId: string) => void;
   onDeleteStrategy?: (dataId: string) => void;
   savedStrategies: SavedStrategy[];
   applySavedStrategy: (dataId: string, savedStrategyId: string) => void;
+  buyPriorityOptions: BuyPriorityTemplateOption[];
   filterTemplateOptionsBySection: Record<Section, FilterTemplateOption[]>;
   sectionPolicies: Record<Section, FilterSectionPolicyJson>;
   onApplyTemplateLine: (dataId: string, section: Section, option: FilterTemplateOption) => void;
@@ -263,12 +276,14 @@ export function StrategyBoard({
   updateStrategyName,
   updateDataSummary,
   updateDataScope,
+  updateDataBuyPriority,
   onEnterEditMode,
   onCompleteStrategy,
   onCancelStrategy,
   onDeleteStrategy,
   savedStrategies,
   applySavedStrategy,
+  buyPriorityOptions,
   filterTemplateOptionsBySection,
   sectionPolicies,
   onApplyTemplateLine,
@@ -279,6 +294,8 @@ export function StrategyBoard({
 }: StrategyBoardProps) {
   const [infoOpenDataId, setInfoOpenDataId] = useState<string | null>(null);
   const [scopeOpenDataId, setScopeOpenDataId] = useState<string | null>(null);
+  const [buyPriorityOpenDataId, setBuyPriorityOpenDataId] = useState<string | null>(null);
+  const [completionFlowDataId, setCompletionFlowDataId] = useState<string | null>(null);
   const [replaceDropdownDataId, setReplaceDropdownDataId] = useState<string | null>(null);
   const [openAdvancedEditorBySection, setOpenAdvancedEditorBySection] = useState<Record<string, boolean>>({});
   const [templateDraftBySection, setTemplateDraftBySection] = useState<Record<string, TemplateDraft>>({});
@@ -318,12 +335,17 @@ export function StrategyBoard({
               >
                 <div className="mb-2.5 flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <span className="text-[13px] font-semibold text-zinc-100">{block.strategyName}</span>
+                    <div>
+                      <div className="text-[13px] font-semibold text-zinc-100">{block.strategyName}</div>
+                      <div className="mt-0.5 text-[10px] text-zinc-400">
+                        우선순위: {formatBuyPrioritySummary(block.buyPriority, buyPriorityOptions)}
+                      </div>
+                    </div>
                   </div>
                   <button type="button" className="text-[10px] text-zinc-400 hover:text-zinc-200">상세 보기</button>
                 </div>
 
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-[11px] hide-scrollbar">
+                <div className="flex items-stretch gap-1.5 overflow-x-auto pb-1 text-[11px] hide-scrollbar">
                   {sections.map((s, idx) => {
                     const rules = rowStrategy[s];
                     const lines = rules.map((rule) => rule.expression);
@@ -343,13 +365,13 @@ export function StrategyBoard({
 
                     return (
                       <React.Fragment key={`${block.id}-pipe-${s}`}>
-                        {idx > 0 && <span className="text-zinc-400 font-bold flex-shrink-0">→</span>}
-                        <div className="flex w-[210px] flex-shrink-0 flex-col gap-1 rounded bg-black/20 px-2 py-1.5 border border-white/5">
+                        {idx > 0 && <span className="self-center text-zinc-400 font-bold flex-shrink-0">→</span>}
+                        <div className="flex min-h-[132px] w-[210px] flex-shrink-0 flex-col gap-1 self-stretch rounded bg-black/20 px-2 py-1.5 border border-white/5">
                           <div className={`flex items-center gap-1 text-[9.5px] font-bold tracking-tight ${tone.head}`}>
                             <SectionIcon className="w-3 h-3" />
                             {sectionMeta[s].label}
                           </div>
-                          <div className="space-y-1">
+                          <div className="flex flex-1 flex-col gap-1">
                             {summaries.map((summary, summaryIndex) => (
                               <div
                                 key={`${block.id}-pipe-${s}-${summaryIndex}`}
@@ -381,6 +403,7 @@ export function StrategyBoard({
           });
           const hasCompletedOnce = Boolean(block.hasCompletedOnce);
           const isEditMode = hasCompletedOnce;
+          const isCompletionFlowActive = completionFlowDataId === block.id;
 
           const activateSection = (section: Section) => {
             if (block.isCompleted || (isSingleSectionEdit && lockedEditSection !== section)) {
@@ -432,8 +455,10 @@ export function StrategyBoard({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
+                              setCompletionFlowDataId(null);
                               setInfoOpenDataId((prev) => (prev === block.id ? null : block.id));
                               setScopeOpenDataId((prev) => (prev === block.id ? null : prev));
+                              setBuyPriorityOpenDataId((prev) => (prev === block.id ? null : prev));
                             }}
                             className="rounded-md border border-zinc-600 bg-zinc-900/70 px-2 py-1 text-xs text-zinc-100 hover:bg-zinc-800"
                           >
@@ -443,8 +468,23 @@ export function StrategyBoard({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
+                              setCompletionFlowDataId(null);
+                              setBuyPriorityOpenDataId((prev) => (prev === block.id ? null : block.id));
+                              setInfoOpenDataId((prev) => (prev === block.id ? null : prev));
+                              setScopeOpenDataId((prev) => (prev === block.id ? null : prev));
+                            }}
+                            className="rounded-md border border-zinc-600 bg-zinc-900/70 px-2 py-1 text-xs text-zinc-100 hover:bg-zinc-800"
+                          >
+                            우선순위 선택
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setCompletionFlowDataId(null);
                               setScopeOpenDataId((prev) => (prev === block.id ? null : block.id));
                               setInfoOpenDataId((prev) => (prev === block.id ? null : prev));
+                              setBuyPriorityOpenDataId((prev) => (prev === block.id ? null : prev));
                             }}
                             className="rounded-md border border-zinc-600 bg-zinc-900/70 px-2 py-1 text-xs text-zinc-100 hover:bg-zinc-800"
                           >
@@ -468,6 +508,10 @@ export function StrategyBoard({
                         <button type="button" onClick={(e) => { e.stopPropagation(); onCompleteStrategy(block.id); }} className="rounded-md border border-zinc-200 bg-zinc-100 px-3 py-1.5 text-xs font-bold text-zinc-900 hover:bg-white">완료</button>
                       )}
                     </div>
+                  </div>
+
+                  <div className="mt-2 text-[11px] text-zinc-400">
+                    우선순위: <span className="font-medium text-zinc-200">{formatBuyPrioritySummary(block.buyPriority, buyPriorityOptions)}</span>
                   </div>
 
                   {replaceDropdownDataId === block.id && !canEditInBoard && (
@@ -784,11 +828,16 @@ export function StrategyBoard({
                                     {!isEditMode && isSectionSatisfied && !hasNextSection && (
                                       <button
                                         type="button"
-                                        onClick={() => onCompleteStrategy(block.id)}
+                                        onClick={() => {
+                                          setCompletionFlowDataId(block.id);
+                                          setBuyPriorityOpenDataId(block.id);
+                                          setInfoOpenDataId(null);
+                                          setScopeOpenDataId(null);
+                                        }}
                                         disabled={!canCompleteStrategy}
                                         className={`mt-1 flex w-full items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition ${canCompleteStrategy ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30' : 'cursor-not-allowed border-zinc-600 bg-zinc-800/50 text-zinc-500'}`}
                                       >
-                                        전략 완료
+                                        다음
                                       </button>
                                     )}
                                     {/* 편집 모드: 섹션 닫기 (저장) */}
@@ -854,7 +903,10 @@ export function StrategyBoard({
               {canEditInBoard && infoOpenDataId === block.id && (
                 <div
                   className="absolute inset-0 z-[70] rounded-xl bg-black/60 p-3"
-                  onClick={() => setInfoOpenDataId(null)}
+                  onClick={() => {
+                    setInfoOpenDataId(null);
+                    setCompletionFlowDataId(null);
+                  }}
                 >
                   <div
                     className="mx-auto mt-4 w-full max-w-xl rounded-xl border border-zinc-700 bg-zinc-950 p-4 shadow-2xl"
@@ -864,7 +916,10 @@ export function StrategyBoard({
                       <div className="text-sm font-semibold text-zinc-100">정보 수정</div>
                       <button
                         type="button"
-                        onClick={() => setInfoOpenDataId(null)}
+                        onClick={() => {
+                          setInfoOpenDataId(null);
+                          setCompletionFlowDataId(null);
+                        }}
                         className="rounded border border-zinc-600 bg-zinc-900/70 p-1 text-zinc-200 hover:bg-zinc-800"
                         aria-label="닫기"
                       >
@@ -894,7 +949,10 @@ export function StrategyBoard({
               {canEditInBoard && scopeOpenDataId === block.id && (
                 <div
                   className="absolute inset-0 z-[70] rounded-xl bg-black/60 p-3"
-                  onClick={() => setScopeOpenDataId(null)}
+                  onClick={() => {
+                    setScopeOpenDataId(null);
+                    setCompletionFlowDataId(null);
+                  }}
                 >
                   <div
                     className="mx-auto mt-2 h-[calc(100%-0.5rem)] w-full max-w-5xl rounded-xl border border-zinc-700 bg-zinc-950 p-4 shadow-2xl"
@@ -904,14 +962,17 @@ export function StrategyBoard({
                       <div className="text-sm font-semibold text-zinc-100">종목/업종 선택</div>
                       <button
                         type="button"
-                        onClick={() => setScopeOpenDataId(null)}
+                        onClick={() => {
+                          setScopeOpenDataId(null);
+                          setCompletionFlowDataId(null);
+                        }}
                         className="rounded border border-zinc-600 bg-zinc-900/70 p-1 text-zinc-200 hover:bg-zinc-800"
                         aria-label="닫기"
                       >
                         <X size={14} />
                       </button>
                     </div>
-                    <div className="h-[calc(100%-2rem)] overflow-y-auto pr-1">
+                    <div className="h-[calc(100%-5rem)] overflow-y-auto pr-1">
                       <StrategyScopeEditor
                         block={block}
                         onChangeScope={(scope) => {
@@ -919,8 +980,55 @@ export function StrategyBoard({
                         }}
                       />
                     </div>
+                    {isCompletionFlowActive && (
+                      <div className="mt-3 flex items-center justify-end gap-2 border-t border-zinc-700 pt-3">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setScopeOpenDataId(null);
+                            setCompletionFlowDataId(null);
+                          }}
+                          className="rounded-md border border-zinc-600 bg-zinc-900 px-3 py-1.5 text-sm font-medium text-zinc-200 hover:bg-zinc-800"
+                        >
+                          취소
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onCompleteStrategy(block.id);
+                            setScopeOpenDataId(null);
+                            setCompletionFlowDataId(null);
+                          }}
+                          className="rounded-md border border-emerald-400/40 bg-emerald-500/20 px-3 py-1.5 text-sm font-semibold text-emerald-100 hover:bg-emerald-500/30"
+                        >
+                          완료
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
+              )}
+
+              {canEditInBoard && buyPriorityOpenDataId === block.id && (
+                <StrategyBuyPriorityModal
+                  isOpen
+                  options={buyPriorityOptions}
+                  initialConfig={block.buyPriority}
+                  submitLabel={isCompletionFlowActive ? '다음' : '저장'}
+                  onClose={() => {
+                    setBuyPriorityOpenDataId(null);
+                    setCompletionFlowDataId(null);
+                  }}
+                  onSave={(buyPriority) => {
+                    updateDataBuyPriority(block.id, buyPriority);
+                    setBuyPriorityOpenDataId(null);
+                    if (isCompletionFlowActive) {
+                      setScopeOpenDataId(block.id);
+                      return;
+                    }
+                    setCompletionFlowDataId(null);
+                  }}
+                />
               )}
             </div>
           );

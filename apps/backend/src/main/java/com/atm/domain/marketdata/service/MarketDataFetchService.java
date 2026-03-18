@@ -73,7 +73,7 @@ public class MarketDataFetchService {
                 totalWeekly += counts.weekly();
                 totalMonthly += counts.monthly();
 
-                log.info("[MarketDataFetchService] ({}/{}) id={} code={} saved daily={} weekly={} monthly={}",
+                log.debug("[MarketDataFetchService] ({}/{}) id={} code={} saved daily={} weekly={} monthly={}",
                         i + 1, symbols.size(), symbol.getId(), symbol.getCode(),
                         counts.daily(), counts.weekly(), counts.monthly());
             } catch (Exception e) {
@@ -116,7 +116,7 @@ public class MarketDataFetchService {
                 totalWeekly += weeklySaved;
                 totalMonthly += monthlySaved;
 
-                log.info("[MarketDataFetchService] ({}/{}) id={} code={} recentDailySaved={} weeklyRebuilt={} monthlyRebuilt={} range={}~{}",
+                log.debug("[MarketDataFetchService] ({}/{}) id={} code={} recentDailySaved={} weeklyRebuilt={} monthlyRebuilt={} range={}~{}",
                         i + 1, symbols.size(), symbol.getId(), symbol.getCode(),
                         dailyResult.saved(), weeklySaved, monthlySaved,
                         dailyResult.fromDate(), dailyResult.toDate());
@@ -147,7 +147,7 @@ public class MarketDataFetchService {
                         resolveToTradingDay(LocalDate.now(KST)),
                         Math.max(1, recentMinuteTradingDays));
                 totalSaved += saved;
-                log.info("[MarketDataFetchService] ({}/{}) minute saved id={} code={} count={}",
+                log.debug("[MarketDataFetchService] ({}/{}) minute saved id={} code={} count={}",
                         i + 1, symbols.size(), symbol.getId(), symbol.getCode(), saved);
             } catch (Exception e) {
                 log.error("[MarketDataFetchService] ({}/{}) minute fetch failed id={} code={} message={}",
@@ -226,7 +226,7 @@ public class MarketDataFetchService {
                 totalWeekly += weeklySaved;
                 totalMonthly += monthlySaved;
 
-                log.info("[MarketDataFetchService] ({}/{}) id={} code={} range={}~{} dailySaved={} weeklyRebuilt={} monthlyRebuilt={}",
+                log.debug("[MarketDataFetchService] ({}/{}) id={} code={} range={}~{} dailySaved={} weeklyRebuilt={} monthlyRebuilt={}",
                         i + 1, symbols.size(), symbol.getId(), symbol.getCode(),
                         fromDate, toDate, dailySaved, weeklySaved, monthlySaved);
             } catch (Exception e) {
@@ -263,7 +263,7 @@ public class MarketDataFetchService {
                     symbolSaved += fetchAndSaveMinuteByDate(symbol.getId(), symbol.getCode(), targetDay);
                 }
                 totalSaved += symbolSaved;
-                log.info("[MarketDataFetchService] ({}/{}) minute recent saved id={} code={} targetDays={} count={}",
+                log.debug("[MarketDataFetchService] ({}/{}) minute recent saved id={} code={} targetDays={} count={}",
                         i + 1, symbols.size(), symbol.getId(), symbol.getCode(), targetDays, symbolSaved);
             } catch (Exception e) {
                 log.error("[MarketDataFetchService] ({}/{}) minute recent fetch failed id={} code={} targetDays={} message={}",
@@ -295,7 +295,7 @@ public class MarketDataFetchService {
                 symbol,
                 resolveToTradingDay(LocalDate.now(KST)),
                 Math.max(1, recentMinuteTradingDays));
-        log.info("[MarketDataFetchService] minute by symbolId done. symbolId={} code={} saved={}",
+        log.debug("[MarketDataFetchService] minute by symbolId done. symbolId={} code={} saved={}",
                 symbolId, symbol.getCode(), saved);
         return saved;
     }
@@ -321,7 +321,7 @@ public class MarketDataFetchService {
                 .orElseThrow(() -> new IllegalArgumentException("Symbol not found: " + symbolId));
 
         FetchCounts counts = fetchBySymbol(symbol, fromDate, toDate);
-        log.info("[MarketDataFetchService] symbolId={} code={} saved daily={} weekly={} monthly={}",
+        log.debug("[MarketDataFetchService] symbolId={} code={} saved daily={} weekly={} monthly={}",
                 symbolId, symbol.getCode(), counts.daily(), counts.weekly(), counts.monthly());
         return counts;
     }
@@ -599,7 +599,7 @@ public class MarketDataFetchService {
             scannedDays++;
         }
 
-        log.info("[MarketDataFetchService] minute recent done. id={} code={} anchorTradingDate={} targetTradingDays={} collectedTradingDays={} saved={}",
+        log.debug("[MarketDataFetchService] minute recent done. id={} code={} anchorTradingDate={} targetTradingDays={} collectedTradingDays={} saved={}",
                 symbol.getId(), symbol.getCode(), anchorTradingDate, targetTradingDays, collectedTradingDays, totalSaved);
 
         return totalSaved;

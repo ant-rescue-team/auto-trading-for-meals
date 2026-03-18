@@ -5,6 +5,7 @@ import { StrategyBuilderTopBar } from '@/domains/strategy/components/StrategyBui
 import { StrategyBuilderWorkspace } from '@/domains/strategy/components/StrategyBuilderWorkspace';
 import { StrategyBatchBacktestModal } from '@/domains/strategy/components/StrategyBatchBacktestModal';
 import { requestStrategyBacktest } from '@/domains/strategy/api/strategyBacktestApi';
+import { fetchStrategyBuyPriorityCatalog } from '@/domains/strategy/api/strategyBuyPriorityApi';
 import { fetchStrategyFilterCatalog } from '@/domains/strategy/api/strategyFilterTemplateApi';
 import {
   BacktestState,
@@ -12,12 +13,16 @@ import {
   BatchBacktestParams,
 } from '@/domains/strategy/contracts/strategyContract';
 import {
+  createEmptyBuyPriorityConfig,
   createEmptyFilterTemplateOptionsBySection,
   createDefaultSectionPolicies,
   emptyStrategy,
+  getDefaultBuyPriorityConfig,
   groupFilterTemplateOptionsBySection,
   groupSectionPoliciesBySection,
+  mapBuyPriorityTemplates,
   makeId,
+  normalizeBuyPriorityConfig,
   sections,
 } from '@/domains/strategy/constants';
 import { fetchStrategyWorkspace, saveStrategyWorkspace } from '@/domains/strategy/api/strategyWorkspaceApi';
@@ -28,6 +33,7 @@ import {
 } from '@/domains/strategy/mappers/strategyWorkspaceMapper';
 import {
   DataBlock,
+  BuyPriorityTemplateOption,
   FilterSectionPolicyJson,
   FilterTemplateOption,
   SavedStrategy,
@@ -60,6 +66,16 @@ const cloneTargets = (targets: StrategyTarget[]): StrategyTarget[] =>
 const cloneSectorScope = (scope: DataBlock['sectorScope']): DataBlock['sectorScope'] => ({
   majors: [...scope.majors],
   minors: scope.minors.map((item) => ({ ...item })),
+});
+
+const normalizeDataBlockBuyPriority = (
+  block: DataBlock,
+  options: BuyPriorityTemplateOption[],
+): DataBlock => ({
+  ...block,
+  buyPriority: options.length > 0
+    ? normalizeBuyPriorityConfig(block.buyPriority, options)
+    : createEmptyBuyPriorityConfig(),
 });
 
 const extractNumbers = (line: string): string[] => {
@@ -256,6 +272,7 @@ export default function StrategyBuilderPage() {
   const [filterTemplateOptionsBySection, setFilterTemplateOptionsBySection] = useState<
     Record<Section, FilterTemplateOption[]>
   >(createEmptyFilterTemplateOptionsBySection());
+  const [buyPriorityOptions, setBuyPriorityOptions] = useState<BuyPriorityTemplateOption[]>([]);
   const [sectionPolicies, setSectionPolicies] = useState<Record<Section, FilterSectionPolicyJson>>(
     createDefaultSectionPolicies(),
   );
@@ -294,9 +311,10 @@ export default function StrategyBuilderPage() {
     const loadWorkspace = async () => {
       setIsWorkspaceLoading(true);
       try {
-        const [workspace, catalog] = await Promise.all([
+        const [workspace, catalog, buyPriorityCatalog] = await Promise.all([
           fetchStrategyWorkspace(),
           fetchStrategyFilterCatalog().catch(() => null),
+          fetchStrategyBuyPriorityCatalog().catch(() => null),
         ]);
         if (!isMounted) return;
 
@@ -305,10 +323,11 @@ export default function StrategyBuilderPage() {
         const nextTemplateOptionsBySection = catalog
           ? groupFilterTemplateOptionsBySection(catalog.templates)
           : createEmptyFilterTemplateOptionsBySection();
+        const nextBuyPriorityOptions = mapBuyPriorityTemplates(buyPriorityCatalog);
         const nextSectionPolicies = catalog
           ? groupSectionPoliciesBySection(catalog.sectionPolicies)
           : createDefaultSectionPolicies();
-        setDataBlocks(loadedState.dataBlocks);
+        setDataBlocks(loadedState.dataBlocks.map((block) => normalizeDataBlockBuyPriority(block, nextBuyPriorityOptions)));
         setStrategies(
           Object.fromEntries(
             Object.entries(loadedState.strategies).map(([dataId, strategy]) => [
@@ -320,6 +339,7 @@ export default function StrategyBuilderPage() {
         setBacktestStateByBlock(loadedState.backtestStateByBlock);
         setBacktestParams(loadedState.backtestParams);
         setFilterTemplateOptionsBySection(nextTemplateOptionsBySection);
+        setBuyPriorityOptions(nextBuyPriorityOptions);
         setSectionPolicies(nextSectionPolicies);
         setSelectedDataId(loadedState.dataBlocks[0]?.id ?? null);
         setActiveItem('entry');
@@ -334,6 +354,7 @@ export default function StrategyBuilderPage() {
         if (!isMounted) return;
         setWorkspaceSyncNotice('워크스페이스를 불러오지 못해 기본 상태로 시작합니다.');
         setFilterTemplateOptionsBySection(createEmptyFilterTemplateOptionsBySection());
+        setBuyPriorityOptions([]);
         setSectionPolicies(createDefaultSectionPolicies());
       } finally {
         if (!isMounted) return;
@@ -469,6 +490,9 @@ export default function StrategyBuilderPage() {
         isCompleted: false,
         hasCompletedOnce: false,
         editingSection: null,
+        buyPriority: buyPriorityOptions.length > 0
+          ? getDefaultBuyPriorityConfig(buyPriorityOptions)
+          : createEmptyBuyPriorityConfig(),
       },
     ]);
     setStrategies((prev) => ({
@@ -647,6 +671,22 @@ export default function StrategyBuilderPage() {
     );
   }, []);
 
+  const updateDataBuyPriority = useCallback((id: string, buyPriority: DataBlock['buyPriority']) => {
+    setDataBlocks((prev) =>
+      prev.map((block) =>
+        block.id === id
+          ? {
+              ...block,
+              buyPriority: normalizeBuyPriorityConfig(buyPriority, buyPriorityOptions),
+              mode: 'custom',
+              isCompleted: false,
+              editingSection: null,
+            }
+          : block,
+      ),
+    );
+  }, [buyPriorityOptions]);
+
   const reopenEditMode = useCallback((dataId: string, section?: Section) => {
     setDataBlocks((prev) =>
       prev.map((item) =>
@@ -656,7 +696,7 @@ export default function StrategyBuilderPage() {
       ),
     );
     setSelectedDataId(dataId);
-    setActiveItem((prev) => section ?? prev);
+    setActiveItem(section ?? null);
     if (!section) return;
     window.requestAnimationFrame(() => {
       focusSectionInCanvasWithRetry(dataId, section);
@@ -692,6 +732,7 @@ export default function StrategyBuilderPage() {
               isCompleted: false,
               hasCompletedOnce: false,
               editingSection: null,
+              buyPriority: normalizeBuyPriorityConfig(picked.buyPriority, buyPriorityOptions),
             }
           : item,
       ),
@@ -792,12 +833,14 @@ export default function StrategyBuilderPage() {
           updateStrategyName,
           updateDataSummary,
           updateDataScope,
+          updateDataBuyPriority,
           onEnterEditMode: enterEditMode,
           onCompleteStrategy: completeStrategy,
           onCancelStrategy: cancelStrategyCreation,
           onDeleteStrategy: cancelStrategyCreation,
           savedStrategies,
           applySavedStrategy: applySavedStrategyToBlock,
+          buyPriorityOptions,
           filterTemplateOptionsBySection,
           sectionPolicies,
           onApplyTemplateLine: applyTemplateLine,

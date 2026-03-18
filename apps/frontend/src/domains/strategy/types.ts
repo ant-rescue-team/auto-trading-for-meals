@@ -3,6 +3,15 @@ export type Section = 'entry' | 'exit' | 'ranking' | 'risk' | 'execution';
 export type Mode = 'custom' | 'preset';
 export type TargetMode = 'universe' | 'symbols';
 export type UniverseMarket = 'KOSPI' | 'KOSDAQ' | 'KOSPI200';
+export type BuyPriorityDirection = 'DESC' | 'ASC';
+
+export type StrategyBuyPriorityConfig = {
+  primaryCode: string | null;
+  primaryDirection: BuyPriorityDirection;
+  secondaryCode: string | null;
+  secondaryDirection: BuyPriorityDirection;
+};
+
 export type StrategySectorMinor = {
   sectorMajor: string;
   sectorMinor: string;
@@ -36,6 +45,7 @@ export type DataBlock = {
   hasCompletedOnce?: boolean;
   editingSection?: Section | null;
   savedStrategyId?: string;
+  buyPriority: StrategyBuyPriorityConfig;
 };
 
 export type RuleParamType = 'number' | 'string' | 'boolean';
@@ -146,6 +156,33 @@ export type FilterCatalogJson = {
   templates: FilterTemplateJson[];
 };
 
+export type BuyPriorityTemplateJson = {
+  id: string;
+  summaryName: string;
+  detailDescription: string;
+  metricSource: string;
+  defaultDirection: BuyPriorityDirection;
+  defaultPrimary?: boolean;
+  defaultSecondary?: boolean;
+  supportedDirections?: BuyPriorityDirection[];
+};
+
+export type BuyPriorityTemplateOption = {
+  id: string;
+  summaryName: string;
+  detailDescription: string;
+  metricSource: string;
+  defaultDirection: BuyPriorityDirection;
+  defaultPrimary?: boolean;
+  defaultSecondary?: boolean;
+  supportedDirections: BuyPriorityDirection[];
+};
+
+export type BuyPriorityCatalogJson = {
+  schemaVersion: number;
+  templates: BuyPriorityTemplateJson[];
+};
+
 export type SavedStrategy = {
   id: string;
   name: string;
@@ -155,6 +192,7 @@ export type SavedStrategy = {
   universeMarkets: UniverseMarket[];
   targets: StrategyTarget[];
   sectorScope: StrategySectorScope;
+  buyPriority: StrategyBuyPriorityConfig;
   strategy: StrategyMap;
   backtestState: 'none' | 'done' | 'stale';
   updatedAt: string;

@@ -60,6 +60,18 @@ public class StrategyDraft extends BaseTimeEntity {
     @Column(name = "saved_strategy_id", length = 120)
     private String savedStrategyId;
 
+    @Column(name = "primary_buy_priority_code", length = 120)
+    private String primaryBuyPriorityCode;
+
+    @Column(name = "primary_buy_priority_direction", length = 10)
+    private String primaryBuyPriorityDirection;
+
+    @Column(name = "secondary_buy_priority_code", length = 120)
+    private String secondaryBuyPriorityCode;
+
+    @Column(name = "secondary_buy_priority_direction", length = 10)
+    private String secondaryBuyPriorityDirection;
+
     @Column(name = "display_order", nullable = false)
     private int displayOrder;
 
@@ -100,6 +112,10 @@ public class StrategyDraft extends BaseTimeEntity {
             boolean hasCompletedOnce,
             String editingSection,
             String savedStrategyId,
+            String primaryBuyPriorityCode,
+            String primaryBuyPriorityDirection,
+            String secondaryBuyPriorityCode,
+            String secondaryBuyPriorityDirection,
             int displayOrder
     ) {
         this.name = name;
@@ -112,6 +128,10 @@ public class StrategyDraft extends BaseTimeEntity {
         this.hasCompletedOnce = hasCompletedOnce;
         this.editingSection = editingSection;
         this.savedStrategyId = savedStrategyId;
+        this.primaryBuyPriorityCode = primaryBuyPriorityCode;
+        this.primaryBuyPriorityDirection = primaryBuyPriorityDirection;
+        this.secondaryBuyPriorityCode = secondaryBuyPriorityCode;
+        this.secondaryBuyPriorityDirection = secondaryBuyPriorityDirection;
         this.displayOrder = displayOrder;
     }
 

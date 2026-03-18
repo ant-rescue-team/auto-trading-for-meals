@@ -110,6 +110,9 @@ public class StrategyWorkspaceService {
         StrategyWorkspacePayload.ScopePayload scope = payload.getScope() != null
                 ? payload.getScope()
                 : new StrategyWorkspacePayload.ScopePayload();
+        StrategyWorkspacePayload.BuyPriorityPayload buyPriority = payload.getBuyPriority() != null
+                ? payload.getBuyPriority()
+                : new StrategyWorkspacePayload.BuyPriorityPayload();
         StrategyWorkspacePayload.UiPayload ui = payload.getUi() != null
                 ? payload.getUi()
                 : new StrategyWorkspacePayload.UiPayload();
@@ -125,6 +128,10 @@ public class StrategyWorkspaceService {
                 ui.isCompletedOnce(),
                 toNullableText(ui.getEditingSection()),
                 toNullableText(ui.getSavedStrategyId()),
+                toNullableText(buyPriority.getPrimaryCode()),
+                toNullableText(buyPriority.getPrimaryDirection()),
+                toNullableText(buyPriority.getSecondaryCode()),
+                toNullableText(buyPriority.getSecondaryDirection()),
                 displayOrder
         );
 
@@ -253,6 +260,13 @@ public class StrategyWorkspaceService {
             return minorPayload;
         }).toList());
         payload.setScope(scopePayload);
+
+        StrategyWorkspacePayload.BuyPriorityPayload buyPriorityPayload = new StrategyWorkspacePayload.BuyPriorityPayload();
+        buyPriorityPayload.setPrimaryCode(draft.getPrimaryBuyPriorityCode());
+        buyPriorityPayload.setPrimaryDirection(draft.getPrimaryBuyPriorityDirection());
+        buyPriorityPayload.setSecondaryCode(draft.getSecondaryBuyPriorityCode());
+        buyPriorityPayload.setSecondaryDirection(draft.getSecondaryBuyPriorityDirection());
+        payload.setBuyPriority(buyPriorityPayload);
 
         Map<String, List<StrategyWorkspacePayload.RulePayload>> rulesBySection = new LinkedHashMap<>();
         Map<String, List<StrategyRule>> grouped = draft.getRules().stream()

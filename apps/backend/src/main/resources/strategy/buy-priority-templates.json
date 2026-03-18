@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "templates": [
+    {
+      "id": "momentum-score",
+      "summaryName": "모멘텀 점수",
+      "detailDescription": "가격 추세와 상대 강도를 반영한 점수를 기준으로 우선 매수합니다.",
+      "metricSource": "candles",
+      "defaultDirection": "DESC",
+      "defaultPrimary": true,
+      "supportedDirections": ["DESC", "ASC"]
+    },
+    {
+      "id": "breakout-strength",
+      "summaryName": "돌파 강도",
+      "detailDescription": "최근 신고가 돌파 폭이 큰 종목을 우선합니다.",
+      "metricSource": "candles",
+      "defaultDirection": "DESC",
+      "supportedDirections": ["DESC", "ASC"]
+    },
+    {
+      "id": "new-high-proximity",
+      "summaryName": "신고가 근접도",
+      "detailDescription": "신고가에 더 가까운 종목을 우선합니다.",
+      "metricSource": "candles",
+      "defaultDirection": "DESC",
+      "supportedDirections": ["DESC", "ASC"]
+    },
+    {
+      "id": "relative-trade-value",
+      "summaryName": "상대 거래대금",
+      "detailDescription": "평소보다 거래대금이 더 강하게 실린 종목을 우선합니다.",
+      "metricSource": "candles",
+      "defaultDirection": "DESC",
+      "defaultSecondary": true,
+      "supportedDirections": ["DESC", "ASC"]
+    },
+    {
+      "id": "sector-breadth",
+      "summaryName": "업종 breadth",
+      "detailDescription": "상승 종목 비율이 높은 업종 내 종목을 우선합니다.",
+      "metricSource": "candles+symbols",
+      "defaultDirection": "DESC",
+      "supportedDirections": ["DESC", "ASC"]
+    },
+    {
+      "id": "sector-strength",
+      "summaryName": "업종 수익률",
+      "detailDescription": "평균 수익률이 강한 업종 내 종목을 우선합니다.",
+      "metricSource": "candles+symbols",
+      "defaultDirection": "DESC",
+      "supportedDirections": ["DESC", "ASC"]
+    },
+    {
+      "id": "median-trade-value-20",
+      "summaryName": "20일 중앙값 거래대금",
+      "detailDescription": "체결 안정성이 높은 종목을 우선합니다.",
+      "metricSource": "candles",
+      "defaultDirection": "DESC",
+      "supportedDirections": ["DESC", "ASC"]
+    },
+    {
+      "id": "per-ttm",
+      "summaryName": "PER",
+      "detailDescription": "PER이 낮은 종목을 보조 우선순위로 사용할 수 있습니다.",
+      "metricSource": "fundamental_snapshots_daily",
+      "defaultDirection": "ASC",
+      "supportedDirections": ["DESC", "ASC"]
+    },
+    {
+      "id": "pbr",
+      "summaryName": "PBR",
+      "detailDescription": "PBR이 낮은 종목을 보조 우선순위로 사용할 수 있습니다.",
+      "metricSource": "fundamental_snapshots_daily",
+      "defaultDirection": "ASC",
+      "supportedDirections": ["DESC", "ASC"]
+    }
+  ]
+}

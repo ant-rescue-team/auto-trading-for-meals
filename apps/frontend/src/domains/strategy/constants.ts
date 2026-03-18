@@ -1,4 +1,8 @@
 import {
+  BuyPriorityCatalogJson,
+  BuyPriorityTemplateJson,
+  BuyPriorityTemplateOption,
+  StrategyBuyPriorityConfig,
   DataOption,
   FilterSectionPolicyJson,
   FilterTemplateJson,
@@ -8,6 +12,76 @@ import {
   SectionMeta,
   StrategyMap,
 } from './types';
+
+export const DEFAULT_BUY_PRIORITY_DIRECTION = 'DESC' as const;
+
+export const createEmptyBuyPriorityConfig = (): StrategyBuyPriorityConfig => ({
+  primaryCode: null,
+  primaryDirection: DEFAULT_BUY_PRIORITY_DIRECTION,
+  secondaryCode: null,
+  secondaryDirection: DEFAULT_BUY_PRIORITY_DIRECTION,
+});
+
+export const toBuyPriorityTemplateOption = (item: BuyPriorityTemplateJson): BuyPriorityTemplateOption => ({
+  id: item.id,
+  summaryName: item.summaryName,
+  detailDescription: item.detailDescription,
+  metricSource: item.metricSource,
+  defaultDirection: item.defaultDirection,
+  defaultPrimary: item.defaultPrimary,
+  defaultSecondary: item.defaultSecondary,
+  supportedDirections: item.supportedDirections ?? ['DESC', 'ASC'],
+});
+
+export const getDefaultBuyPriorityConfig = (
+  options: BuyPriorityTemplateOption[],
+): StrategyBuyPriorityConfig => {
+  const primary = options.find((option) => option.defaultPrimary) ?? options[0];
+  const secondary = options.find((option) => option.defaultSecondary) ?? options.find((option) => option.id !== primary?.id);
+  return {
+    primaryCode: primary?.id ?? null,
+    primaryDirection: primary?.defaultDirection ?? DEFAULT_BUY_PRIORITY_DIRECTION,
+    secondaryCode: secondary?.id ?? null,
+    secondaryDirection: secondary?.defaultDirection ?? DEFAULT_BUY_PRIORITY_DIRECTION,
+  };
+};
+
+export const normalizeBuyPriorityConfig = (
+  value: Partial<StrategyBuyPriorityConfig> | null | undefined,
+  options: BuyPriorityTemplateOption[],
+): StrategyBuyPriorityConfig => {
+  const defaults = getDefaultBuyPriorityConfig(options);
+  const validIds = new Set(options.map((option) => option.id));
+  const primaryCode = value?.primaryCode && validIds.has(value.primaryCode) ? value.primaryCode : defaults.primaryCode;
+  const secondaryCode = value?.secondaryCode && validIds.has(value.secondaryCode) && value.secondaryCode !== primaryCode
+    ? value.secondaryCode
+    : (defaults.secondaryCode !== primaryCode ? defaults.secondaryCode : null);
+
+  return {
+    primaryCode,
+    primaryDirection: value?.primaryDirection ?? defaults.primaryDirection,
+    secondaryCode,
+    secondaryDirection: value?.secondaryDirection ?? defaults.secondaryDirection,
+  };
+};
+
+export const formatBuyPrioritySummary = (
+  config: StrategyBuyPriorityConfig,
+  options: BuyPriorityTemplateOption[],
+): string => {
+  const findLabel = (code: string | null) => options.find((option) => option.id === code)?.summaryName;
+  const toDirectionLabel = (direction: 'DESC' | 'ASC') => (direction === 'DESC' ? '높은 순' : '낮은 순');
+  const primaryLabel = findLabel(config.primaryCode);
+  if (!primaryLabel) return '우선순위 미설정';
+  const primary = `${primaryLabel} ${toDirectionLabel(config.primaryDirection)}`;
+  const secondaryLabel = findLabel(config.secondaryCode);
+  if (!secondaryLabel) return primary;
+  return `${primary} > ${secondaryLabel} ${toDirectionLabel(config.secondaryDirection)}`;
+};
+
+export const mapBuyPriorityTemplates = (
+  catalog: BuyPriorityCatalogJson | null,
+): BuyPriorityTemplateOption[] => (catalog?.templates ?? []).map(toBuyPriorityTemplateOption);
 
 export const sectionMeta: Record<Section, SectionMeta> = {
   entry: { code: 'UNIVERSE', label: '유니버스 필터', step: 1 },

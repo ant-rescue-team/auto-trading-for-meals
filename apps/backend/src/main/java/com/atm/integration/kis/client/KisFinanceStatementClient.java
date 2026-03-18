@@ -129,7 +129,7 @@ public class KisFinanceStatementClient {
                 JsonNode root = objectMapper.readTree(body);
                 String rtCd = root.path("rt_cd").asText("");
                 if (verboseApiLogging) {
-                    log.info("[KisFinanceStatementClient] response payload. symbol={} endpoint={} trId={} call={} payload={}",
+                    log.debug("[KisFinanceStatementClient] response payload. symbol={} endpoint={} trId={} call={} payload={}",
                             stockCode,
                             endpoint,
                             trId,

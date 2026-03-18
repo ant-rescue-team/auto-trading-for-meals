@@ -91,13 +91,13 @@ public class OpenDartAnnualClient {
             return new StatementFetchResult(StatementData.empty(), 0);
         }
 
-        log.info("[OpenDartAnnualClient] request start. type={} stockCode={} fiscalYear={} reportCode={}",
+        log.debug("[OpenDartAnnualClient] request start. type={} stockCode={} fiscalYear={} reportCode={}",
                 logType, stockCode, fiscalYear, reportCode);
         CorpCodeResolveResult corpCodeResolveResult = resolveCorpCode(stockCode);
         int apiCalls = corpCodeResolveResult.apiCalls();
         String corpCode = corpCodeResolveResult.corpCode();
         if (!StringUtils.hasText(corpCode)) {
-            log.info("[OpenDartAnnualClient] request skip. type={} stockCode={} fiscalYear={} reportCode={} reason=corp_code_not_found",
+            log.debug("[OpenDartAnnualClient] request skip. type={} stockCode={} fiscalYear={} reportCode={} reason=corp_code_not_found",
                     logType, stockCode, fiscalYear, reportCode);
             return new StatementFetchResult(StatementData.empty(), apiCalls);
         }
@@ -113,13 +113,13 @@ public class OpenDartAnnualClient {
         ApiCallResult cfsResult = callJson(FN_SINGL_ACNT_ALL_ENDPOINT, cfsParams);
         apiCalls += cfsResult.apiCalls();
         if (verboseApiLogging) {
-            log.info("[OpenDartAnnualClient] response payload. type={} stockCode={} fiscalYear={} reportCode={} fsDiv={} payload={}",
+            log.debug("[OpenDartAnnualClient] response payload. type={} stockCode={} fiscalYear={} reportCode={} fsDiv={} payload={}",
                     logType, stockCode, fiscalYear, reportCode, FS_DIV_CONSOLIDATED, toPayload(cfsResult.root()));
         }
 
         if (isSuccess(cfsResult.root())) {
             StatementData parsed = parseStatement(readList(cfsResult.root()));
-            log.info("[OpenDartAnnualClient] parsed. type={} stockCode={} fiscalYear={} reportCode={} source={} values={}",
+            log.debug("[OpenDartAnnualClient] parsed. type={} stockCode={} fiscalYear={} reportCode={} source={} values={}",
                     logType, stockCode, fiscalYear, reportCode, FS_DIV_CONSOLIDATED, summarizeStatement(parsed));
             return new StatementFetchResult(parsed, apiCalls);
         }
@@ -130,18 +130,18 @@ public class OpenDartAnnualClient {
             ApiCallResult ofsResult = callJson(FN_SINGL_ACNT_ALL_ENDPOINT, ofsParams);
             apiCalls += ofsResult.apiCalls();
             if (verboseApiLogging) {
-                log.info("[OpenDartAnnualClient] response payload. type={} stockCode={} fiscalYear={} reportCode={} fsDiv={} payload={}",
+                log.debug("[OpenDartAnnualClient] response payload. type={} stockCode={} fiscalYear={} reportCode={} fsDiv={} payload={}",
                         logType, stockCode, fiscalYear, reportCode, FS_DIV_SEPARATE, toPayload(ofsResult.root()));
             }
             if (isSuccess(ofsResult.root())) {
                 StatementData parsed = parseStatement(readList(ofsResult.root()));
-                log.info("[OpenDartAnnualClient] parsed. type={} stockCode={} fiscalYear={} reportCode={} source={} values={}",
+                log.debug("[OpenDartAnnualClient] parsed. type={} stockCode={} fiscalYear={} reportCode={} source={} values={}",
                         logType, stockCode, fiscalYear, reportCode, FS_DIV_SEPARATE, summarizeStatement(parsed));
                 return new StatementFetchResult(parsed, apiCalls);
             }
         }
 
-        log.info("[OpenDartAnnualClient] parsed. type={} stockCode={} fiscalYear={} reportCode={} values=empty",
+        log.debug("[OpenDartAnnualClient] parsed. type={} stockCode={} fiscalYear={} reportCode={} values=empty",
                 logType, stockCode, fiscalYear, reportCode);
         return new StatementFetchResult(StatementData.empty(), apiCalls);
     }
@@ -172,13 +172,13 @@ public class OpenDartAnnualClient {
             return new PerShareFetchResult(PerShareData.empty(), 0);
         }
 
-        log.info("[OpenDartAnnualClient] request start. type={} stockCode={} fiscalYear={} reportCode={}",
+        log.debug("[OpenDartAnnualClient] request start. type={} stockCode={} fiscalYear={} reportCode={}",
                 logType, stockCode, fiscalYear, reportCode);
         CorpCodeResolveResult corpCodeResolveResult = resolveCorpCode(stockCode);
         int apiCalls = corpCodeResolveResult.apiCalls();
         String corpCode = corpCodeResolveResult.corpCode();
         if (!StringUtils.hasText(corpCode)) {
-            log.info("[OpenDartAnnualClient] request skip. type={} stockCode={} fiscalYear={} reportCode={} reason=corp_code_not_found",
+            log.debug("[OpenDartAnnualClient] request skip. type={} stockCode={} fiscalYear={} reportCode={} reason=corp_code_not_found",
                     logType, stockCode, fiscalYear, reportCode);
             return new PerShareFetchResult(PerShareData.empty(), apiCalls);
         }
@@ -195,7 +195,7 @@ public class OpenDartAnnualClient {
             ApiCallResult result = callJson(FN_CMPNY_INDX_ENDPOINT, params);
             apiCalls += result.apiCalls();
             if (verboseApiLogging) {
-                log.info("[OpenDartAnnualClient] response payload. type={} stockCode={} fiscalYear={} reportCode={} idxClass={} payload={}",
+                log.debug("[OpenDartAnnualClient] response payload. type={} stockCode={} fiscalYear={} reportCode={} idxClass={} payload={}",
                         logType, stockCode, fiscalYear, reportCode, idxClassCode, toPayload(result.root()));
             }
             if (isSuccess(result.root())) {
@@ -213,14 +213,14 @@ public class OpenDartAnnualClient {
         ApiCallResult dividendResult = callJson(ALOT_MATTER_ENDPOINT, dividendParams);
         apiCalls += dividendResult.apiCalls();
         if (verboseApiLogging) {
-            log.info("[OpenDartAnnualClient] response payload. type={} stockCode={} fiscalYear={} reportCode={} source=alotMatter payload={}",
+            log.debug("[OpenDartAnnualClient] response payload. type={} stockCode={} fiscalYear={} reportCode={} source=alotMatter payload={}",
                     logType, stockCode, fiscalYear, reportCode, toPayload(dividendResult.root()));
         }
         if (isSuccess(dividendResult.root())) {
             parsed = mergeDividendFromAlotMatter(parsed, readList(dividendResult.root()));
         }
 
-        log.info("[OpenDartAnnualClient] parsed. type={} stockCode={} fiscalYear={} reportCode={} values={}",
+        log.debug("[OpenDartAnnualClient] parsed. type={} stockCode={} fiscalYear={} reportCode={} values={}",
                 logType, stockCode, fiscalYear, reportCode, summarizePerShare(parsed));
         return new PerShareFetchResult(parsed, apiCalls);
     }
@@ -332,13 +332,13 @@ public class OpenDartAnnualClient {
                     .retrieve()
                     .body(String.class);
             if (!StringUtils.hasText(body)) {
-                log.info("[OpenDartAnnualClient] response. endpoint={} status=empty_body", endpoint);
+                log.debug("[OpenDartAnnualClient] response. endpoint={} status=empty_body", endpoint);
                 return new ApiCallResult(null, 1);
             }
             JsonNode root = objectMapper.readTree(body);
             JsonNode listNode = root.path("list");
             int rowCount = listNode.isArray() ? listNode.size() : 0;
-            log.info("[OpenDartAnnualClient] response. endpoint={} status={} rows={} message={}",
+            log.debug("[OpenDartAnnualClient] response. endpoint={} status={} rows={} message={}",
                     endpoint,
                     root.path("status").asText(""),
                     rowCount,
@@ -359,7 +359,7 @@ public class OpenDartAnnualClient {
                     .uri(url)
                     .retrieve()
                     .body(byte[].class);
-            log.info("[OpenDartAnnualClient] response. endpoint={} bytes={}", endpoint, body == null ? 0 : body.length);
+            log.debug("[OpenDartAnnualClient] response. endpoint={} bytes={}", endpoint, body == null ? 0 : body.length);
             return new ApiBinaryCallResult(body, 1);
         } catch (Exception e) {
             log.warn("[OpenDartAnnualClient] binary request failed. endpoint={} url={} message={}",

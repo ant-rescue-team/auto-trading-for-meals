@@ -2,11 +2,19 @@ import {
   BacktestState,
   BatchBacktestParams,
   StrategyDraftJson,
+  StrategyBuyPriorityJson,
   StrategyLifecycleStatus,
   StrategyRuleJson,
   StrategyWorkspaceJson,
 } from '@/domains/strategy/contracts/strategyContract';
 import { DataBlock, StrategyMap, StrategyRuleValue } from '@/domains/strategy/types';
+
+const DEFAULT_BUY_PRIORITY: StrategyBuyPriorityJson = {
+  primaryCode: null,
+  primaryDirection: 'DESC',
+  secondaryCode: null,
+  secondaryDirection: 'DESC',
+};
 
 export type StrategyUiState = {
   dataBlocks: DataBlock[];
@@ -97,6 +105,7 @@ const toDataBlock = (draft: StrategyDraftJson): DataBlock => ({
   hasCompletedOnce: draft.ui.hasCompletedOnce,
   editingSection: draft.ui.editingSection,
   savedStrategyId: draft.ui.savedStrategyId,
+  buyPriority: draft.buyPriority ?? { ...DEFAULT_BUY_PRIORITY },
 });
 
 const toDraftStatus = (block: DataBlock): StrategyLifecycleStatus => {
@@ -149,6 +158,7 @@ export const toStrategyWorkspaceJson = (state: StrategyUiState): StrategyWorkspa
         sectorMajors: [...block.sectorScope.majors],
         sectorMinors: block.sectorScope.minors.map((minor) => ({ ...minor })),
       },
+      buyPriority: { ...block.buyPriority },
       rulesBySection,
       backtestState: state.backtestStateByBlock[block.id] ?? 'none',
       ui: {
@@ -189,6 +199,7 @@ export const fromStrategyWorkspaceJson = (workspace: StrategyWorkspaceJson): Str
           isCompleted: false,
           hasCompletedOnce: false,
           editingSection: null,
+          buyPriority: { ...DEFAULT_BUY_PRIORITY },
         },
       ],
       strategies: { 'strategy-root': cloneStrategyMap(EMPTY_STRATEGY_MAP) },
