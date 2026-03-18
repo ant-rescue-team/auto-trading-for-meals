@@ -7,7 +7,7 @@ import lombok.Getter;
 @Builder
 public class StrategyBacktestRequestResponse {
     private String requestId;
-    private String strategyClientId;
+    private Long strategyId;
     private String status;
     private String requestedAt;
 }

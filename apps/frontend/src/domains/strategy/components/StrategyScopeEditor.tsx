@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { getSectorHierarchy, SymbolSectorHierarchy } from '@/domains/market-data/api/symbolApi';
-import { DataBlock, StrategySectorMinor, UniverseMarket } from '@/domains/strategy/types';
+import { DataBlock, StrategySectorSelection, UniverseMarket } from '@/domains/strategy/types';
 
 type DataScope = Pick<DataBlock, 'universeMarkets' | 'sectorScope'>;
 
@@ -30,11 +30,10 @@ const toSectorMajorLabel = (sectorMajor: string): string => {
   return SECTOR_MAJOR_LABEL_MAP[sectorMajor] ?? sectorMajor;
 };
 
-const isSameMinor = (a: StrategySectorMinor, b: StrategySectorMinor): boolean =>
-  a.sectorMajor === b.sectorMajor && a.sectorMinor === b.sectorMinor;
+const isSameSector = (a: StrategySectorSelection, b: StrategySectorSelection): boolean =>
+  a.sectorMajor === b.sectorMajor && a.sector === b.sector;
 
-const toMinorKey = (sectorMajor: string, sectorMinor: string): string =>
-  `${sectorMajor}::${sectorMinor}`;
+const toSectorKey = (sectorMajor: string, sector: string): string => `${sectorMajor}::${sector}`;
 
 export function StrategyScopeEditor({ block, onChangeScope }: StrategyScopeEditorProps) {
   const [hierarchy, setHierarchy] = useState<SymbolSectorHierarchy[]>([]);
@@ -75,16 +74,16 @@ export function StrategyScopeEditor({ block, onChangeScope }: StrategyScopeEdito
     };
   }, [block.universeMarkets]);
 
-  const selectedMinorSet = useMemo(() => {
-    return new Set(block.sectorScope.minors.map((item) => toMinorKey(item.sectorMajor, item.sectorMinor)));
-  }, [block.sectorScope.minors]);
+  const selectedSectorSet = useMemo(() => {
+    return new Set(block.sectorScope.sectors.map((item) => toSectorKey(item.sectorMajor, item.sector)));
+  }, [block.sectorScope.sectors]);
 
-  const allMinorItems = useMemo(
+  const allSectorItems = useMemo(
     () =>
       hierarchy.flatMap((majorItem) =>
         majorItem.minors.map((minorItem) => ({
           sectorMajor: majorItem.sectorMajor,
-          sectorMinor: minorItem.sectorMinor,
+          sector: minorItem.sectorMinor,
         })),
       ),
     [hierarchy],
@@ -99,7 +98,7 @@ export function StrategyScopeEditor({ block, onChangeScope }: StrategyScopeEdito
     if (hierarchy.length === 0) {
       return 0;
     }
-    const hasAnySelection = block.sectorScope.minors.length > 0;
+    const hasAnySelection = block.sectorScope.sectors.length > 0;
     if (!hasAnySelection) {
       return totalStockCount;
     }
@@ -107,25 +106,25 @@ export function StrategyScopeEditor({ block, onChangeScope }: StrategyScopeEdito
     let count = 0;
     for (const majorItem of hierarchy) {
       for (const minorItem of majorItem.minors) {
-        const key = toMinorKey(majorItem.sectorMajor, minorItem.sectorMinor);
-        if (selectedMinorSet.has(key)) {
+        const key = toSectorKey(majorItem.sectorMajor, minorItem.sectorMinor);
+        if (selectedSectorSet.has(key)) {
           count += minorItem.count;
         }
       }
     }
     return count;
-  }, [hierarchy, block.sectorScope.minors.length, selectedMinorSet, totalStockCount]);
+  }, [hierarchy, block.sectorScope.sectors.length, selectedSectorSet, totalStockCount]);
 
   const isAllSectorSelected = useMemo(() => {
-    if (allMinorItems.length === 0) {
+    if (allSectorItems.length === 0) {
       return false;
     }
-    return allMinorItems.every((item) => selectedMinorSet.has(toMinorKey(item.sectorMajor, item.sectorMinor)));
-  }, [allMinorItems, selectedMinorSet]);
+    return allSectorItems.every((item) => selectedSectorSet.has(toSectorKey(item.sectorMajor, item.sector)));
+  }, [allSectorItems, selectedSectorSet]);
 
   const isPartialSectorSelected = useMemo(() => {
-    return block.sectorScope.minors.length > 0 && !isAllSectorSelected;
-  }, [block.sectorScope.minors.length, isAllSectorSelected]);
+    return block.sectorScope.sectors.length > 0 && !isAllSectorSelected;
+  }, [block.sectorScope.sectors.length, isAllSectorSelected]);
 
   const toggleUniverseMarket = (market: UniverseMarket) => {
     const hasMarket = block.universeMarkets.includes(market);
@@ -137,7 +136,7 @@ export function StrategyScopeEditor({ block, onChangeScope }: StrategyScopeEdito
       universeMarkets: nextMarkets.length > 0 ? nextMarkets : [market],
       sectorScope: {
         majors: [],
-        minors: block.sectorScope.minors.map((item) => ({ ...item })),
+        sectors: block.sectorScope.sectors.map((item) => ({ ...item })),
       },
     });
   };
@@ -148,21 +147,21 @@ export function StrategyScopeEditor({ block, onChangeScope }: StrategyScopeEdito
       return;
     }
 
-    const minorTargets = majorItem.minors.map((item) => ({
+    const sectorTargets = majorItem.minors.map((item) => ({
       sectorMajor,
-      sectorMinor: item.sectorMinor,
+      sector: item.sectorMinor,
     }));
-    const isAllChecked = minorTargets.every((target) =>
-      selectedMinorSet.has(toMinorKey(target.sectorMajor, target.sectorMinor)),
+    const isAllChecked = sectorTargets.every((target) =>
+      selectedSectorSet.has(toSectorKey(target.sectorMajor, target.sector)),
     );
 
-    const nextMinors = isAllChecked
-      ? block.sectorScope.minors.filter((item) => item.sectorMajor !== sectorMajor)
+    const nextSectors = isAllChecked
+      ? block.sectorScope.sectors.filter((item) => item.sectorMajor !== sectorMajor)
       : [
-          ...block.sectorScope.minors,
-          ...minorTargets.filter(
+          ...block.sectorScope.sectors,
+          ...sectorTargets.filter(
             (target) =>
-              !block.sectorScope.minors.some((item) => isSameMinor(item, target)),
+              !block.sectorScope.sectors.some((item) => isSameSector(item, target)),
           ),
         ];
 
@@ -170,23 +169,23 @@ export function StrategyScopeEditor({ block, onChangeScope }: StrategyScopeEdito
       universeMarkets: [...block.universeMarkets],
       sectorScope: {
         majors: [],
-        minors: nextMinors.map((item) => ({ ...item })),
+        sectors: nextSectors.map((item) => ({ ...item })),
       },
     });
   };
 
-  const toggleMinor = (sectorMajor: string, sectorMinor: string) => {
-    const target = { sectorMajor, sectorMinor };
-    const exists = block.sectorScope.minors.some((item) => isSameMinor(item, target));
-    const nextMinors = exists
-      ? block.sectorScope.minors.filter((item) => !isSameMinor(item, target))
-      : [...block.sectorScope.minors, target];
+  const toggleSector = (sectorMajor: string, sector: string) => {
+    const target = { sectorMajor, sector };
+    const exists = block.sectorScope.sectors.some((item) => isSameSector(item, target));
+    const nextSectors = exists
+      ? block.sectorScope.sectors.filter((item) => !isSameSector(item, target))
+      : [...block.sectorScope.sectors, target];
 
     onChangeScope({
       universeMarkets: [...block.universeMarkets],
       sectorScope: {
         majors: [],
-        minors: nextMinors.map((item) => ({ ...item })),
+        sectors: nextSectors.map((item) => ({ ...item })),
       },
     });
   };
@@ -196,7 +195,7 @@ export function StrategyScopeEditor({ block, onChangeScope }: StrategyScopeEdito
       universeMarkets: [...block.universeMarkets],
       sectorScope: {
         majors: [],
-        minors: [],
+        sectors: [],
       },
     });
   };
@@ -210,7 +209,7 @@ export function StrategyScopeEditor({ block, onChangeScope }: StrategyScopeEdito
       universeMarkets: [...block.universeMarkets],
       sectorScope: {
         majors: [],
-        minors: allMinorItems.map((item) => ({ ...item })),
+        sectors: allSectorItems.map((item) => ({ ...item })),
       },
     });
   };
@@ -308,14 +307,14 @@ export function StrategyScopeEditor({ block, onChangeScope }: StrategyScopeEdito
             </div>
 
             {hierarchy.map((majorItem) => {
-              const checkedMinorCount = majorItem.minors.reduce((sum, minorItem) => {
-                const key = toMinorKey(majorItem.sectorMajor, minorItem.sectorMinor);
-                return selectedMinorSet.has(key) ? sum + 1 : sum;
+              const checkedSectorCount = majorItem.minors.reduce((sum, minorItem) => {
+                const key = toSectorKey(majorItem.sectorMajor, minorItem.sectorMinor);
+                return selectedSectorSet.has(key) ? sum + 1 : sum;
               }, 0);
               const majorChecked =
-                majorItem.minors.length > 0 && checkedMinorCount === majorItem.minors.length;
+                majorItem.minors.length > 0 && checkedSectorCount === majorItem.minors.length;
               const majorIndeterminate =
-                checkedMinorCount > 0 && checkedMinorCount < majorItem.minors.length;
+                checkedSectorCount > 0 && checkedSectorCount < majorItem.minors.length;
               const isExpanded = expandedMajors[majorItem.sectorMajor] ?? false;
               return (
                 <div key={majorItem.sectorMajor} className="rounded border border-zinc-700 bg-zinc-900/70">
@@ -329,7 +328,7 @@ export function StrategyScopeEditor({ block, onChangeScope }: StrategyScopeEdito
                         }))
                       }
                       className="rounded p-0.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
-                      aria-label="소분류 펼치기"
+                      aria-label="업종 펼치기"
                     >
                       {isExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
                     </button>
@@ -354,17 +353,17 @@ export function StrategyScopeEditor({ block, onChangeScope }: StrategyScopeEdito
                     <div className="border-t border-zinc-700 px-3 py-1.5">
                       <div className="space-y-1">
                         {majorItem.minors.map((minorItem) => {
-                          const minorKey = toMinorKey(majorItem.sectorMajor, minorItem.sectorMinor);
-                          const minorChecked = selectedMinorSet.has(minorKey);
+                          const sectorKey = toSectorKey(majorItem.sectorMajor, minorItem.sectorMinor);
+                          const sectorChecked = selectedSectorSet.has(sectorKey);
                           return (
                             <label
-                              key={minorKey}
+                              key={sectorKey}
                               className="flex cursor-pointer items-center gap-2 rounded px-1 py-0.5 text-[11px] text-zinc-200"
                             >
                               <input
                                 type="checkbox"
-                                checked={minorChecked}
-                                onChange={() => toggleMinor(majorItem.sectorMajor, minorItem.sectorMinor)}
+                                checked={sectorChecked}
+                                onChange={() => toggleSector(majorItem.sectorMajor, minorItem.sectorMinor)}
                                 className="h-3.5 w-3.5"
                               />
                               <span className="truncate">{minorItem.sectorMinor}</span>

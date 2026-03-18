@@ -34,8 +34,8 @@ public class StrategyScopeSymbol {
     @Column(name = "sector_major", columnDefinition = "TEXT")
     private String sectorMajor;
 
-    @Column(name = "sector_minor", columnDefinition = "TEXT")
-    private String sectorMinor;
+    @Column(name = "sector", columnDefinition = "TEXT")
+    private String sector;
 
     public StrategyScopeSymbol(
             StrategyDraft strategyDraft,
@@ -44,7 +44,7 @@ public class StrategyScopeSymbol {
             String name,
             String market,
             String sectorMajor,
-            String sectorMinor
+            String sector
     ) {
         this.strategyDraft = strategyDraft;
         this.symbolId = symbolId;
@@ -52,6 +52,6 @@ public class StrategyScopeSymbol {
         this.name = name;
         this.market = market;
         this.sectorMajor = sectorMajor;
-        this.sectorMinor = sectorMinor;
+        this.sector = sector;
     }
 }

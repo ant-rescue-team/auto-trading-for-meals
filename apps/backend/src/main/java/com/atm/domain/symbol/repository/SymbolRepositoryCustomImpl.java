@@ -112,8 +112,8 @@ public class SymbolRepositoryCustomImpl implements SymbolRepositoryCustom {
         builder.and(symbol.isActive.isTrue());
         builder.and(symbol.sectorMajor.isNotNull());
         builder.and(symbol.sectorMajor.ne(""));
-        builder.and(symbol.sectorMinor.isNotNull());
-        builder.and(symbol.sectorMinor.ne(""));
+        builder.and(symbol.sector.isNotNull());
+        builder.and(symbol.sector.ne(""));
 
         if (market != null) {
             builder.and(symbol.market.eq(market));
@@ -121,17 +121,17 @@ public class SymbolRepositoryCustomImpl implements SymbolRepositoryCustom {
         appendUniverseFilter(builder, symbol, universeFilters);
 
         List<Tuple> rows = jpaQueryFactory
-                .select(symbol.sectorMajor, symbol.sectorMinor, countExpr)
+                .select(symbol.sectorMajor, symbol.sector, countExpr)
                 .from(symbol)
                 .where(builder)
-                .groupBy(symbol.sectorMajor, symbol.sectorMinor)
-                .orderBy(countExpr.desc(), symbol.sectorMajor.asc(), symbol.sectorMinor.asc())
+                .groupBy(symbol.sectorMajor, symbol.sector)
+                .orderBy(countExpr.desc(), symbol.sectorMajor.asc(), symbol.sector.asc())
                 .fetch();
 
         return rows.stream()
                 .map(row -> new SectorMinorStat(
                         row.get(symbol.sectorMajor),
-                        row.get(symbol.sectorMinor),
+                        row.get(symbol.sector),
                         row.get(countExpr)))
                 .toList();
     }

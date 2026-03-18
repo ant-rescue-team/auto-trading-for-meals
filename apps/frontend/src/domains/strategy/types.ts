@@ -12,14 +12,14 @@ export type StrategyBuyPriorityConfig = {
   secondaryDirection: BuyPriorityDirection;
 };
 
-export type StrategySectorMinor = {
+export type StrategySectorSelection = {
   sectorMajor: string;
-  sectorMinor: string;
+  sector: string;
 };
 
 export type StrategySectorScope = {
   majors: string[];
-  minors: StrategySectorMinor[];
+  sectors: StrategySectorSelection[];
 };
 
 export type StrategyTarget = {
@@ -28,11 +28,12 @@ export type StrategyTarget = {
   name: string;
   market?: string;
   sectorMajor?: string;
-  sectorMinor?: string;
+  sector?: string;
 };
 
 export type DataBlock = {
   id: string;
+  strategyId?: number | null;
   name: string;
   summary: string;
   strategyName: string;

@@ -3,16 +3,17 @@ import { StrategyWorkspaceJson } from '@/domains/strategy/contracts/strategyCont
 export const STRATEGY_WORKSPACE_MOCK: StrategyWorkspaceJson = {
   schemaVersion: 1,
   backtestDefaults: {
-    startDate: '2025-03',
-    endDate: '2026-03',
+    startDate: '2025-03-01',
+    endDate: '2026-03-01',
     fee: '0.1%',
     slippage: '0.00%',
     capital: '50000000',
-    rebalanceCycle: '1개월',
+    rebalanceCycle: 'MONTHLY',
     maxHoldings: '10',
   },
   strategies: [
     {
+      id: 1,
       clientId: 'strategy-root',
       name: '추세 기본형',
       description: 'Universe: KOSPI · Rebalance: 1개월 · Max holdings: 10',
@@ -22,9 +23,9 @@ export const STRATEGY_WORKSPACE_MOCK: StrategyWorkspaceJson = {
         universeMarkets: ['KOSPI'],
         symbols: [],
         sectorMajors: ['IT'],
-        sectorMinors: [
-          { sectorMajor: 'IT', sectorMinor: '반도체' },
-          { sectorMajor: 'IT', sectorMinor: '전자결제' },
+        sectors: [
+          { sectorMajor: 'IT', sector: '반도체' },
+          { sectorMajor: 'IT', sector: '전자결제' },
         ],
       },
       buyPriority: {
@@ -82,6 +83,7 @@ export const STRATEGY_WORKSPACE_MOCK: StrategyWorkspaceJson = {
       },
     },
     {
+      id: 2,
       clientId: 'strategy-2',
       name: '모멘텀 실험형',
       description: '유니버스(KOSPI, KOSDAQ) 테스트 중',
@@ -91,7 +93,7 @@ export const STRATEGY_WORKSPACE_MOCK: StrategyWorkspaceJson = {
         universeMarkets: ['KOSPI', 'KOSDAQ'],
         symbols: [],
         sectorMajors: [],
-        sectorMinors: [],
+        sectors: [],
       },
       buyPriority: {
         primaryCode: 'momentum-score',

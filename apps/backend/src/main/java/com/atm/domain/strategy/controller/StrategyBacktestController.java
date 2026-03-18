@@ -2,12 +2,14 @@ package com.atm.domain.strategy.controller;
 
 import com.atm.domain.strategy.dto.StrategyBacktestRequest;
 import com.atm.domain.strategy.dto.StrategyBacktestRequestResponse;
+import com.atm.domain.strategy.dto.StrategyBacktestEventsResponse;
 import com.atm.domain.strategy.dto.StrategyBacktestOverviewResponse;
 import com.atm.domain.strategy.dto.StrategyBacktestReturnsResponse;
 import com.atm.domain.strategy.service.StrategyBacktestQueryService;
 import com.atm.domain.strategy.service.StrategyBacktestRequestService;
 import com.atm.global.dto.ApiResponse;
 import jakarta.validation.Valid;
+import lombok.extern.slf4j.Slf4j;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -18,6 +20,7 @@ import java.time.LocalDate;
 @RestController
 @RequestMapping("/api/strategies/backtests")
 @RequiredArgsConstructor
+@Slf4j
 public class StrategyBacktestController {
 
     private final StrategyBacktestRequestService strategyBacktestRequestService;
@@ -29,6 +32,13 @@ public class StrategyBacktestController {
             @AuthenticationPrincipal Long userId,
             @Valid @RequestBody StrategyBacktestRequest request
     ) {
+        log.info("[StrategyBacktest] request received userId={} strategyId={} startDate={} capital={} cycle={} maxHoldings={}",
+                userId,
+                request.getStrategyId(),
+                request.getStartDate(),
+                request.getCapital(),
+                request.getRebalanceCycle(),
+                request.getMaxHoldings());
         return ApiResponse.success(strategyBacktestRequestService.createRequest(userId, request));
     }
 
@@ -46,5 +56,12 @@ public class StrategyBacktestController {
             @RequestParam(required = false) LocalDate to
     ) {
         return ApiResponse.success(strategyBacktestQueryService.getReturns(backtestId, from, to));
+    }
+
+    @GetMapping("/{backtestId}/events")
+    public ApiResponse<StrategyBacktestEventsResponse> getBacktestEvents(
+            @PathVariable String backtestId
+    ) {
+        return ApiResponse.success(strategyBacktestQueryService.getEvents(backtestId));
     }
 }

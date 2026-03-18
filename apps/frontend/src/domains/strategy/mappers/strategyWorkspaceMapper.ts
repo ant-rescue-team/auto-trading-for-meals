@@ -16,6 +16,32 @@ const DEFAULT_BUY_PRIORITY: StrategyBuyPriorityJson = {
   secondaryDirection: 'DESC',
 };
 
+const normalizeStartDate = (value: string): string => {
+  const trimmed = value?.trim();
+  if (!trimmed) return '2025-03-01';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+  if (/^\d{4}-\d{2}$/.test(trimmed)) return `${trimmed}-01`;
+  return '2025-03-01';
+};
+
+const normalizeRebalanceCycle = (value: string): BatchBacktestParams['rebalanceCycle'] => {
+  switch (value?.trim()) {
+    case 'WEEKLY':
+    case '1주':
+      return 'WEEKLY';
+    case 'BIWEEKLY':
+    case '2주':
+      return 'BIWEEKLY';
+    case 'QUARTERLY':
+    case '3개월':
+      return 'QUARTERLY';
+    case 'MONTHLY':
+    case '1개월':
+    default:
+      return 'MONTHLY';
+  }
+};
+
 export type StrategyUiState = {
   dataBlocks: DataBlock[];
   strategies: Record<string, StrategyMap>;
@@ -36,12 +62,12 @@ const STRATEGY_SECTIONS: Array<keyof StrategyMap> = ['entry', 'ranking', 'risk',
 export const DEFAULT_STRATEGY_WORKSPACE: StrategyWorkspaceJson = {
   schemaVersion: 1,
   backtestDefaults: {
-    startDate: '2025-03',
-    endDate: '2026-03',
+    startDate: '2025-03-01',
+    endDate: '2026-03-01',
     fee: '0.1%',
     slippage: '0.00%',
     capital: '50000000',
-    rebalanceCycle: '1개월',
+    rebalanceCycle: 'MONTHLY',
     maxHoldings: '10',
   },
   strategies: [],
@@ -57,12 +83,12 @@ const cloneStrategyMap = (source?: Partial<StrategyMap>): StrategyMap => ({
 
 const summarizeScope = (draft: StrategyDraftJson): string => {
   const majors = draft.scope.sectorMajors ?? [];
-  const minors = draft.scope.sectorMinors ?? [];
-  if (minors.length > 0) {
-    return `유니버스(${draft.scope.universeMarkets.join(', ') || '미선택'}) · 소분류 ${minors.length}개`;
+  const sectors = draft.scope.sectors ?? ((draft.scope as StrategyDraftJson['scope'] & { sectorMinors?: StrategyDraftJson['scope']['sectors'] }).sectorMinors ?? []);
+  if (sectors.length > 0) {
+    return `유니버스(${draft.scope.universeMarkets.join(', ') || '미선택'}) · 업종 ${sectors.length}개`;
   }
   if (majors.length > 0) {
-    return `유니버스(${draft.scope.universeMarkets.join(', ') || '미선택'}) · 대분류 ${majors.length}개`;
+    return `유니버스(${draft.scope.universeMarkets.join(', ') || '미선택'}) · 업종 대분류 ${majors.length}개`;
   }
   return `유니버스(${draft.scope.universeMarkets.join(', ') || '미선택'})`;
 };
@@ -90,6 +116,7 @@ const toStrategyMap = (draft: StrategyDraftJson): StrategyMap => {
 
 const toDataBlock = (draft: StrategyDraftJson): DataBlock => ({
   id: draft.clientId,
+  strategyId: draft.id ?? null,
   name: summarizeScope(draft),
   summary: draft.description,
   strategyName: draft.name,
@@ -98,7 +125,7 @@ const toDataBlock = (draft: StrategyDraftJson): DataBlock => ({
   targets: draft.scope.symbols.map((symbol) => ({ ...symbol })),
   sectorScope: {
     majors: [...(draft.scope.sectorMajors ?? [])],
-    minors: [...(draft.scope.sectorMinors ?? [])],
+    sectors: [...(draft.scope.sectors ?? ((draft.scope as StrategyDraftJson['scope'] & { sectorMinors?: StrategyDraftJson['scope']['sectors'] }).sectorMinors ?? []))],
   },
   mode: draft.ui.mode,
   isCompleted: draft.ui.isCompleted,
@@ -147,6 +174,7 @@ export const toStrategyWorkspaceJson = (state: StrategyUiState): StrategyWorkspa
     };
 
     return {
+      id: block.strategyId ?? undefined,
       clientId: block.id,
       name: block.strategyName,
       description: block.summary,
@@ -156,7 +184,7 @@ export const toStrategyWorkspaceJson = (state: StrategyUiState): StrategyWorkspa
         universeMarkets: [...block.universeMarkets],
         symbols: block.targets.map((target) => ({ ...target })),
         sectorMajors: [...block.sectorScope.majors],
-        sectorMinors: block.sectorScope.minors.map((minor) => ({ ...minor })),
+        sectors: block.sectorScope.sectors.map((sector) => ({ ...sector })),
       },
       buyPriority: { ...block.buyPriority },
       rulesBySection,
@@ -185,6 +213,7 @@ export const fromStrategyWorkspaceJson = (workspace: StrategyWorkspaceJson): Str
       dataBlocks: [
         {
           id: 'strategy-root',
+          strategyId: null,
           name: '유니버스(KOSPI)',
           summary: 'Universe: KOSPI',
           strategyName: '새 전략 1',
@@ -193,7 +222,7 @@ export const fromStrategyWorkspaceJson = (workspace: StrategyWorkspaceJson): Str
           targets: [],
           sectorScope: {
             majors: [],
-            minors: [],
+            sectors: [],
           },
           mode: 'custom',
           isCompleted: false,
@@ -204,7 +233,12 @@ export const fromStrategyWorkspaceJson = (workspace: StrategyWorkspaceJson): Str
       ],
       strategies: { 'strategy-root': cloneStrategyMap(EMPTY_STRATEGY_MAP) },
       backtestStateByBlock: { 'strategy-root': 'none' },
-      backtestParams: workspace.backtestDefaults,
+      backtestParams: {
+        ...workspace.backtestDefaults,
+        startDate: normalizeStartDate(workspace.backtestDefaults.startDate),
+        endDate: normalizeStartDate(workspace.backtestDefaults.endDate),
+        rebalanceCycle: normalizeRebalanceCycle(workspace.backtestDefaults.rebalanceCycle),
+      },
     };
   }
 
@@ -220,6 +254,11 @@ export const fromStrategyWorkspaceJson = (workspace: StrategyWorkspaceJson): Str
     dataBlocks,
     strategies,
     backtestStateByBlock,
-    backtestParams: workspace.backtestDefaults,
+    backtestParams: {
+      ...workspace.backtestDefaults,
+      startDate: normalizeStartDate(workspace.backtestDefaults.startDate),
+      endDate: normalizeStartDate(workspace.backtestDefaults.endDate),
+      rebalanceCycle: normalizeRebalanceCycle(workspace.backtestDefaults.rebalanceCycle),
+    },
   };
 };

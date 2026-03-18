@@ -1,44 +1,147 @@
 package com.atm.domain.strategy.service;
 
+import com.atm.domain.strategy.entity.StrategyBacktest;
+import com.atm.domain.strategy.entity.StrategyDraft;
 import com.atm.domain.strategy.dto.StrategyBacktestRequest;
+import com.atm.domain.strategy.dto.StrategyBacktestRunRequest;
 import com.atm.domain.strategy.dto.StrategyBacktestRequestResponse;
 import com.atm.domain.strategy.exception.StrategyErrorCode;
+import com.atm.domain.strategy.repository.StrategyBacktestRepository;
 import com.atm.domain.strategy.repository.StrategyDraftRepository;
 import com.atm.domain.user.entity.User;
 import com.atm.domain.user.repository.UserRepository;
 import com.atm.global.exception.BusinessException;
+import lombok.extern.slf4j.Slf4j;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.data.redis.core.StringRedisTemplate;
 
+import java.time.Duration;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
 @Transactional
+@Slf4j
 public class StrategyBacktestRequestService {
 
     private static final String DEFAULT_PROVIDER = "GOOGLE";
     private static final String DEFAULT_SOCIAL_ID = "dev-default-user";
+    private static final Duration BACKTEST_LOCK_TTL = Duration.ofMinutes(5);
 
+    private final StrategyBacktestRepository strategyBacktestRepository;
     private final StrategyDraftRepository strategyDraftRepository;
+    private final StrategyBacktestSimulationService strategyBacktestSimulationService;
     private final UserRepository userRepository;
+    private final StringRedisTemplate stringRedisTemplate;
 
     public StrategyBacktestRequestResponse createRequest(Long userId, StrategyBacktestRequest request) {
         User user = resolveOrCreateUser(userId);
-        boolean exists = strategyDraftRepository.findByUserIdAndClientId(user.getId(), request.getStrategyClientId()).isPresent();
-        if (!exists) {
-            throw new BusinessException(StrategyErrorCode.STRATEGY_DRAFT_NOT_FOUND);
+        StrategyBacktestRunRequest runRequest = StrategyBacktestRunRequest.builder()
+                .strategyId(request.getStrategyId())
+                .startDate(request.getStartDate())
+                .feeRate(request.getFeeRate())
+                .slippageRate(request.getSlippageRate())
+                .capital(request.getCapital())
+                .rebalanceCycle(request.getRebalanceCycle())
+                .maxHoldings(request.getMaxHoldings())
+                .build();
+
+        String lockKey = buildBacktestLockKey(runRequest);
+        Boolean locked = stringRedisTemplate.opsForValue().setIfAbsent(lockKey, "running", BACKTEST_LOCK_TTL);
+        if (!Boolean.TRUE.equals(locked)) {
+            log.warn("[StrategyBacktest] duplicated request blocked strategyId={} startDate={} cycle={} maxHoldings={}",
+                    runRequest.getStrategyId(),
+                    runRequest.getStartDate(),
+                    runRequest.getRebalanceCycle(),
+                    runRequest.getMaxHoldings());
+            throw new BusinessException(StrategyErrorCode.BACKTEST_ALREADY_RUNNING);
         }
 
-        // TODO: 실제 백테스트 작업 큐 발행/실행 로직은 별도 팀에서 구현 예정
-        return StrategyBacktestRequestResponse.builder()
-                .requestId(UUID.randomUUID().toString())
-                .strategyClientId(request.getStrategyClientId())
-                .status("RECEIVED")
-                .requestedAt(OffsetDateTime.now().toString())
-                .build();
+        try {
+            StrategyDraft draft = strategyDraftRepository.findByUserIdAndId(user.getId(), runRequest.getStrategyId())
+                    .orElseThrow(() -> new BusinessException(StrategyErrorCode.STRATEGY_DRAFT_NOT_FOUND));
+
+            String publicId = UUID.randomUUID().toString();
+            OffsetDateTime requestedAt = OffsetDateTime.now();
+            LocalDate computedEndDate = runRequest.getStartDate().plusYears(1);
+            LocalDate today = LocalDate.now();
+            if (computedEndDate.isAfter(today)) {
+                computedEndDate = today;
+            }
+
+            StrategyBacktest backtest = strategyBacktestRepository.save(StrategyBacktest.builder()
+                    .publicId(publicId)
+                    .strategyDraft(draft)
+                    .user(user)
+                    .status("RECEIVED")
+                    .startDate(runRequest.getStartDate())
+                    .endDate(computedEndDate)
+                    .capital(runRequest.getCapital())
+                    .feeRate(runRequest.getFeeRate().doubleValue())
+                    .slippageRate(runRequest.getSlippageRate().doubleValue())
+                    .rebalanceCycle(runRequest.getRebalanceCycle().name())
+                    .maxHoldings(runRequest.getMaxHoldings())
+                    .principal(runRequest.getCapital())
+                    .requestedAt(requestedAt)
+                    .strategySnapshotJson(buildStrategySnapshotJson(draft, runRequest, computedEndDate))
+                    .build());
+
+            strategyBacktestSimulationService.simulateOneYear(backtest);
+
+            log.info("[StrategyBacktest] request accepted userId={} strategyId={} feeRate={} slippageRate={}",
+                    user.getId(),
+                    runRequest.getStrategyId(),
+                    runRequest.getFeeRate(),
+                    runRequest.getSlippageRate());
+
+            return StrategyBacktestRequestResponse.builder()
+                    .requestId(backtest.getPublicId())
+                    .strategyId(runRequest.getStrategyId())
+                    .status(backtest.getStatus())
+                    .requestedAt(requestedAt.toString())
+                    .build();
+        } finally {
+            stringRedisTemplate.delete(lockKey);
+        }
+    }
+
+    private String buildBacktestLockKey(StrategyBacktestRunRequest request) {
+        return "strategy:backtest:lock:%d:%s:%d:%s:%d".formatted(
+                request.getStrategyId(),
+                request.getStartDate(),
+                request.getCapital(),
+                request.getRebalanceCycle().name(),
+                request.getMaxHoldings()
+        );
+    }
+
+    private String buildStrategySnapshotJson(
+            StrategyDraft draft,
+            StrategyBacktestRunRequest runRequest,
+            LocalDate endDate
+    ) {
+        return """
+                {"strategyId":%d,"strategyName":"%s","startDate":"%s","endDate":"%s","capital":%d,"rebalanceCycle":"%s","maxHoldings":%d}
+                """.formatted(
+                draft.getId(),
+                escapeJson(draft.getName()),
+                runRequest.getStartDate(),
+                endDate,
+                runRequest.getCapital(),
+                runRequest.getRebalanceCycle().name(),
+                runRequest.getMaxHoldings()
+        ).replaceAll("\\s+", "");
+    }
+
+    private String escapeJson(String value) {
+        if (value == null) {
+            return "";
+        }
+        return value.replace("\\", "\\\\").replace("\"", "\\\"");
     }
 
     private User resolveOrCreateUser(Long userId) {

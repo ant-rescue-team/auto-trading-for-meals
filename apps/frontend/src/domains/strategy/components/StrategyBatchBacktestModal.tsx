@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Play, X } from 'lucide-react';
-import { BacktestRunParams, BatchBacktestParams } from '@/domains/strategy/contracts/strategyContract';
+import { Loader2, Play, X } from 'lucide-react';
+import { BacktestRunParams, BatchBacktestParams, RebalanceCycle } from '@/domains/strategy/contracts/strategyContract';
 
 const CAPITAL_OPTIONS = [
   { value: '50000000', label: '5천만원' },
@@ -9,44 +9,96 @@ const CAPITAL_OPTIONS = [
 ] as const;
 
 const DEFAULT_CAPITAL = CAPITAL_OPTIONS[0].value;
+const MAX_HOLDINGS_LIMIT = 10;
+const REBALANCE_OPTIONS: Array<{ value: RebalanceCycle; label: string }> = [
+  { value: 'WEEKLY', label: '1주' },
+  { value: 'BIWEEKLY', label: '2주' },
+  { value: 'MONTHLY', label: '1개월' },
+  { value: 'QUARTERLY', label: '3개월' },
+];
 
 const normalizeCapital = (value: string): string =>
   CAPITAL_OPTIONS.some((option) => option.value === value) ? value : DEFAULT_CAPITAL;
 
+const normalizeStartDate = (value: string): string => {
+  const trimmed = value?.trim();
+  if (!trimmed) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+  if (/^\d{4}-\d{2}$/.test(trimmed)) return `${trimmed}-01`;
+  return '';
+};
+
+const normalizeRebalanceCycle = (value: string): RebalanceCycle => {
+  switch (value?.trim()) {
+    case 'WEEKLY':
+    case '1주':
+      return 'WEEKLY';
+    case 'BIWEEKLY':
+    case '2주':
+      return 'BIWEEKLY';
+    case 'QUARTERLY':
+    case '3개월':
+      return 'QUARTERLY';
+    case 'MONTHLY':
+    case '1개월':
+    default:
+      return 'MONTHLY';
+  }
+};
+
+const normalizeMaxHoldings = (value: string): string => {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric) || numeric < 1) {
+    return '1';
+  }
+  return String(Math.min(MAX_HOLDINGS_LIMIT, Math.floor(numeric)));
+};
+
+const parseRateInput = (value: string): number => {
+  const trimmed = value.trim();
+  if (!trimmed) return 0;
+  const isPercent = trimmed.endsWith('%');
+  const numeric = Number(trimmed.replace(/%/g, '').replace(/,/g, ''));
+  if (!Number.isFinite(numeric)) return 0;
+  return isPercent ? numeric / 100 : numeric;
+};
+
 type StrategyBatchBacktestModalProps = {
   isOpen: boolean;
-  targets: Array<{ id: string; label: string; detail: string }>;
+  isSubmitting: boolean;
+  targets: Array<{ strategyId: number; label: string; detail: string }>;
   initialParams: BatchBacktestParams;
   onClose: () => void;
-  onRun: (targetId: string, params: BacktestRunParams) => void;
+  onRun: (params: BacktestRunParams) => void;
 };
 
 export function StrategyBatchBacktestModal({
   isOpen,
+  isSubmitting,
   targets,
   initialParams,
   onClose,
   onRun,
 }: StrategyBatchBacktestModalProps) {
-  const [startDate, setStartDate] = useState(initialParams.startDate);
+  const [startDate, setStartDate] = useState(normalizeStartDate(initialParams.startDate));
   const [fee, setFee] = useState(initialParams.fee);
   const [slippage, setSlippage] = useState(initialParams.slippage);
   const [capital, setCapital] = useState(normalizeCapital(initialParams.capital));
-  const [rebalanceCycle, setRebalanceCycle] = useState(initialParams.rebalanceCycle);
-  const [maxHoldings, setMaxHoldings] = useState(initialParams.maxHoldings);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [rebalanceCycle, setRebalanceCycle] = useState<RebalanceCycle>(normalizeRebalanceCycle(initialParams.rebalanceCycle));
+  const [maxHoldings, setMaxHoldings] = useState(normalizeMaxHoldings(initialParams.maxHoldings));
+  const [selectedId, setSelectedId] = useState<number | null>(null);
   const resolvedSelectedId =
-    selectedId && targets.some((item) => item.id === selectedId)
+    selectedId && targets.some((item) => item.strategyId === selectedId)
       ? selectedId
-      : (targets[0]?.id ?? null);
+      : (targets[0]?.strategyId ?? null);
 
   const resetToInitialParams = () => {
-    setStartDate(initialParams.startDate);
+    setStartDate(normalizeStartDate(initialParams.startDate));
     setFee(initialParams.fee);
     setSlippage(initialParams.slippage);
     setCapital(normalizeCapital(initialParams.capital));
-    setRebalanceCycle(initialParams.rebalanceCycle);
-    setMaxHoldings(initialParams.maxHoldings);
+    setRebalanceCycle(normalizeRebalanceCycle(initialParams.rebalanceCycle));
+    setMaxHoldings(normalizeMaxHoldings(initialParams.maxHoldings));
   };
 
   if (!isOpen) {
@@ -64,9 +116,11 @@ export function StrategyBatchBacktestModal({
           <button
             type="button"
             onClick={() => {
+              if (isSubmitting) return;
               resetToInitialParams();
               onClose();
             }}
+            disabled={isSubmitting}
             className="rounded-md border border-zinc-600 bg-zinc-900 p-1.5 text-zinc-200 hover:bg-zinc-800"
           >
             <X size={14} />
@@ -81,14 +135,15 @@ export function StrategyBatchBacktestModal({
                 <div className="text-xs text-zinc-500">실행 가능한 전략이 없습니다.</div>
               )}
               {targets.map((item) => {
-                const checked = resolvedSelectedId === item.id;
+                const checked = resolvedSelectedId === item.strategyId;
                 return (
-                  <label key={item.id} className="flex cursor-pointer items-center gap-2 rounded-md border border-zinc-700 bg-zinc-950/70 px-2 py-1.5">
+                  <label key={item.strategyId} className="flex cursor-pointer items-center gap-2 rounded-md border border-zinc-700 bg-zinc-950/70 px-2 py-1.5">
                     <input
                       type="radio"
                       name="backtest-target"
                       checked={checked}
-                      onChange={() => setSelectedId(item.id)}
+                      disabled={isSubmitting}
+                      onChange={() => setSelectedId(item.strategyId)}
                     />
                     <div className="min-w-0">
                       <div className="truncate text-xs font-semibold text-zinc-200">{item.label}</div>
@@ -102,8 +157,9 @@ export function StrategyBatchBacktestModal({
           <label className="text-xs text-zinc-400">
             투자 시작일
             <input
-              type="month"
+              type="date"
               value={startDate}
+              disabled={isSubmitting}
               onChange={(e) => setStartDate(e.target.value)}
               className="mt-1 h-9 w-full rounded-md border border-zinc-600 bg-zinc-950/70 px-3 text-sm text-zinc-100 outline-none focus:border-zinc-400"
             />
@@ -120,6 +176,7 @@ export function StrategyBatchBacktestModal({
                   <button
                     key={option.value}
                     type="button"
+                    disabled={isSubmitting}
                     onClick={() => setCapital(option.value)}
                     className={`h-9 rounded-md border text-sm font-semibold transition ${
                       isSelected
@@ -137,13 +194,15 @@ export function StrategyBatchBacktestModal({
             리밸런싱 주기
             <select
               value={rebalanceCycle}
-              onChange={(e) => setRebalanceCycle(e.target.value)}
+              disabled={isSubmitting}
+              onChange={(e) => setRebalanceCycle(e.target.value as RebalanceCycle)}
               className="mt-1 h-9 w-full rounded-md border border-zinc-600 bg-zinc-950/70 px-3 text-sm text-zinc-100 outline-none focus:border-zinc-400"
             >
-              <option value="1주">1주</option>
-              <option value="2주">2주</option>
-              <option value="1개월">1개월</option>
-              <option value="3개월">3개월</option>
+              {REBALANCE_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
             </select>
             <div className="mt-1 text-[11px] leading-snug text-zinc-500">
               설정한 기간마다 포트폴리오 비중을 전략 기준으로 재조정합니다.
@@ -154,12 +213,14 @@ export function StrategyBatchBacktestModal({
             <input
               type="number"
               min={1}
+              max={MAX_HOLDINGS_LIMIT}
               value={maxHoldings}
-              onChange={(e) => setMaxHoldings(e.target.value)}
+              disabled={isSubmitting}
+              onChange={(e) => setMaxHoldings(normalizeMaxHoldings(e.target.value))}
               className="mt-1 h-9 w-full rounded-md border border-zinc-600 bg-zinc-950/70 px-3 text-sm text-zinc-100 outline-none focus:border-zinc-400"
             />
             <div className="mt-1 text-[11px] leading-snug text-zinc-500">
-              포트폴리오가 동시에 보유할 종목의 최대 개수입니다.
+              포트폴리오가 동시에 보유할 종목의 최대 개수입니다. 현재 MVP에서는 최대 10개까지 지원합니다.
             </div>
           </label>
           <div className="grid gap-2 sm:grid-cols-2">
@@ -167,6 +228,7 @@ export function StrategyBatchBacktestModal({
               수수료율
               <input
                 value={fee}
+                disabled={isSubmitting}
                 onChange={(e) => setFee(e.target.value)}
                 className="mt-1 h-9 w-full rounded-md border border-zinc-600 bg-zinc-950/70 px-3 text-sm text-zinc-100 outline-none focus:border-zinc-400"
               />
@@ -175,6 +237,7 @@ export function StrategyBatchBacktestModal({
               슬리피지
               <input
                 value={slippage}
+                disabled={isSubmitting}
                 onChange={(e) => setSlippage(e.target.value)}
                 className="mt-1 h-9 w-full rounded-md border border-zinc-600 bg-zinc-950/70 px-3 text-sm text-zinc-100 outline-none focus:border-zinc-400"
               />
@@ -186,30 +249,33 @@ export function StrategyBatchBacktestModal({
           <button
             type="button"
             onClick={() => {
+              if (isSubmitting) return;
               resetToInitialParams();
               onClose();
             }}
+            disabled={isSubmitting}
             className="rounded-md border border-zinc-600 bg-zinc-900 px-3 py-1.5 text-sm font-medium text-zinc-200 hover:bg-zinc-800"
           >
             취소
           </button>
           <button
             type="button"
-            disabled={!resolvedSelectedId}
+            disabled={!resolvedSelectedId || isSubmitting}
             onClick={() =>
-              onRun(resolvedSelectedId as string, {
+              onRun({
+                strategyId: resolvedSelectedId as number,
                 startDate,
-                fee,
-                slippage,
-                capital,
+                feeRate: parseRateInput(fee),
+                slippageRate: parseRateInput(slippage),
+                capital: Number(capital),
                 rebalanceCycle,
-                maxHoldings,
+                maxHoldings: Number(normalizeMaxHoldings(maxHoldings)),
               })
             }
             className="inline-flex items-center gap-1 rounded-md bg-emerald-500 px-3 py-1.5 text-sm font-semibold text-emerald-50 hover:bg-emerald-400"
           >
-            <Play size={14} />
-            실행
+            {isSubmitting ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
+            {isSubmitting ? '실행 중...' : '실행'}
           </button>
         </div>
       </div>

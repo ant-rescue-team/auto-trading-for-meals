@@ -1,0 +1,422 @@
+package com.atm.domain.strategy.service;
+
+import com.atm.domain.marketdata.entity.Candle;
+import com.atm.domain.marketdata.entity.CandleTimeframe;
+import com.atm.domain.marketdata.entity.FundamentalSnapshotDaily;
+import com.atm.domain.marketdata.repository.CandleRepository;
+import com.atm.domain.marketdata.repository.FundamentalSnapshotDailyRepository;
+import com.atm.domain.strategy.entity.StrategyDraft;
+import com.atm.domain.strategy.entity.StrategyScopeMarket;
+import com.atm.domain.strategy.entity.StrategyScopeSector;
+import com.atm.domain.strategy.entity.StrategyScopeSectorMajor;
+import com.atm.domain.strategy.entity.StrategyScopeSymbol;
+import com.atm.domain.symbol.entity.Symbol;
+import com.atm.domain.symbol.repository.SymbolRepository;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+@Slf4j
+public class StrategySelectionService {
+
+    private static final String DEFAULT_PRIMARY_PRIORITY_CODE = "momentum-score";
+    private static final String DEFAULT_PRIORITY_DIRECTION = "DESC";
+    private static final int LOOKBACK_DAYS = 500;
+
+    private final SymbolRepository symbolRepository;
+    private final CandleRepository candleRepository;
+    private final FundamentalSnapshotDailyRepository fundamentalSnapshotDailyRepository;
+
+    public List<CandidateSelection> rankPrimaryCandidates(StrategyDraft draft, LocalDate asOfDate, int limit) {
+        List<Symbol> candidateSymbols = listCandidateSymbols(draft);
+        if (candidateSymbols.isEmpty()) {
+            log.info("[StrategySelection] no scoped candidate symbols strategyId={} asOfDate={}",
+                    draft.getId(), asOfDate);
+            return List.of();
+        }
+
+        Map<Long, List<Candle>> candleHistoryMap = loadCandleHistory(candidateSymbols, asOfDate);
+        String priorityCode = normalizePriorityCode(draft.getPrimaryBuyPriorityCode());
+        String direction = normalizeDirection(draft.getPrimaryBuyPriorityDirection());
+        Map<Long, FundamentalSnapshotDaily> snapshotMap = loadSnapshotsIfNeeded(priorityCode, candidateSymbols, asOfDate);
+        Map<String, Double> sectorMetricMap = loadSectorMetricIfNeeded(priorityCode, candidateSymbols, candleHistoryMap);
+        Map<Long, Double> tieBreakMetricMap = buildMedianTradeValueTieBreak(candidateSymbols, candleHistoryMap);
+
+        List<CandidateSelection> ranked = candidateSymbols.stream()
+                .map(symbol -> toScoredSymbol(symbol, priorityCode, candleHistoryMap, snapshotMap, sectorMetricMap, tieBreakMetricMap))
+                .filter(Objects::nonNull)
+                .sorted(buildComparator(direction))
+                .limit(limit)
+                .toList();
+
+        long candleReadyCount = candleHistoryMap.values().stream()
+                .filter(history -> history != null && !history.isEmpty())
+                .count();
+        log.info("[StrategySelection] candidate ranking strategyId={} asOfDate={} scoped={} candleReady={} ranked={} priority={} direction={}",
+                draft.getId(),
+                asOfDate,
+                candidateSymbols.size(),
+                candleReadyCount,
+                ranked.size(),
+                priorityCode,
+                direction);
+        return ranked;
+    }
+
+    public List<Symbol> listCandidateSymbols(StrategyDraft draft) {
+        if ("symbols".equalsIgnoreCase(draft.getTargetMode()) && !draft.getScopeSymbols().isEmpty()) {
+            List<Long> symbolIds = draft.getScopeSymbols().stream()
+                    .map(StrategyScopeSymbol::getSymbolId)
+                    .filter(Objects::nonNull)
+                    .distinct()
+                    .toList();
+            return symbolRepository.findAllById(symbolIds).stream()
+                    .filter(Symbol::isActive)
+                    .sorted(Comparator.comparing(Symbol::getId))
+                    .toList();
+        }
+
+        Set<String> scopeMarkets = draft.getScopeMarkets().stream()
+                .map(StrategyScopeMarket::getMarket)
+                .filter(Objects::nonNull)
+                .map(String::trim)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        Set<String> sectorMajors = draft.getScopeSectorMajors().stream()
+                .map(StrategyScopeSectorMajor::getSectorMajor)
+                .filter(Objects::nonNull)
+                .map(String::trim)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        Set<String> sectors = draft.getScopeSectors().stream()
+                .map(scope -> scope.getSectorMajor().trim() + "::" + scope.getSector().trim())
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+
+        return symbolRepository.findActiveSymbolsByStartId(0L).stream()
+                .filter(symbol -> matchesUniverse(symbol, scopeMarkets))
+                .filter(symbol -> matchesSector(symbol, sectorMajors, sectors))
+                .toList();
+    }
+
+    private boolean matchesUniverse(Symbol symbol, Set<String> scopeMarkets) {
+        if (scopeMarkets.isEmpty()) {
+            return true;
+        }
+        return scopeMarkets.stream().anyMatch(scope -> switch (scope) {
+            case "KOSPI200" -> symbol.isKospi200();
+            default -> symbol.getMarket() != null && scope.equalsIgnoreCase(symbol.getMarket().name());
+        });
+    }
+
+    private boolean matchesSector(Symbol symbol, Set<String> sectorMajors, Set<String> sectors) {
+        if (!sectors.isEmpty()) {
+            String major = symbol.getSectorMajor() == null ? "" : symbol.getSectorMajor().trim();
+            String sector = symbol.getSector() == null ? "" : symbol.getSector().trim();
+            return sectors.contains(major + "::" + sector);
+        }
+        if (!sectorMajors.isEmpty()) {
+            String major = symbol.getSectorMajor() == null ? "" : symbol.getSectorMajor().trim();
+            return sectorMajors.contains(major);
+        }
+        return true;
+    }
+
+    private Map<Long, List<Candle>> loadCandleHistory(List<Symbol> symbols, LocalDate asOfDate) {
+        List<Long> symbolIds = symbols.stream().map(Symbol::getId).toList();
+        Instant from = asOfDate.minusDays(LOOKBACK_DAYS).atStartOfDay().toInstant(ZoneOffset.UTC);
+        Instant to = asOfDate.plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC);
+        return candleRepository.findBySymbolIdInAndTimeframeAndTsBetweenOrderBySymbolIdAscTsAsc(
+                        symbolIds,
+                        CandleTimeframe.D,
+                        from,
+                        to
+                ).stream()
+                .collect(Collectors.groupingBy(Candle::getSymbolId, LinkedHashMap::new, Collectors.toList()));
+    }
+
+    private Map<Long, FundamentalSnapshotDaily> loadSnapshotsIfNeeded(
+            String priorityCode,
+            List<Symbol> symbols,
+            LocalDate asOfDate
+    ) {
+        if (!Set.of("per-ttm", "pbr").contains(priorityCode) || symbols.isEmpty()) {
+            return Map.of();
+        }
+        List<Long> symbolIds = symbols.stream().map(Symbol::getId).toList();
+        return fundamentalSnapshotDailyRepository.findLatestSnapshots(symbolIds, asOfDate).stream()
+                .collect(Collectors.toMap(item -> item.getId().getSymbolId(), item -> item));
+    }
+
+    private Map<String, Double> loadSectorMetricIfNeeded(
+            String priorityCode,
+            List<Symbol> symbols,
+            Map<Long, List<Candle>> candleHistoryMap
+    ) {
+        if ("sector-breadth".equals(priorityCode)) {
+            return buildSectorBreadth(symbols, candleHistoryMap);
+        }
+        if ("sector-strength".equals(priorityCode)) {
+            return buildSectorStrength(symbols, candleHistoryMap);
+        }
+        return Map.of();
+    }
+
+    private Map<Long, Double> buildMedianTradeValueTieBreak(
+            List<Symbol> symbols,
+            Map<Long, List<Candle>> candleHistoryMap
+    ) {
+        Map<Long, Double> tieBreak = new HashMap<>();
+        for (Symbol symbol : symbols) {
+            List<Candle> history = candleHistoryMap.getOrDefault(symbol.getId(), List.of());
+            Double metric = medianTradeValue(history, 20);
+            tieBreak.put(symbol.getId(), metric != null ? metric : -1.0);
+        }
+        return tieBreak;
+    }
+
+    private Map<String, Double> buildSectorBreadth(List<Symbol> symbols, Map<Long, List<Candle>> candleHistoryMap) {
+        Map<String, List<Double>> grouped = new HashMap<>();
+        for (Symbol symbol : symbols) {
+            List<Candle> history = candleHistoryMap.getOrDefault(symbol.getId(), List.of());
+            Double latest = latestAdjClose(history);
+            Double ma20 = movingAverage(history, 20);
+            if (latest == null || ma20 == null || ma20 <= 0) {
+                continue;
+            }
+            String key = sectorKey(symbol);
+            grouped.computeIfAbsent(key, ignored -> new ArrayList<>())
+                    .add(latest > ma20 ? 1.0 : 0.0);
+        }
+
+        Map<String, Double> result = new HashMap<>();
+        grouped.forEach((key, values) -> result.put(
+                key,
+                values.stream().mapToDouble(Double::doubleValue).average().orElse(0.0)
+        ));
+        return result;
+    }
+
+    private Map<String, Double> buildSectorStrength(List<Symbol> symbols, Map<Long, List<Candle>> candleHistoryMap) {
+        Map<String, List<Double>> grouped = new HashMap<>();
+        for (Symbol symbol : symbols) {
+            List<Candle> history = candleHistoryMap.getOrDefault(symbol.getId(), List.of());
+            Double score = trailingReturn(history, 20);
+            if (score == null) {
+                continue;
+            }
+            grouped.computeIfAbsent(sectorKey(symbol), ignored -> new ArrayList<>()).add(score);
+        }
+
+        Map<String, Double> result = new HashMap<>();
+        grouped.forEach((key, values) -> result.put(
+                key,
+                values.stream().mapToDouble(Double::doubleValue).average().orElse(0.0)
+        ));
+        return result;
+    }
+
+    private CandidateSelection toScoredSymbol(
+            Symbol symbol,
+            String priorityCode,
+            Map<Long, List<Candle>> candleHistoryMap,
+            Map<Long, FundamentalSnapshotDaily> snapshotMap,
+            Map<String, Double> sectorMetricMap,
+            Map<Long, Double> tieBreakMetricMap
+    ) {
+        List<Candle> history = candleHistoryMap.getOrDefault(symbol.getId(), List.of());
+        Double score = switch (priorityCode) {
+            case "momentum-score" -> momentumScore(history);
+            case "breakout-strength" -> breakoutStrength(history);
+            case "new-high-proximity" -> newHighProximity(history);
+            case "relative-trade-value" -> relativeTradeValue(history);
+            case "sector-breadth", "sector-strength" -> sectorMetricMap.get(sectorKey(symbol));
+            case "median-trade-value-20" -> medianTradeValue(history, 20);
+            case "per-ttm" -> extractPositivePer(snapshotMap.get(symbol.getId()));
+            case "pbr" -> extractPositivePbr(snapshotMap.get(symbol.getId()));
+            default -> momentumScore(history);
+        };
+        if (score == null) {
+            return null;
+        }
+        return new CandidateSelection(symbol, score, tieBreakMetricMap.getOrDefault(symbol.getId(), -1.0));
+    }
+
+    private Comparator<CandidateSelection> buildComparator(String direction) {
+        Comparator<CandidateSelection> primary = Comparator.comparingDouble(CandidateSelection::score);
+        if ("DESC".equals(direction)) {
+            primary = primary.reversed();
+        }
+        return primary
+                .thenComparing(Comparator.comparingDouble(CandidateSelection::tieBreak).reversed())
+                .thenComparing(item -> item.symbol().getId());
+    }
+
+    private String normalizePriorityCode(String raw) {
+        return raw != null && !raw.isBlank() ? raw.trim() : DEFAULT_PRIMARY_PRIORITY_CODE;
+    }
+
+    private String normalizeDirection(String raw) {
+        return "ASC".equalsIgnoreCase(raw) ? "ASC" : DEFAULT_PRIORITY_DIRECTION;
+    }
+
+    private String sectorKey(Symbol symbol) {
+        String major = symbol.getSectorMajor() == null ? "" : symbol.getSectorMajor().trim();
+        String sector = symbol.getSector() == null ? "" : symbol.getSector().trim();
+        return major + "::" + sector;
+    }
+
+    private Double latestAdjClose(List<Candle> history) {
+        if (history.isEmpty()) {
+            return null;
+        }
+        Candle last = history.get(history.size() - 1);
+        return last.getAdjClose() != null ? last.getAdjClose() : last.getClose();
+    }
+
+    private Double movingAverage(List<Candle> history, int period) {
+        if (history.size() < period) {
+            return null;
+        }
+        return history.subList(history.size() - period, history.size()).stream()
+                .map(this::adjClose)
+                .filter(Objects::nonNull)
+                .mapToDouble(Double::doubleValue)
+                .average()
+                .orElse(Double.NaN);
+    }
+
+    private Double trailingReturn(List<Candle> history, int days) {
+        if (history.size() <= days) {
+            return null;
+        }
+        Double latest = adjClose(history.get(history.size() - 1));
+        Double base = adjClose(history.get(history.size() - 1 - days));
+        if (latest == null || base == null || base <= 0) {
+            return null;
+        }
+        return (latest / base - 1.0) * 100.0;
+    }
+
+    private Double momentumScore(List<Candle> history) {
+        Double ret20 = trailingReturn(history, 20);
+        Double ret60 = trailingReturn(history, 60);
+        Double ret120 = trailingReturn(history, 120);
+        if (ret20 == null || ret60 == null || ret120 == null) {
+            return null;
+        }
+        return ret20 * 0.5 + ret60 * 0.3 + ret120 * 0.2;
+    }
+
+    private Double breakoutStrength(List<Candle> history) {
+        if (history.size() < 61) {
+            return null;
+        }
+        Double latest = adjClose(history.get(history.size() - 1));
+        Double prevHigh = history.subList(history.size() - 61, history.size() - 1).stream()
+                .map(this::adjClose)
+                .filter(Objects::nonNull)
+                .mapToDouble(Double::doubleValue)
+                .max()
+                .orElse(Double.NaN);
+        if (latest == null || !Double.isFinite(prevHigh) || prevHigh <= 0) {
+            return null;
+        }
+        return (latest / prevHigh - 1.0) * 100.0;
+    }
+
+    private Double newHighProximity(List<Candle> history) {
+        if (history.size() < 20) {
+            return null;
+        }
+        int window = Math.min(252, history.size());
+        List<Candle> sample = history.subList(history.size() - window, history.size());
+        Double latest = adjClose(sample.get(sample.size() - 1));
+        Double hhv = sample.stream()
+                .map(this::adjClose)
+                .filter(Objects::nonNull)
+                .mapToDouble(Double::doubleValue)
+                .max()
+                .orElse(Double.NaN);
+        if (latest == null || !Double.isFinite(hhv) || hhv <= 0) {
+            return null;
+        }
+        return latest / hhv;
+    }
+
+    private Double relativeTradeValue(List<Candle> history) {
+        if (history.size() < 20) {
+            return null;
+        }
+        List<Candle> sample = history.subList(history.size() - 20, history.size());
+        Double latest = sample.get(sample.size() - 1).getTradeValue();
+        double average = sample.stream()
+                .map(Candle::getTradeValue)
+                .filter(Objects::nonNull)
+                .mapToDouble(Double::doubleValue)
+                .average()
+                .orElse(Double.NaN);
+        if (latest == null || !Double.isFinite(average) || average <= 0) {
+            return null;
+        }
+        return latest / average;
+    }
+
+    private Double medianTradeValue(List<Candle> history, int period) {
+        if (history.size() < period) {
+            return null;
+        }
+        List<Double> values = history.subList(history.size() - period, history.size()).stream()
+                .map(Candle::getTradeValue)
+                .filter(Objects::nonNull)
+                .sorted()
+                .toList();
+        if (values.size() < period) {
+            return null;
+        }
+        int mid = values.size() / 2;
+        if (values.size() % 2 == 0) {
+            return (values.get(mid - 1) + values.get(mid)) / 2.0;
+        }
+        return values.get(mid);
+    }
+
+    private Double extractPositivePer(FundamentalSnapshotDaily snapshot) {
+        if (snapshot == null || snapshot.getPerTtm() == null) {
+            return null;
+        }
+        double value = snapshot.getPerTtm().doubleValue();
+        return value > 0 ? value : null;
+    }
+
+    private Double extractPositivePbr(FundamentalSnapshotDaily snapshot) {
+        if (snapshot == null || snapshot.getPbr() == null) {
+            return null;
+        }
+        double value = snapshot.getPbr().doubleValue();
+        return value > 0 ? value : null;
+    }
+
+    private Double adjClose(Candle candle) {
+        return candle.getAdjClose() != null ? candle.getAdjClose() : candle.getClose();
+    }
+
+    public record CandidateSelection(Symbol symbol, double score, double tieBreak) {
+    }
+}

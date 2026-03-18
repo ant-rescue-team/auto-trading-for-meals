@@ -51,7 +51,7 @@ public class SymbolSearchResponse {
                 .industry(symbol.getIndustry())
                 .industryCode(symbol.getIndustryCode())
                 .sectorMajor(symbol.getSectorMajor())
-                .sectorMinor(symbol.getSectorMinor())
+                .sectorMinor(symbol.getSector())
                 .isKospi200(symbol.isKospi200())
                 .build();
     }

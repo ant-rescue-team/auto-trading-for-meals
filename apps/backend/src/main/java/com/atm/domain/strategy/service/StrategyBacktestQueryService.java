@@ -1,69 +1,72 @@
 package com.atm.domain.strategy.service;
 
+import com.atm.domain.strategy.dto.StrategyBacktestEventsResponse;
 import com.atm.domain.strategy.dto.StrategyBacktestOverviewResponse;
 import com.atm.domain.strategy.dto.StrategyBacktestReturnsResponse;
+import com.atm.domain.strategy.entity.StrategyBacktest;
+import com.atm.domain.strategy.entity.StrategyBacktestEvent;
+import com.atm.domain.strategy.entity.StrategyBacktestEventPosition;
+import com.atm.domain.strategy.entity.StrategyBacktestReturn;
+import com.atm.domain.strategy.repository.StrategyBacktestEventPositionRepository;
+import com.atm.domain.strategy.repository.StrategyBacktestEventRepository;
+import com.atm.domain.strategy.exception.StrategyErrorCode;
+import com.atm.domain.strategy.repository.StrategyBacktestRepository;
+import com.atm.domain.strategy.repository.StrategyBacktestReturnRepository;
+import com.atm.domain.strategy.repository.StrategyBacktestStockRepository;
+import com.atm.global.exception.BusinessException;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 @Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class StrategyBacktestQueryService {
 
+    private final StrategyBacktestRepository strategyBacktestRepository;
+    private final StrategyBacktestEventRepository strategyBacktestEventRepository;
+    private final StrategyBacktestEventPositionRepository strategyBacktestEventPositionRepository;
+    private final StrategyBacktestStockRepository strategyBacktestStockRepository;
+    private final StrategyBacktestReturnRepository strategyBacktestReturnRepository;
+
     public StrategyBacktestOverviewResponse getOverview(String backtestId) {
-        // TODO: backtestId 기준 실제 결과 조회로 교체
+        StrategyBacktest backtest = getBacktest(backtestId);
         return StrategyBacktestOverviewResponse.builder()
                 .summary(StrategyBacktestOverviewResponse.Summary.builder()
-                        .dailyAvgReturn(3.30)
-                        .totalReturn(30.56)
-                        .cagr(37.88)
-                        .mdd(8.89)
-                        .principal(50_000_000L)
-                        .profit(15_844_957L)
-                        .totalAsset(65_844_957L)
+                        .dailyAvgReturn(orZero(backtest.getDailyAvgReturn()))
+                        .totalReturn(orZero(backtest.getTotalReturn()))
+                        .cagr(orZero(backtest.getCagr()))
+                        .mdd(orZero(backtest.getMdd()))
+                        .principal(orZero(backtest.getPrincipal()))
+                        .profit(orZero(backtest.getProfit()))
+                        .totalAsset(orZero(backtest.getTotalAsset()))
                         .build())
-                .stocks(List.of(
-                        StrategyBacktestOverviewResponse.StockItem.builder()
-                                .code("041910")
-                                .name("폴라리스AI파마")
-                                .build(),
-                        StrategyBacktestOverviewResponse.StockItem.builder()
-                                .code("310200")
-                                .name("애니플러스")
-                                .build(),
-                        StrategyBacktestOverviewResponse.StockItem.builder()
-                                .code("049960")
-                                .name("쎌바이오텍")
-                                .build()
-                ))
+                .stocks(strategyBacktestStockRepository.findByBacktestOrderByCodeAsc(backtest).stream()
+                        .map(stock -> StrategyBacktestOverviewResponse.StockItem.builder()
+                                .code(stock.getCode())
+                                .name(stock.getName())
+                                .build())
+                        .toList())
                 .build();
     }
 
     public StrategyBacktestReturnsResponse getReturns(String backtestId, LocalDate from, LocalDate to) {
-        // TODO: backtestId/기간 기준 실제 시계열 조회로 교체
-        List<StrategyBacktestReturnsResponse.ReturnItem> raw = List.of(
-                StrategyBacktestReturnsResponse.ReturnItem.builder()
-                        .date("2025-03-28")
-                        .asset(50_000_000L)
-                        .rt(0.0)
-                        .dayRt(0.0)
-                        .market1(-1.88)
-                        .market2(-1.94)
-                        .build(),
-                StrategyBacktestReturnsResponse.ReturnItem.builder()
-                        .date("2025-03-31")
-                        .asset(49_880_809L)
-                        .rt(-0.24)
-                        .dayRt(-0.24)
-                        .market1(null)
-                        .market2(null)
-                        .build()
-        );
-
+        StrategyBacktest backtest = getBacktest(backtestId);
+        List<StrategyBacktestReturn> raw = getReturns(backtest, from, to);
         List<StrategyBacktestReturnsResponse.ReturnItem> filtered = raw.stream()
-                .filter(item -> isWithin(item.getDate(), from, to))
+                .map(item -> StrategyBacktestReturnsResponse.ReturnItem.builder()
+                        .date(item.getTradeDate().toString())
+                        .asset(item.getAsset())
+                        .rt(item.getRt())
+                        .periodRt(item.getPeriodRt())
+                        .kospi(item.getKospi())
+                        .kosdaq(item.getKosdaq())
+                        .build())
                 .toList();
 
         return StrategyBacktestReturnsResponse.builder()
@@ -71,14 +74,64 @@ public class StrategyBacktestQueryService {
                 .build();
     }
 
-    private boolean isWithin(String dateText, LocalDate from, LocalDate to) {
-        LocalDate date = LocalDate.parse(dateText);
-        if (from != null && date.isBefore(from)) {
-            return false;
+    public StrategyBacktestEventsResponse getEvents(String backtestId) {
+        StrategyBacktest backtest = getBacktest(backtestId);
+        List<StrategyBacktestEvent> events = strategyBacktestEventRepository.findByBacktestOrderByEventDateAscIdAsc(backtest);
+        List<StrategyBacktestEventPosition> positions = events.isEmpty()
+                ? List.of()
+                : strategyBacktestEventPositionRepository.findByEventInOrderByEventIdAscCodeAsc(events);
+
+        Map<Long, List<StrategyBacktestEventsResponse.PositionItem>> positionsByEventId = new LinkedHashMap<>();
+        for (StrategyBacktestEventPosition position : positions) {
+            positionsByEventId.computeIfAbsent(position.getEvent().getId(), ignored -> new java.util.ArrayList<>())
+                    .add(StrategyBacktestEventsResponse.PositionItem.builder()
+                            .symbolId(position.getSymbolId())
+                            .code(position.getCode())
+                            .name(position.getName())
+                            .quantity(position.getQuantity())
+                            .avgBuyPrice(position.getAvgBuyPrice())
+                            .closePrice(position.getClosePrice())
+                            .marketValue(position.getMarketValue())
+                            .weight(position.getWeight())
+                            .build());
         }
-        if (to != null && date.isAfter(to)) {
-            return false;
+
+        return StrategyBacktestEventsResponse.builder()
+                .events(events.stream()
+                        .map(event -> StrategyBacktestEventsResponse.EventItem.builder()
+                                .eventDate(event.getEventDate().toString())
+                                .eventType(event.getEventType())
+                                .cash(event.getCash())
+                                .totalAsset(event.getTotalAsset())
+                                .positions(positionsByEventId.getOrDefault(event.getId(), List.of()))
+                                .build())
+                        .toList())
+                .build();
+    }
+
+    private StrategyBacktest getBacktest(String backtestId) {
+        return strategyBacktestRepository.findByPublicId(backtestId)
+                .orElseThrow(() -> new BusinessException(StrategyErrorCode.BACKTEST_NOT_FOUND));
+    }
+
+    private List<StrategyBacktestReturn> getReturns(StrategyBacktest backtest, LocalDate from, LocalDate to) {
+        if (from != null && to != null) {
+            return strategyBacktestReturnRepository.findByBacktestAndTradeDateBetweenOrderByTradeDateAsc(backtest, from, to);
         }
-        return true;
+        if (from != null) {
+            return strategyBacktestReturnRepository.findByBacktestAndTradeDateGreaterThanEqualOrderByTradeDateAsc(backtest, from);
+        }
+        if (to != null) {
+            return strategyBacktestReturnRepository.findByBacktestAndTradeDateLessThanEqualOrderByTradeDateAsc(backtest, to);
+        }
+        return strategyBacktestReturnRepository.findByBacktestOrderByTradeDateAsc(backtest);
+    }
+
+    private Double orZero(Double value) {
+        return value != null ? value : 0.0;
+    }
+
+    private Long orZero(Long value) {
+        return value != null ? value : 0L;
     }
 }

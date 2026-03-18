@@ -66,9 +66,6 @@ public class Symbol extends BaseTimeEntity {
     @Column(name = "sector_major", length = 120)
     private String sectorMajor;
 
-    @Column(name = "sector_minor", columnDefinition = "TEXT")
-    private String sectorMinor;
-
     @Column(name = "is_kospi200", nullable = false)
     private boolean isKospi200 = false;
 }

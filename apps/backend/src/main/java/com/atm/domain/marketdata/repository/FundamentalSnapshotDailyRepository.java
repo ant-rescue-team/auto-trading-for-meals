@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDate;
 import java.util.List;
 
 public interface FundamentalSnapshotDailyRepository
@@ -29,4 +30,16 @@ public interface FundamentalSnapshotDailyRepository
                         @Param("symbolId") Long symbolId,
                         @Param("startYear") int startYear,
                         @Param("endYear") int endYear);
+
+        @Query(value = "SELECT * FROM (" +
+                        "  SELECT fsd.*, ROW_NUMBER() OVER (" +
+                        "    PARTITION BY fsd.symbol_id ORDER BY fsd.trade_date DESC" +
+                        "  ) AS rn " +
+                        "  FROM fundamental_snapshots_daily fsd " +
+                        "  WHERE fsd.symbol_id IN (:symbolIds) " +
+                        "    AND fsd.trade_date <= :tradeDate" +
+                        ") t WHERE rn = 1", nativeQuery = true)
+        List<FundamentalSnapshotDaily> findLatestSnapshots(
+                        @Param("symbolIds") List<Long> symbolIds,
+                        @Param("tradeDate") LocalDate tradeDate);
 }

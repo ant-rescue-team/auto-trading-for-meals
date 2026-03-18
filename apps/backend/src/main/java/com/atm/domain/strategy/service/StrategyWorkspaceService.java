@@ -25,12 +25,12 @@ public class StrategyWorkspaceService {
     private static final String DEFAULT_SOCIAL_ID = "dev-default-user";
     private static final List<String> SECTION_ORDER = List.of("entry", "ranking", "risk", "execution", "exit");
 
-    private static final String DEFAULT_START_DATE = "2025-03";
-    private static final String DEFAULT_END_DATE = "2026-03";
+    private static final String DEFAULT_START_DATE = "2025-03-01";
+    private static final String DEFAULT_END_DATE = "2026-03-01";
     private static final String DEFAULT_FEE = "0.1%";
     private static final String DEFAULT_SLIPPAGE = "0.00%";
     private static final String DEFAULT_CAPITAL = "50000000";
-    private static final String DEFAULT_REBALANCE_CYCLE = "1개월";
+    private static final String DEFAULT_REBALANCE_CYCLE = "MONTHLY";
     private static final String DEFAULT_MAX_HOLDINGS = "10";
     private static final String IMPLICIT_TRADABLE_STATUS_TEMPLATE_CODE = "entry-tradable-status";
     private static final String IMPLICIT_TRADABLE_STATUS_EXPRESSION = "관리종목제외=1AND거래정지제외=1";
@@ -43,7 +43,9 @@ public class StrategyWorkspaceService {
         User user = resolveOrCreateUser(userId);
         StrategyBacktestDefaults backtestDefaults = strategyBacktestDefaultsRepository.findByUserId(user.getId())
                 .orElse(null);
-        List<StrategyDraft> drafts = strategyDraftRepository.findByUserIdOrderByDisplayOrderAsc(user.getId());
+        List<StrategyDraft> drafts = strategyDraftRepository.findByUserIdOrderByDisplayOrderAsc(user.getId()).stream()
+                .filter(draft -> !isLegacySeedDraft(user, draft))
+                .toList();
 
         StrategyWorkspacePayload payload = new StrategyWorkspacePayload();
         payload.setSchemaVersion(1);
@@ -154,17 +156,17 @@ public class StrategyWorkspaceService {
                         toNullableText(symbol.getName()),
                         toNullableText(symbol.getMarket()),
                         toNullableText(symbol.getSectorMajor()),
-                        toNullableText(symbol.getSectorMinor())
+                        toNullableText(symbol.getSector())
                 ))
                 .toList();
         List<StrategyScopeSectorMajor> sectorMajors = distinct(scope.getSectorMajors()).stream()
                 .map(major -> new StrategyScopeSectorMajor(draft, major))
                 .toList();
-        List<StrategyScopeSectorMinor> sectorMinors = safeList(scope.getSectorMinors()).stream()
-                .filter(item -> hasText(item.getSectorMajor()) && hasText(item.getSectorMinor()))
+        List<StrategyScopeSector> sectors = safeList(scope.getSectors()).stream()
+                .filter(item -> hasText(item.getSectorMajor()) && hasText(item.getSector()))
                 .collect(Collectors.toMap(
-                        item -> item.getSectorMajor().trim() + "::" + item.getSectorMinor().trim(),
-                        item -> new StrategyScopeSectorMinor(draft, item.getSectorMajor().trim(), item.getSectorMinor().trim()),
+                        item -> item.getSectorMajor().trim() + "::" + item.getSector().trim(),
+                        item -> new StrategyScopeSector(draft, item.getSectorMajor().trim(), item.getSector().trim()),
                         (left, right) -> left,
                         LinkedHashMap::new
                 ))
@@ -172,7 +174,7 @@ public class StrategyWorkspaceService {
                 .stream()
                 .toList();
 
-        draft.replaceScope(markets, symbols, sectorMajors, sectorMinors);
+        draft.replaceScope(markets, symbols, sectorMajors, sectors);
         draft.replaceRules(buildRuleEntities(draft, payload.getRulesBySection()));
     }
 
@@ -229,6 +231,7 @@ public class StrategyWorkspaceService {
 
     private StrategyWorkspacePayload.StrategyDraftPayload toDraftPayload(StrategyDraft draft) {
         StrategyWorkspacePayload.StrategyDraftPayload payload = new StrategyWorkspacePayload.StrategyDraftPayload();
+        payload.setId(draft.getId());
         payload.setClientId(draft.getClientId());
         payload.setName(draft.getName());
         payload.setDescription(draft.getDescription());
@@ -247,17 +250,17 @@ public class StrategyWorkspaceService {
             symbolPayload.setName(symbol.getName());
             symbolPayload.setMarket(symbol.getMarket());
             symbolPayload.setSectorMajor(symbol.getSectorMajor());
-            symbolPayload.setSectorMinor(symbol.getSectorMinor());
+            symbolPayload.setSector(symbol.getSector());
             return symbolPayload;
         }).toList());
         scopePayload.setSectorMajors(
                 draft.getScopeSectorMajors().stream().map(StrategyScopeSectorMajor::getSectorMajor).toList()
         );
-        scopePayload.setSectorMinors(draft.getScopeSectorMinors().stream().map(minor -> {
-            StrategyWorkspacePayload.SectorMinorPayload minorPayload = new StrategyWorkspacePayload.SectorMinorPayload();
-            minorPayload.setSectorMajor(minor.getSectorMajor());
-            minorPayload.setSectorMinor(minor.getSectorMinor());
-            return minorPayload;
+        scopePayload.setSectors(draft.getScopeSectors().stream().map(sector -> {
+            StrategyWorkspacePayload.SectorPayload sectorPayload = new StrategyWorkspacePayload.SectorPayload();
+            sectorPayload.setSectorMajor(sector.getSectorMajor());
+            sectorPayload.setSector(sector.getSector());
+            return sectorPayload;
         }).toList());
         payload.setScope(scopePayload);
 
@@ -439,6 +442,16 @@ public class StrategyWorkspaceService {
 
     private boolean hasText(String value) {
         return value != null && !value.trim().isEmpty();
+    }
+
+    private boolean isLegacySeedDraft(User user, StrategyDraft draft) {
+        if (user == null || draft == null) {
+            return false;
+        }
+        if (!DEFAULT_PROVIDER.equals(user.getProvider()) || !DEFAULT_SOCIAL_ID.equals(user.getSocialId())) {
+            return false;
+        }
+        return "추세 기본형".equals(draft.getName()) || "모멘텀 실험형".equals(draft.getName());
     }
 
     private List<String> distinct(List<String> values) {

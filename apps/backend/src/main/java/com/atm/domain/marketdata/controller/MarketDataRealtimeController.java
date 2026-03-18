@@ -177,12 +177,6 @@ public class MarketDataRealtimeController {
             throw new IllegalArgumentException("symbol_id is required");
         }
 
-        Optional<String> commonIndexCode = MarketDataCommonSymbols.resolveIndexCode(symbolId)
-                .map(this::normalizeCode);
-        if (commonIndexCode.isPresent()) {
-            return commonIndexCode.get();
-        }
-
         return symbolRepository.findById(symbolId)
                 .map(symbol -> normalizeCode(symbol.getCode()))
                 .orElseThrow(() -> new IllegalArgumentException("symbol not found: " + symbolId));

@@ -1,33 +1,44 @@
 package com.atm.domain.strategy.dto;
 
-import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
 
 @Getter
 @Setter
 @NoArgsConstructor
 public class StrategyBacktestRequest {
 
-    @NotBlank(message = "strategyClientId는 필수입니다.")
-    private String strategyClientId;
+    @NotNull(message = "strategyId는 필수입니다.")
+    private Long strategyId;
 
-    @NotBlank(message = "startDate는 필수입니다.")
-    private String startDate;
+    @NotNull(message = "startDate는 필수입니다.")
+    private LocalDate startDate;
 
-    @NotBlank(message = "fee는 필수입니다.")
-    private String fee;
+    @NotNull(message = "feeRate는 필수입니다.")
+    @DecimalMin(value = "0.0", message = "feeRate는 0 이상이어야 합니다.")
+    private BigDecimal feeRate;
 
-    @NotBlank(message = "slippage는 필수입니다.")
-    private String slippage;
+    @NotNull(message = "slippageRate는 필수입니다.")
+    @DecimalMin(value = "0.0", message = "slippageRate는 0 이상이어야 합니다.")
+    private BigDecimal slippageRate;
 
-    @NotBlank(message = "capital은 필수입니다.")
-    private String capital;
+    @NotNull(message = "capital은 필수입니다.")
+    @Positive(message = "capital은 0보다 커야 합니다.")
+    private Long capital;
 
-    @NotBlank(message = "rebalanceCycle은 필수입니다.")
-    private String rebalanceCycle;
+    @NotNull(message = "rebalanceCycle은 필수입니다.")
+    private StrategyRebalanceCycle rebalanceCycle;
 
-    @NotBlank(message = "maxHoldings는 필수입니다.")
-    private String maxHoldings;
+    @NotNull(message = "maxHoldings는 필수입니다.")
+    @Positive(message = "maxHoldings는 0보다 커야 합니다.")
+    @Max(value = 10, message = "maxHoldings는 10 이하여야 합니다.")
+    private Integer maxHoldings;
 }

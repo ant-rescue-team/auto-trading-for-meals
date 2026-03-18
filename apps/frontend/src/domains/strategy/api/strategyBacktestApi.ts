@@ -7,15 +7,59 @@ interface ApiResponse<T> {
   status?: string;
 }
 
-export type StrategyBacktestRequestPayload = BacktestRunParams & {
-  strategyClientId: string;
-};
+export type StrategyBacktestRequestPayload = BacktestRunParams;
 
 export type StrategyBacktestRequestResult = {
   requestId: string;
-  strategyClientId: string;
+  strategyId: number;
   status: string;
   requestedAt: string;
+};
+
+export type StrategyBacktestOverviewResult = {
+  summary: {
+    dailyAvgReturn: number;
+    totalReturn: number;
+    cagr: number;
+    mdd: number;
+    principal: number;
+    profit: number;
+    totalAsset: number;
+  };
+  stocks: Array<{
+    code: string;
+    name: string;
+  }>;
+};
+
+export type StrategyBacktestReturnsResult = {
+  returns: Array<{
+    date: string;
+    asset: number;
+    rt: number;
+    periodRt: number;
+    kospi: number | null;
+    kosdaq: number | null;
+  }>;
+};
+
+export type StrategyBacktestEventsResult = {
+  events: Array<{
+    eventDate: string;
+    eventType: string;
+    cash: number;
+    totalAsset: number;
+    positions: Array<{
+      symbolId: number;
+      code: string;
+      name: string;
+      quantity: number;
+      avgBuyPrice: number;
+      closePrice: number;
+      marketValue: number;
+      weight: number;
+    }>;
+  }>;
 };
 
 export const requestStrategyBacktest = async (
@@ -24,6 +68,33 @@ export const requestStrategyBacktest = async (
   const response = await apiClient.post<ApiResponse<StrategyBacktestRequestResult>>(
     '/api/strategies/backtests/requests',
     payload,
+  );
+  return response.data.data;
+};
+
+export const fetchStrategyBacktestOverview = async (
+  backtestId: string,
+): Promise<StrategyBacktestOverviewResult> => {
+  const response = await apiClient.get<ApiResponse<StrategyBacktestOverviewResult>>(
+    `/api/strategies/backtests/${backtestId}/overview`,
+  );
+  return response.data.data;
+};
+
+export const fetchStrategyBacktestReturns = async (
+  backtestId: string,
+): Promise<StrategyBacktestReturnsResult> => {
+  const response = await apiClient.get<ApiResponse<StrategyBacktestReturnsResult>>(
+    `/api/strategies/backtests/${backtestId}/returns`,
+  );
+  return response.data.data;
+};
+
+export const fetchStrategyBacktestEvents = async (
+  backtestId: string,
+): Promise<StrategyBacktestEventsResult> => {
+  const response = await apiClient.get<ApiResponse<StrategyBacktestEventsResult>>(
+    `/api/strategies/backtests/${backtestId}/events`,
   );
   return response.data.data;
 };

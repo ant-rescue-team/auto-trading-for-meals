@@ -5,23 +5,27 @@ import java.util.Optional;
 
 public final class MarketDataCommonSymbols {
 
-    public static final long KOSPI_SYMBOL_ID = 9_000_001L;
-    public static final long KOSDAQ_SYMBOL_ID = 9_000_002L;
-    public static final long KOSPI200_SYMBOL_ID = 9_000_003L;
+    public static final String KOSPI = "KOSPI";
+    public static final String KOSDAQ = "KOSDAQ";
+    public static final String KOSPI200 = "KOSPI200";
 
-    private static final Map<Long, String> INDEX_CODE_BY_SYMBOL_ID = Map.of(
-            KOSPI_SYMBOL_ID, "0001",
-            KOSDAQ_SYMBOL_ID, "1001",
-            KOSPI200_SYMBOL_ID, "2001"
+    private static final Map<String, String> INDEX_CODE_BY_NAME = Map.of(
+            KOSPI, "0001",
+            KOSDAQ, "1001",
+            KOSPI200, "2001"
     );
 
     private MarketDataCommonSymbols() {
     }
 
-    public static Optional<String> resolveIndexCode(Long symbolId) {
-        if (symbolId == null) {
+    public static Optional<String> resolveIndexCode(String indexName) {
+        if (indexName == null || indexName.isBlank()) {
             return Optional.empty();
         }
-        return Optional.ofNullable(INDEX_CODE_BY_SYMBOL_ID.get(symbolId));
+        return Optional.ofNullable(INDEX_CODE_BY_NAME.get(indexName));
+    }
+
+    public static boolean isCommonIndexName(String indexName) {
+        return INDEX_CODE_BY_NAME.containsKey(indexName);
     }
 }

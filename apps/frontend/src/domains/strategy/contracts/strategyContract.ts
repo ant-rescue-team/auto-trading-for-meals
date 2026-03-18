@@ -1,13 +1,14 @@
 import {
   BuyPriorityDirection,
   Section,
-  StrategySectorMinor,
+  StrategySectorSelection,
   StrategyTarget,
   TargetMode,
   UniverseMarket,
 } from '@/domains/strategy/types';
 
 export type BacktestState = 'none' | 'done' | 'stale';
+export type RebalanceCycle = 'WEEKLY' | 'BIWEEKLY' | 'MONTHLY' | 'QUARTERLY';
 
 export type BatchBacktestParams = {
   startDate: string;
@@ -15,11 +16,19 @@ export type BatchBacktestParams = {
   fee: string;
   slippage: string;
   capital: string;
-  rebalanceCycle: string;
+  rebalanceCycle: RebalanceCycle;
   maxHoldings: string;
 };
 
-export type BacktestRunParams = Omit<BatchBacktestParams, 'endDate'>;
+export type BacktestRunParams = {
+  strategyId: number;
+  startDate: string;
+  feeRate: number;
+  slippageRate: number;
+  capital: number;
+  rebalanceCycle: RebalanceCycle;
+  maxHoldings: number;
+};
 
 export type StrategyLifecycleStatus = 'draft' | 'ready' | 'active' | 'paused' | 'archived';
 export type RuleParamType = 'number' | 'string' | 'boolean';
@@ -47,7 +56,7 @@ export type StrategyScopeJson = {
   universeMarkets: UniverseMarket[];
   symbols: StrategyTarget[];
   sectorMajors: string[];
-  sectorMinors: StrategySectorMinor[];
+  sectors: StrategySectorSelection[];
 };
 
 export type StrategyBuyPriorityJson = {
@@ -66,6 +75,7 @@ export type StrategyUiMetaJson = {
 };
 
 export type StrategyDraftJson = {
+  id?: number | null;
   clientId: string;
   name: string;
   description: string;

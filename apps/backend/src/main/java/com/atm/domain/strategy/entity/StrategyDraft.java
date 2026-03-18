@@ -89,7 +89,7 @@ public class StrategyDraft extends BaseTimeEntity {
 
     @OneToMany(mappedBy = "strategyDraft", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("id ASC")
-    private List<StrategyScopeSectorMinor> scopeSectorMinors = new ArrayList<>();
+    private List<StrategyScopeSector> scopeSectors = new ArrayList<>();
 
     @OneToMany(mappedBy = "strategyDraft", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("id ASC")
@@ -139,16 +139,16 @@ public class StrategyDraft extends BaseTimeEntity {
             List<StrategyScopeMarket> markets,
             List<StrategyScopeSymbol> symbols,
             List<StrategyScopeSectorMajor> sectorMajors,
-            List<StrategyScopeSectorMinor> sectorMinors
+            List<StrategyScopeSector> sectors
     ) {
         this.scopeMarkets.clear();
         this.scopeSymbols.clear();
         this.scopeSectorMajors.clear();
-        this.scopeSectorMinors.clear();
+        this.scopeSectors.clear();
         this.scopeMarkets.addAll(markets);
         this.scopeSymbols.addAll(symbols);
         this.scopeSectorMajors.addAll(sectorMajors);
-        this.scopeSectorMinors.addAll(sectorMinors);
+        this.scopeSectors.addAll(sectors);
     }
 
     public void replaceRules(List<StrategyRule> rules) {

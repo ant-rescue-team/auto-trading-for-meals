@@ -3,6 +3,7 @@ package com.atm.domain.marketdata.controller;
 import com.atm.domain.marketdata.service.MarketDataFetchService;
 import com.atm.domain.marketdata.service.MarketDataAnnualFundamentalSyncService;
 import com.atm.domain.marketdata.service.MarketDataCollectionOrchestrationService;
+import com.atm.domain.marketdata.service.MarketDataCommonIndexService;
 import com.atm.domain.marketdata.service.MarketDataFundamentalSyncService;
 import com.atm.domain.marketdata.service.MarketDataHalfFundamentalSyncService;
 import com.atm.global.dto.ApiResponse;
@@ -28,6 +29,7 @@ public class MarketDataCollectionController {
     private final MarketDataFetchService marketDataFetchService;
     private final MarketDataAnnualFundamentalSyncService marketDataAnnualFundamentalSyncService;
     private final MarketDataCollectionOrchestrationService marketDataCollectionOrchestrationService;
+    private final MarketDataCommonIndexService marketDataCommonIndexService;
     private final MarketDataHalfFundamentalSyncService marketDataHalfFundamentalSyncService;
     private final MarketDataFundamentalSyncService marketDataFundamentalSyncService;
 
@@ -98,6 +100,18 @@ public class MarketDataCollectionController {
                 orchestrationResult.annualResult(),
                 orchestrationResult.halfResult(),
                 orchestrationResult.dailyResult()));
+    }
+
+    @PostMapping("/fetch-common-index/daily-candle")
+    public ApiResponse<FetchCommonIndexDailyResult> fetchCommonIndexDailyCandle(
+            @RequestParam(required = false) String anchorDate) {
+        LocalDate endDate = parseTradeDate(anchorDate);
+        LocalDate fromDate = endDate.minusYears(2);
+        return ApiResponse.success(new FetchCommonIndexDailyResult(
+                fromDate.toString(),
+                endDate.toString(),
+                marketDataCommonIndexService.ensureCommonIndexDailyCandles(fromDate, endDate)
+        ));
     }
 
     @PostMapping("/fetch-by-symbol-id/daily-candle")
@@ -199,5 +213,11 @@ public class MarketDataCollectionController {
             MarketDataAnnualFundamentalSyncService.AnnualHistorySyncResult annual5y,
             MarketDataHalfFundamentalSyncService.HalfHistorySyncResult half5y,
             MarketDataFundamentalSyncService.IndicatorHistorySyncResult snapshots2y) {
+    }
+
+    public record FetchCommonIndexDailyResult(
+            String fromDate,
+            String toDate,
+            java.util.List<MarketDataCommonIndexService.CommonIndexDailyFetchResult> results) {
     }
 }

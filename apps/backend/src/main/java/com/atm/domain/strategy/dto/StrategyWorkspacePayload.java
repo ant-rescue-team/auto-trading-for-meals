@@ -1,5 +1,6 @@
 package com.atm.domain.strategy.dto;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -36,6 +37,7 @@ public class StrategyWorkspacePayload {
     @Setter
     @NoArgsConstructor
     public static class StrategyDraftPayload {
+        private Long id;
         private String clientId;
         private String name;
         private String description;
@@ -65,7 +67,8 @@ public class StrategyWorkspacePayload {
         private List<String> universeMarkets = new ArrayList<>();
         private List<SymbolTargetPayload> symbols = new ArrayList<>();
         private List<String> sectorMajors = new ArrayList<>();
-        private List<SectorMinorPayload> sectorMinors = new ArrayList<>();
+        @JsonAlias("sectorMinors")
+        private List<SectorPayload> sectors = new ArrayList<>();
     }
 
     @Getter
@@ -77,15 +80,17 @@ public class StrategyWorkspacePayload {
         private String name;
         private String market;
         private String sectorMajor;
-        private String sectorMinor;
+        @JsonAlias("sectorMinor")
+        private String sector;
     }
 
     @Getter
     @Setter
     @NoArgsConstructor
-    public static class SectorMinorPayload {
+    public static class SectorPayload {
         private String sectorMajor;
-        private String sectorMinor;
+        @JsonAlias("sectorMinor")
+        private String sector;
     }
 
     @Getter

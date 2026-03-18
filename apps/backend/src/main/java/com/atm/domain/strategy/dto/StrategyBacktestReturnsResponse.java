@@ -17,8 +17,8 @@ public class StrategyBacktestReturnsResponse {
         private String date;
         private Long asset;
         private Double rt;
-        private Double dayRt;
-        private Double market1;
-        private Double market2;
+        private Double periodRt;
+        private Double kospi;
+        private Double kosdaq;
     }
 }

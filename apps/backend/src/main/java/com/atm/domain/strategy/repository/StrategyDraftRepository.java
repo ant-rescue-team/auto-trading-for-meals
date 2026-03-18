@@ -11,4 +11,6 @@ public interface StrategyDraftRepository extends JpaRepository<StrategyDraft, Lo
     List<StrategyDraft> findByUserIdOrderByDisplayOrderAsc(Long userId);
 
     Optional<StrategyDraft> findByUserIdAndClientId(Long userId, String clientId);
+
+    Optional<StrategyDraft> findByUserIdAndId(Long userId, Long id);
 }

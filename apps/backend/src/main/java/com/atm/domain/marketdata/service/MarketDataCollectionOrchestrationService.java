@@ -21,6 +21,7 @@ public class MarketDataCollectionOrchestrationService {
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
     private final SymbolRepository symbolRepository;
+    private final MarketDataCommonIndexService marketDataCommonIndexService;
     private final MarketDataFetchService marketDataFetchService;
     private final MarketDataAnnualFundamentalSyncService marketDataAnnualFundamentalSyncService;
     private final MarketDataHalfFundamentalSyncService marketDataHalfFundamentalSyncService;
@@ -30,6 +31,8 @@ public class MarketDataCollectionOrchestrationService {
         Long safeStartId = (startId == null || startId < 1) ? 1L : startId;
         LocalDate endDate = anchorDate == null ? LocalDate.now(KST) : anchorDate;
         LocalDate fromDate = endDate.minusYears(2);
+
+        marketDataCommonIndexService.ensureCommonIndexDailyCandles(fromDate, endDate);
 
         List<Symbol> symbols = symbolRepository.findActiveSymbolsByStartId(safeStartId);
         log.info("[MarketDataCollectionOrchestration] fetch-all/all start. startId={} symbols={} from={} to={}",
