@@ -18,7 +18,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
-import java.util.List;
 import java.util.Scanner;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -60,12 +59,12 @@ public class ChatbotService {
         }
         
         String purpose = request.getPurpose();
-        Long strategyId = request.getStrategyId();
+        String strategyId = request.getStrategyId();
 
         ChatbotContext context = sessionManager.getOrCreateContext(userId, strategyId);
 
         if ("START".equalsIgnoreCase(purpose)) {
-            return handleStart(context, strategyId);
+            return handleStart(context, userId, request);
         } else if ("TALK".equalsIgnoreCase(purpose)) {
             return handleTalk(context, request);
         } else {
@@ -73,23 +72,42 @@ public class ChatbotService {
         }
     }
 
-    private ChatbotResponse handleStart(ChatbotContext context, Long strategyId) {
-        String welcomeMessage = "안녕하세요! 사용자님의 전략을 분석해 드릴까요? 필요하다면 다른 전략을 선택할 수도 있습니다.";
+    private ChatbotResponse handleStart(ChatbotContext context, Long userId, ChatbotRequest request) {
+        if ("NONE".equalsIgnoreCase(request.getStrategyId())) {
+            String welcomeMessage = "안녕하세요! 무엇을 도와드릴까요?";
+            context.addMessage("ASSISTANT", welcomeMessage);
+            sessionManager.saveContext(context);
+            return ChatbotResponse.of(welcomeMessage);
+        }
 
-        List<ChatbotResponse.StrategyInfo> dummyList = List.of(
-                ChatbotResponse.StrategyInfo.of(1L, "테스트 전략 A"),
-                ChatbotResponse.StrategyInfo.of(2L, "테스트 전략 B"));
+        String strategyName = "선택하신 전략";
+        if (request.getStrategyContext() != null && !request.getStrategyContext().trim().isEmpty()) {
+            try {
+                com.fasterxml.jackson.databind.JsonNode rootNode = objectMapper.readTree(request.getStrategyContext());
+                if (rootNode.has("name") && rootNode.get("name").asText() != null) {
+                    strategyName = rootNode.get("name").asText();
+                }
+            } catch (Exception e) {
+                log.warn("Failed to parse strategyContext in START request", e);
+            }
+        }
+        String welcomeMessage;
+        if (context.getHistory().isEmpty()) {
+            welcomeMessage = String.format("안녕하세요! **%s**을(를) 분석해 드릴까요? 필요하다면 다른 전략을 추천해드릴 수도 있습니다.", strategyName);
+        } else {
+            welcomeMessage = String.format("**%s**(으)로 전략이 변경되었습니다. 이 전략에 대해 무엇을 도와드릴까요?", strategyName);
+        }
 
         context.addMessage("ASSISTANT", welcomeMessage);
         sessionManager.saveContext(context);
 
-        return ChatbotResponse.of(welcomeMessage, dummyList);
+        return ChatbotResponse.of(welcomeMessage);
     }
 
     private ChatbotResponse handleTalk(ChatbotContext context, ChatbotRequest request) {
         String userMessage = request.getMessage();
         if (userMessage == null || userMessage.trim().isEmpty()) {
-            throw new BusinessException(ChatbotErrorCode.INVALID_PURPOSE_TYPE, "메시지는 필수입니다.");
+            throw new BusinessException(ChatbotErrorCode.MISSING_MESSAGE);
         }
 
         context.addMessage("USER", userMessage);
@@ -100,9 +118,13 @@ public class ChatbotService {
 
         String systemInstruction = serviceGuide + "\n\n" + strategyExamples;
 
+        String contextStr = (request.getStrategyContext() != null && !request.getStrategyContext().trim().isEmpty())
+                ? "\n\n[현재 선택된 사용자 전략 정보]\n" + request.getStrategyContext()
+                : "";
+
         String augmentedPrompt = String.format(
-                "%s\n\n이전 대화 기록:\n%s\n\n현재 유저의 질문: %s",
-                systemInstruction, conversationHistory, userMessage);
+                "%s\n\n이전 대화 기록:\n%s%s\n\n현재 유저의 질문: %s",
+                systemInstruction, conversationHistory, contextStr, userMessage);
 
         String aiResponse;
         try {
@@ -111,7 +133,7 @@ public class ChatbotService {
                     .call()
                     .content();
         } catch (Exception e) {
-            log.error("Gemini AI API 통신 중 에러 발생: {}", e.getMessage(), e);
+            log.error("Gemini AI API Error: {}", e.getMessage(), e);
             throw new BusinessException(ChatbotErrorCode.CHATBOT_API_ERROR);
         }
 
@@ -122,9 +144,12 @@ public class ChatbotService {
         sessionManager.saveContext(context);
 
         if (recommendedStrategy != null) {
-            return ChatbotResponse.withStrategy(cleanMessage, recommendedStrategy);
+            return ChatbotResponse.builder()
+                    .aiMessage(cleanMessage)
+                    .recommendedStrategy(recommendedStrategy)
+                    .build();
         }
-        return ChatbotResponse.of(cleanMessage, null);
+        return ChatbotResponse.of(cleanMessage);
     }
 
     private String readResource(Resource resource, String fileName) {
@@ -146,7 +171,7 @@ public class ChatbotService {
         try {
             return objectMapper.readValue(jsonString, ChatbotResponse.RecommendedStrategy.class);
         } catch (Exception e) {
-            log.warn("AI 전략 JSON 파싱 실패 — 텍스트 응답으로만 처리합니다. JSON: {}", jsonString, e);
+            log.warn("AI Strategy JSON Parse Failed: {}", jsonString, e);
             return null;
         }
     }

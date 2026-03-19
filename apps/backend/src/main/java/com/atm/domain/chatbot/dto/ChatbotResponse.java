@@ -1,7 +1,10 @@
 package com.atm.domain.chatbot.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.Builder;
 import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 import java.util.List;
 import java.util.Map;
@@ -10,92 +13,119 @@ import java.util.Map;
 public class ChatbotResponse {
 
     private final String aiMessage;
-    private final List<StrategyInfo> strategyList;
-
-    // AI가 전략 추천 시 생성한 전략 JSON 구조 (null이면 추천 없음)
-    // 프론트엔드는 이 값이 존재하면 [적용]/[취소] 카드 UI를 렌더링한다.
     private final RecommendedStrategy recommendedStrategy;
 
     @Builder
-    private ChatbotResponse(String aiMessage, List<StrategyInfo> strategyList, RecommendedStrategy recommendedStrategy) {
+    private ChatbotResponse(String aiMessage, RecommendedStrategy recommendedStrategy) {
         this.aiMessage = aiMessage;
-        this.strategyList = strategyList;
         this.recommendedStrategy = recommendedStrategy;
     }
 
-    public static ChatbotResponse of(String aiMessage, List<StrategyInfo> strategyList) {
+    public static ChatbotResponse of(String aiMessage) {
         return ChatbotResponse.builder()
                 .aiMessage(aiMessage)
-                .strategyList(strategyList)
                 .recommendedStrategy(null)
                 .build();
     }
 
-    public static ChatbotResponse withStrategy(String aiMessage, RecommendedStrategy recommendedStrategy) {
-        return ChatbotResponse.builder()
-                .aiMessage(aiMessage)
-                .strategyList(null)
-                .recommendedStrategy(recommendedStrategy)
-                .build();
-    }
-
-    // ── 사용자 보유 전략 목록 (START 응답 시 사용) ──────────────────────────
     @Getter
-    public static class StrategyInfo {
-        private final Long id;
-        private final String name;
-
-        @Builder
-        private StrategyInfo(Long id, String name) {
-            this.id = id;
-            this.name = name;
-        }
-
-        public static StrategyInfo of(Long id, String name) {
-            return StrategyInfo.builder()
-                    .id(id)
-                    .name(name)
-                    .build();
-        }
-    }
-
-    // ── AI 추천 전략 구조 (TALK 응답 시 사용) ────────────────────────────────
-    // StrategyWorkspacePayload.StrategyDraftPayload과 동일한 필드 구조를 따른다.
-    @Getter
+    @NoArgsConstructor
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public static class RecommendedStrategy {
-        private final String name;
-        private final String description;
-        private final ScopeInfo scope;
-        private final Map<String, List<RuleInfo>> rulesBySection;
+        private String name;
+        private String description;
+        private ScopeInfo scope;
+        private BuyPriorityInfo buyPriority;
+        private Map<String, List<RuleInfo>> rulesBySection;
 
         @Builder
         public RecommendedStrategy(
                 String name,
                 String description,
                 ScopeInfo scope,
+                BuyPriorityInfo buyPriority,
                 Map<String, List<RuleInfo>> rulesBySection
         ) {
             this.name = name;
             this.description = description;
             this.scope = scope;
+            this.buyPriority = buyPriority;
             this.rulesBySection = rulesBySection;
         }
 
         @Getter
+        @NoArgsConstructor
+        @JsonIgnoreProperties(ignoreUnknown = true)
+        @JsonInclude(JsonInclude.Include.NON_NULL)
         public static class ScopeInfo {
-            private final List<String> universeMarkets;
+            private List<String> universeMarkets;
+            private SectorScopeInfo sectorScope;
 
             @Builder
-            public ScopeInfo(List<String> universeMarkets) {
+            public ScopeInfo(List<String> universeMarkets, SectorScopeInfo sectorScope) {
                 this.universeMarkets = universeMarkets;
+                this.sectorScope = sectorScope;
+            }
+
+            @Getter
+            @NoArgsConstructor
+            @JsonIgnoreProperties(ignoreUnknown = true)
+            @JsonInclude(JsonInclude.Include.NON_NULL)
+            public static class SectorScopeInfo {
+                private List<String> majors;
+                private List<MinorSectorInfo> minors;
+
+                @Builder
+                public SectorScopeInfo(List<String> majors, List<MinorSectorInfo> minors) {
+                    this.majors = majors;
+                    this.minors = minors;
+                }
+
+                @Getter
+                @NoArgsConstructor
+                @JsonIgnoreProperties(ignoreUnknown = true)
+                @JsonInclude(JsonInclude.Include.NON_NULL)
+                public static class MinorSectorInfo {
+                    private String sectorMajor;
+                    private String sectorMinor;
+
+                    @Builder
+                    public MinorSectorInfo(String sectorMajor, String sectorMinor) {
+                        this.sectorMajor = sectorMajor;
+                        this.sectorMinor = sectorMinor;
+                    }
+                }
             }
         }
 
         @Getter
+        @NoArgsConstructor
+        @JsonIgnoreProperties(ignoreUnknown = true)
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        public static class BuyPriorityInfo {
+            private String primaryCode;
+            private String primaryDirection;
+            private String secondaryCode;
+            private String secondaryDirection;
+
+            @Builder
+            public BuyPriorityInfo(String primaryCode, String primaryDirection, String secondaryCode, String secondaryDirection) {
+                this.primaryCode = primaryCode;
+                this.primaryDirection = primaryDirection;
+                this.secondaryCode = secondaryCode;
+                this.secondaryDirection = secondaryDirection;
+            }
+        }
+
+        @Getter
+        @NoArgsConstructor
+        @JsonIgnoreProperties(ignoreUnknown = true)
+        @JsonInclude(JsonInclude.Include.NON_NULL)
         public static class RuleInfo {
-            private final String section;
-            private final String expression;
-            private final boolean enabled;
+            private String section;
+            private String expression;
+            private boolean enabled;
 
             @Builder
             public RuleInfo(String section, String expression, boolean enabled) {

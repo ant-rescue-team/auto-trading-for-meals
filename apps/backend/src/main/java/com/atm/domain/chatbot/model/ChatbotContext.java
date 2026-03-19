@@ -16,7 +16,7 @@ public class ChatbotContext {
     @Id
     private Long userId; // Redis Key -> "chatbot:session:" + userId
 
-    private Long activeStrategyId;
+    private String activeStrategyId;
 
     // Spring AI의 org.springframework.ai.chat.messages.Message 류를 직렬화하기 복잡하므로
     // String 형태의 히스토리를 저장 (역할별 파싱 필요 시 보완)
@@ -25,7 +25,7 @@ public class ChatbotContext {
     private LocalDateTime lastUpdate;
 
     @Builder
-    public ChatbotContext(Long userId, Long activeStrategyId) {
+    public ChatbotContext(Long userId, String activeStrategyId) {
         this.userId = userId;
         this.activeStrategyId = activeStrategyId;
         this.history = new ArrayList<>();
@@ -37,9 +37,9 @@ public class ChatbotContext {
         this.lastUpdate = LocalDateTime.now();
     }
 
-    public void switchStrategy(Long newStrategyId) {
+    public void switchStrategy(String newStrategyId) {
         this.activeStrategyId = newStrategyId;
-        this.history.clear(); // 전략 변경 시 맥락 초기화
+        // 전략 변경 시 대화 맥락 유지
         this.lastUpdate = LocalDateTime.now();
     }
 

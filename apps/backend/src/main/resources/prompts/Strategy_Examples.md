@@ -1,145 +1,145 @@
-# 오트밀 AI 투자 비서 — 전략 추천 예시 (Few-Shot)
+# 오트밀 AI 투자 비서 — 전략 구성 및 Few-Shot 가이드
 
-> 이 문서는 AI가 전략을 추천할 때 참고할 예시들입니다.  
-> 아래 예시들의 JSON 형식과 expression 표현 방식을 반드시 따르세요.
+> 이 문서는 AI가 **전략을 조합하는 논리**와 **출력 예시**를 학습하기 위한 자료입니다.
+> `Service_Guide.md`의 라이브러리를 실제 유저 질문에 어떻게 적용하는지 가이드합니다.
+> 
+> **⚠️ 중요 지침**:
+> 1. 아래 예시는 챗봇이 답변 형식을 이해하기 위한 **참조용**일 뿐입니다.
+> 2. 실제 사용자로부터 입력된 질문에 대해서는 **항상 새로운 맥락에서 고민하고 답변**을 생성해야 합니다.
+> 3. 예시와 유사한 질문이 들어오더라도 단순히 복사해서 답변하지 말고, **사용자의 현재 상황과 세부 요청 사항을 반영하여 독창적으로 전략을 설계**하세요.
 
 ---
 
-## 예시 1: 모멘텀 기반 추세 추종 전략
+## 1. 전략 조합 논리 (Strategy Mix Logic)
 
-**사용자 요청**: "모멘텀이 강한 종목을 선별하는 전략을 만들어줘."
+AI는 유저의 **투자 목적**(단기/장기 등)에 맞춰 필터의 **수치를 비례적으로 조정**해야 합니다.
 
+### 🏃 단기/공격형 전략 (1~2주 보유)
+- **UNIVERSE**: 20일 중앙값 거래대금을 조금 더 높게(20~30억) 잡아 슬리피지 방지.
+- **ENTRY**: 20일 또는 60일 신고가 돌파와 같은 빠른 모멘텀 지표 사용.
+- **EXIT**: ATR 손절폭을 1.5~2로 타이트하게 잡고, 최대보유일수를 5~10일로 단축.
+
+### 🐢 장기/안정형 전략 (1개월 이상 보유)
+- **UNIVERSE**: 시가총액 하한을 5,000억~1조 이상으로 상향하여 대형주 위주 구성.
+- **ENTRY**: MA120/MA200 상향 이탈 등 장기 추세선 활용.
+- **REGIME**: MA60 breadth 하한 등 느리지만 확실한 시장 지표 적용.
+- **EXIT**: 최대보유일수를 40~60일로 넉넉하게 설정.
+
+---
+
+## 2. Few-Shot 예시
+
+### 예시 1: 강력 단기 돌파 전략
+**사용자 요청**: "지금 화끈하게 오르는 중소형주 잡아주는 전략 있을까? 짧게 보고 싶어."
 **AI 응답**:
+**강력 단기 돌파 전략**
 
-추세 추종 모멘텀 전략을 제안드립니다. 이 전략은 현재 상승 추세에 있는 종목을 선별하고, 시장 환경이 좋을 때만 진입하는 방식입니다. 과거 데이터 기반의 시뮬레이션이며, 미래 수익을 보장하지 않습니다.
+### 💡 전략 설계 논리
+20일 신고가 돌파는 단기 매물대를 모두 소화했다는 강력한 신호이며, 여기에 상대 거래대금 폭증을 결합하여 자생적 수급이 붙은 '진짜 돌파' 종목에 올라타는 추세 추종 매매임.
+
+### 🛠️ 핵심 설정 이유
+- **ENTRY**: `20일신고가` 및 `상대거래대금 2.0`으로 거래량이 실린 확실한 주도주 포착.
+- **RISK (REGIME)**: `유니버스MA20상회비율` 체크로 시장의 단기 에너지가 충분한 하락장 소나기를 피함.
+- **EXIT**: `ATR 1.5배`의 타이트한 손절 및 `최대보유 10일` 설정으로 민첩한 리스크 관리 및 자금 회전 극대화.
+
+이것은 하나의 논리적 템플릿일 뿐이며, 반드시 백테스트를 통해 직접 검증해야 합니다.
 
 ```json
 {
-  "name": "모멘텀 추세 추종 전략",
-  "description": "이평선 위의 종목 중 모멘텀 상위 구간만 선별, 하락장 레짐 필터 적용",
-  "scope": {
-    "universeMarkets": ["KOSPI", "KOSDAQ"]
-  },
+  "name": "강력 단기 돌파 전략",
+  "description": "20일 신고가 돌파 및 단기 순환매 포착",
+  "scope": { "universeMarkets": ["KOSPI", "KOSDAQ"] },
   "rulesBySection": {
     "entry": [
-      { "section": "entry", "expression": "시가총액 >= 300000000000", "enabled": true },
-      { "section": "entry", "expression": "20일평균거래대금 >= 2000000000", "enabled": true },
-      { "section": "entry", "expression": "관리종목 제외 = 1", "enabled": true },
-      { "section": "entry", "expression": "거래정지 제외 = 1", "enabled": true }
+      { "section": "entry", "expression": "20일중앙값거래대금 >= 2000000000", "enabled": true }
     ],
     "ranking": [
-      { "section": "ranking", "expression": "종가 > MA60", "enabled": true },
-      { "section": "ranking", "expression": "모멘텀점수 >= 70", "enabled": true }
+      { "section": "ranking", "expression": "20일신고가돌파 = 1", "enabled": true },
+      { "section": "ranking", "expression": "상대거래대금10 >= 2.0", "enabled": true }
     ],
     "risk": [
-      { "section": "risk", "expression": "코스피지수 > MA120", "enabled": true },
-      { "section": "risk", "expression": "VIX < 25", "enabled": true }
+      { "section": "risk", "expression": "유니버스MA20상회비율 >= 0.60", "enabled": true }
     ],
     "execution": [
-      { "section": "execution", "expression": "최대보유비중 = 0.10", "enabled": true },
-      { "section": "execution", "expression": "일일신규매수최대 = 3", "enabled": true }
+      { "section": "execution", "expression": "1회리스크비중 = 0.01", "enabled": true },
+      { "section": "execution", "expression": "최대보유비중 = 0.15", "enabled": true },
+      { "section": "execution", "expression": "일일신규매수최대 = 5", "enabled": true },
+      { "section": "execution", "expression": "포지션가치/5일평균거래대금 <= 0.03", "enabled": true },
+      { "section": "execution", "expression": "업종당최대보유종목수 = 3", "enabled": true }
     ],
     "exit": [
-      { "section": "exit", "expression": "손절폭 = 2 * ATR14", "enabled": true },
-      { "section": "exit", "expression": "종가 < MA20 (2일연속)", "enabled": true }
+      { "section": "exit", "expression": "손절폭 = 1.5 * ATR14", "enabled": true },
+      { "section": "exit", "expression": "종가 < MA10 (1일연속)", "enabled": true },
+      { "section": "exit", "expression": "최대보유일수 = 10", "enabled": true }
     ]
+  },
+  "buyPriority": {
+    "primaryCode": "momentum-score",
+    "primaryDirection": "DESC",
+    "secondaryCode": "relative-trade-value",
+    "secondaryDirection": "DESC"
   }
 }
 ```
 
----
-
-## 예시 2: 안정형 가치 투자 전략
-
-**사용자 요청**: "안전하고 보수적인 전략을 원해. 배당주 위주로."
-
+### 예시 2: 보수적 대형주 가치 전략
+**사용자 요청**: "하락장이 무서워. 우량주 위주로 안전하게 가고 싶어."
 **AI 응답**:
+**보수적 대형주 가치 전략**
 
-안정형 배당 가치 전략을 제안드립니다. KOSPI 대형주 중심으로 외국인 수급이 양호한 종목을 선별하며, 리스크 관리를 위해 보유 비중을 낮게 유지합니다. 모든 투자에는 원금 손실 가능성이 있습니다.
+### 💡 전략 설계 논리
+장기 경기선(MA120) 상단의 우량주는 펀더멘털적 복원력이 강하므로, 특정 섹터 리스크 전염을 차단하며 장기 추세에 올라탄 안정적 수익 추구함.
+
+### 🛠️ 핵심 설정 이유
+- **UNIVERSE**: `조정종가 1만 원` 하한 설정 및 시총 1조 이상 우량주 위주 종목 선별.
+- **SIZING**: 개별 비중 5% 및 업종당 2개 제한으로 변동성 억제 및 계좌 안정성 확보.
+- **EXIT**: `MA60` 이탈 시 기계적 청산으로 구조적 하락장 진입 시 자산을 선제적으로 보호함.
+
+이것은 하나의 논리적 템플릿일 뿐이며, 반드시 백테스트를 통해 직접 검증해야 합니다.
 
 ```json
 {
-  "name": "안정형 KOSPI 가치 배당 전략",
-  "description": "KOSPI 대형주 중심, 외국인 수급 기반 선별, 낮은 비중으로 리스크 분산",
-  "scope": {
-    "universeMarkets": ["KOSPI"]
+  "name": "대형주 방어 전략",
+  "description": "시총 1조 이상 우량주 위주 안정적 운용",
+  "scope": { 
+    "universeMarkets": ["KOSPI"],
+    "sectorScope": {
+      "majors": ["FINANCE", "MANUFACTURING"],
+      "minors": []
+    }
   },
   "rulesBySection": {
     "entry": [
-      { "section": "entry", "expression": "시가총액 >= 300000000000", "enabled": true },
-      { "section": "entry", "expression": "20일평균거래대금 >= 2000000000", "enabled": true },
-      { "section": "entry", "expression": "관리종목 제외 = 1", "enabled": true },
-      { "section": "entry", "expression": "거래정지 제외 = 1", "enabled": true }
+      { "section": "entry", "expression": "조정종가 >= 10000", "enabled": true }
     ],
     "ranking": [
-      { "section": "ranking", "expression": "외국인순매수(5일) >= 0.05", "enabled": true }
-    ],
-    "risk": [
-      { "section": "risk", "expression": "코스피지수 > MA120", "enabled": true },
-      { "section": "risk", "expression": "레짐통과개수 >= 2", "enabled": true }
-    ],
-    "execution": [
-      { "section": "execution", "expression": "최대보유비중 = 0.10", "enabled": true },
-      { "section": "execution", "expression": "1회리스크비중 = 0.005", "enabled": true }
-    ],
-    "exit": [
-      { "section": "exit", "expression": "최대보유일수 = 20", "enabled": true },
-      { "section": "exit", "expression": "레짐이탈 3일 = 전량청산", "enabled": true }
-    ]
-  }
-}
-```
-
----
-
-## 예시 3: 시장 레짐 필터 중심 방어 전략
-
-**사용자 요청**: "하락장에서 손실을 최소화하는 전략이 있을까?"
-
-**AI 응답**:
-
-복합 레짐 필터를 적극 활용한 방어형 전략을 제안드립니다. 여러 시장 환경 지표가 동시에 통과될 때만 진입하여 하락장 노출을 최소화합니다. 단, 필터가 강할수록 진입 빈도가 낮아질 수 있습니다.
-
-```json
-{
-  "name": "복합 레짐 방어 전략",
-  "description": "지수/VIX/환율 3중 레짐 필터 통과 시에만 진입, 빠른 손절로 하락장 방어",
-  "scope": {
-    "universeMarkets": ["KOSPI"]
-  },
-  "rulesBySection": {
-    "entry": [
-      { "section": "entry", "expression": "시가총액 >= 300000000000", "enabled": true },
-      { "section": "entry", "expression": "20일평균거래대금 >= 2000000000", "enabled": true },
-      { "section": "entry", "expression": "관리종목 제외 = 1", "enabled": true },
-      { "section": "entry", "expression": "거래정지 제외 = 1", "enabled": true }
-    ],
-    "ranking": [
+      { "section": "ranking", "expression": "종가 > MA120", "enabled": true },
       { "section": "ranking", "expression": "MA20 > MA60", "enabled": true }
     ],
     "risk": [
-      { "section": "risk", "expression": "코스피지수 > MA120", "enabled": true },
-      { "section": "risk", "expression": "VIX < 25", "enabled": true },
-      { "section": "risk", "expression": "USDKRW < MA60", "enabled": true },
-      { "section": "risk", "expression": "레짐통과개수 >= 2", "enabled": true }
+      { "section": "risk", "expression": "유니버스MA60상회비율 >= 0.55", "enabled": true },
+      { "section": "risk", "expression": "업종평균60일수익률 >= 0.05", "enabled": true }
     ],
     "execution": [
-      { "section": "execution", "expression": "최대보유비중 = 0.10", "enabled": true },
-      { "section": "execution", "expression": "1회리스크비중 = 0.005", "enabled": true }
+      { "section": "execution", "expression": "1회리스크비중 = 0.005", "enabled": true },
+      { "section": "execution", "expression": "최대보유비중 = 0.05", "enabled": true },
+      { "section": "execution", "expression": "일일신규매수최대 = 2", "enabled": true },
+      { "section": "execution", "expression": "포지션가치/60일평균거래대금 <= 0.01", "enabled": true },
+      { "section": "execution", "expression": "업종당최대보유종목수 = 2", "enabled": true }
     ],
     "exit": [
-      { "section": "exit", "expression": "손절폭 = 2 * ATR14", "enabled": true },
-      { "section": "exit", "expression": "레짐이탈 3일 = 전량청산", "enabled": true }
+      { "section": "exit", "expression": "손절폭 = 2 * ATR20", "enabled": true },
+      { "section": "exit", "expression": "종가 < MA60 (3일연속)", "enabled": true },
+      { "section": "exit", "expression": "최대보유일수 = 60", "enabled": true }
     ]
+  },
+  "buyPriority": {
+    "primaryCode": "median-trade-value-20",
+    "primaryDirection": "DESC",
+    "secondaryCode": "pbr",
+    "secondaryDirection": "ASC"
   }
 }
 ```
-
 ---
-
-## ⚠️ 전략 추천 시 주의사항
-
-1. 위 예시의 `expression` 값은 `Service_Guide.md` 섹션 5의 목록에서만 선택해야 합니다.
-2. expression 값을 임의로 조합하거나 새로 만들지 마세요.
-3. 빈 섹션은 반드시 빈 배열(`[]`)로 작성하세요.
-4. 전략 설명(description)은 100자 이내로 간결하게 작성하세요.
+**⚠️ AI 주의**: 필터 수치 변경 시 반드시 `Service_Guide.md` 라이브러리의 **Presets 범위**를 확인하고, **expression의 오타(띄어쓰기 등)**가 없도록 각별히 유의하세요.

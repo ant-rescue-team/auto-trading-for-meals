@@ -22,7 +22,9 @@ export const createEmptyBuyPriorityConfig = (): StrategyBuyPriorityConfig => ({
   secondaryDirection: DEFAULT_BUY_PRIORITY_DIRECTION,
 });
 
-export const toBuyPriorityTemplateOption = (item: BuyPriorityTemplateJson): BuyPriorityTemplateOption => ({
+export const toBuyPriorityTemplateOption = (
+  item: BuyPriorityTemplateJson,
+): BuyPriorityTemplateOption => ({
   id: item.id,
   summaryName: item.summaryName,
   detailDescription: item.detailDescription,
@@ -37,7 +39,9 @@ export const getDefaultBuyPriorityConfig = (
   options: BuyPriorityTemplateOption[],
 ): StrategyBuyPriorityConfig => {
   const primary = options.find((option) => option.defaultPrimary) ?? options[0];
-  const secondary = options.find((option) => option.defaultSecondary) ?? options.find((option) => option.id !== primary?.id);
+  const secondary =
+    options.find((option) => option.defaultSecondary) ??
+    options.find((option) => option.id !== primary?.id);
   return {
     primaryCode: primary?.id ?? null,
     primaryDirection: primary?.defaultDirection ?? DEFAULT_BUY_PRIORITY_DIRECTION,
@@ -52,10 +56,20 @@ export const normalizeBuyPriorityConfig = (
 ): StrategyBuyPriorityConfig => {
   const defaults = getDefaultBuyPriorityConfig(options);
   const validIds = new Set(options.map((option) => option.id));
-  const primaryCode = value?.primaryCode && validIds.has(value.primaryCode) ? value.primaryCode : defaults.primaryCode;
-  const secondaryCode = value?.secondaryCode && validIds.has(value.secondaryCode) && value.secondaryCode !== primaryCode
-    ? value.secondaryCode
-    : (defaults.secondaryCode !== primaryCode ? defaults.secondaryCode : null);
+  const primaryCode =
+    value?.primaryCode && validIds.has(value.primaryCode)
+      ? value.primaryCode
+      : defaults.primaryCode;
+  const secondaryCode =
+    value && 'secondaryCode' in value
+      ? value.secondaryCode &&
+        validIds.has(value.secondaryCode) &&
+        value.secondaryCode !== primaryCode
+        ? value.secondaryCode
+        : null
+      : defaults.secondaryCode !== primaryCode
+        ? defaults.secondaryCode
+        : null;
 
   return {
     primaryCode,
@@ -69,8 +83,10 @@ export const formatBuyPrioritySummary = (
   config: StrategyBuyPriorityConfig,
   options: BuyPriorityTemplateOption[],
 ): string => {
-  const findLabel = (code: string | null) => options.find((option) => option.id === code)?.summaryName;
-  const toDirectionLabel = (direction: 'DESC' | 'ASC') => (direction === 'DESC' ? '높은 순' : '낮은 순');
+  const findLabel = (code: string | null) =>
+    options.find((option) => option.id === code)?.summaryName;
+  const toDirectionLabel = (direction: 'DESC' | 'ASC') =>
+    direction === 'DESC' ? '높은 순' : '낮은 순';
   const primaryLabel = findLabel(config.primaryCode);
   if (!primaryLabel) return '우선순위 미설정';
   const primary = `${primaryLabel} ${toDirectionLabel(config.primaryDirection)}`;
@@ -96,9 +112,9 @@ export const sections: Section[] = ['entry', 'ranking', 'risk', 'execution', 'ex
 export const sectionMaxFilters: Record<Section, number> = {
   entry: 4,
   ranking: 3,
-  risk: 3,
-  execution: 3,
-  exit: 3,
+  risk: 2,
+  execution: 5,
+  exit: 4,
 };
 
 export const sectionCardTone: Record<Section, SectionCardTone> = {
@@ -166,9 +182,13 @@ export const emptyStrategy = (): StrategyMap => ({
 
 export const makeId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
-export const getNodeKey = (dataId: string, section: Section, idx: number) => `${dataId}:${section}:${idx}`;
+export const getNodeKey = (dataId: string, section: Section, idx: number) =>
+  `${dataId}:${section}:${idx}`;
 
-export const createEmptyFilterTemplateOptionsBySection = (): Record<Section, FilterTemplateOption[]> => ({
+export const createEmptyFilterTemplateOptionsBySection = (): Record<
+  Section,
+  FilterTemplateOption[]
+> => ({
   entry: [],
   ranking: [],
   risk: [],
@@ -209,9 +229,7 @@ export const groupFilterTemplateOptionsBySection = (
   templates: FilterTemplateJson[],
 ): Record<Section, FilterTemplateOption[]> =>
   sections.reduce((acc, section) => {
-    acc[section] = templates
-      .filter((item) => item.section === section)
-      .map(toFilterTemplateOption);
+    acc[section] = templates.filter((item) => item.section === section).map(toFilterTemplateOption);
     return acc;
   }, createEmptyFilterTemplateOptionsBySection());
 
@@ -229,7 +247,11 @@ export const formatKoreanLine = (line: string, options: FilterTemplateOption[] =
     const matchingOpt = options.find((opt) => sanitize(opt.line) === sanitize(line));
     if (matchingOpt) return matchingOpt.title;
   }
-  let formatted = line.replace(/>=/g, '≥').replace(/<=/g, '≤').replace(/!=/g, '≠').replace(/==/g, '=');
+  let formatted = line
+    .replace(/>=/g, '≥')
+    .replace(/<=/g, '≤')
+    .replace(/!=/g, '≠')
+    .replace(/==/g, '=');
   formatted = formatted.replace(/\b\d+(?:\.\d+)?\b/g, (match) => {
     const num = Number(match);
     if (isNaN(num)) return match;

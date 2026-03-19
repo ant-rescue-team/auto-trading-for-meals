@@ -27,9 +27,13 @@ import {
   mapBuyPriorityTemplates,
   makeId,
   normalizeBuyPriorityConfig,
+  sectionMaxFilters,
   sections,
 } from '@/domains/strategy/constants';
-import { fetchStrategyWorkspace, saveStrategyWorkspace } from '@/domains/strategy/api/strategyWorkspaceApi';
+import {
+  fetchStrategyWorkspace,
+  saveStrategyWorkspace,
+} from '@/domains/strategy/api/strategyWorkspaceApi';
 import {
   DEFAULT_STRATEGY_WORKSPACE,
   fromStrategyWorkspaceJson,
@@ -48,6 +52,8 @@ import {
   StrategyTarget,
   UniverseMarket,
 } from '@/domains/strategy/types';
+import { ChatbotContainer } from '@/domains/strategy/components/chatbot/ChatbotContainer';
+import { RecommendedStrategy, ChatbotRule } from '@/domains/strategy/api/chatbotApi';
 
 type DataScope = Pick<DataBlock, 'universeMarkets' | 'sectorScope'>;
 const NUMBER_REGEX = /-?\d+(?:\.\d+)?/g;
@@ -77,14 +83,27 @@ const cloneSectorScope = (scope: DataBlock['sectorScope']): DataBlock['sectorSco
   sectors: scope.sectors.map((item) => ({ ...item })),
 });
 
+const convertApiSectorScope = (
+  apiScope:
+    | { majors: string[]; minors: { sectorMajor: string; sectorMinor: string }[] }
+    | undefined,
+): DataBlock['sectorScope'] => ({
+  majors: apiScope?.majors ?? [],
+  sectors: (apiScope?.minors ?? []).map(({ sectorMajor, sectorMinor }) => ({
+    sectorMajor,
+    sector: sectorMinor,
+  })),
+});
+
 const normalizeDataBlockBuyPriority = (
   block: DataBlock,
   options: BuyPriorityTemplateOption[],
 ): DataBlock => ({
   ...block,
-  buyPriority: options.length > 0
-    ? normalizeBuyPriorityConfig(block.buyPriority, options)
-    : createEmptyBuyPriorityConfig(),
+  buyPriority:
+    options.length > 0
+      ? normalizeBuyPriorityConfig(block.buyPriority, options)
+      : createEmptyBuyPriorityConfig(),
 });
 
 const extractNumbers = (line: string): string[] => {
@@ -101,13 +120,20 @@ const cloneRule = (rule: StrategyRuleValue): StrategyRuleValue => ({
   params: rule.params.map((param) => ({ ...param })),
 });
 
-const cloneRuleParamsFromExpression = (expression: string): StrategyRuleParamValue[] =>
-  extractNumbers(expression).map((value, index) => ({
+const cloneRuleParamsFromTemplate = (
+  expression: string,
+  template: FilterTemplateOption,
+): StrategyRuleParamValue[] => {
+  const allNumbers = extractNumbers(expression);
+  const paramNumbers = allNumbers.slice(-template.parameterCount);
+
+  return paramNumbers.map((value, index) => ({
     order: index + 1,
     key: `param${index + 1}`,
     type: 'number',
     value: Number(value),
   }));
+};
 
 const createRuleFromTemplate = (
   section: Section,
@@ -119,7 +145,7 @@ const createRuleFromTemplate = (
   order: 0,
   templateCode: option.id,
   expression,
-  params: cloneRuleParamsFromExpression(expression),
+  params: cloneRuleParamsFromTemplate(expression, option),
   enabled: true,
 });
 
@@ -152,7 +178,9 @@ const normalizeSectionRules = (
         params:
           rule.params.length > 0
             ? rule.params.map((param) => ({ ...param }))
-            : cloneRuleParamsFromExpression(rule.expression),
+            : matchedOption
+              ? cloneRuleParamsFromTemplate(rule.expression, matchedOption)
+              : [],
         enabled: rule.enabled ?? true,
       };
     })
@@ -186,8 +214,12 @@ const applyCatalogDefaultsToStrategyMap = (
     next[section] = existing
       .map((rule, index) => ({ ...rule, order: index + 1 }))
       .sort((left, right) => {
-        const leftIndex = left.templateCode ? optionOrder.get(left.templateCode) ?? Number.MAX_SAFE_INTEGER : Number.MAX_SAFE_INTEGER;
-        const rightIndex = right.templateCode ? optionOrder.get(right.templateCode) ?? Number.MAX_SAFE_INTEGER : Number.MAX_SAFE_INTEGER;
+        const leftIndex = left.templateCode
+          ? (optionOrder.get(left.templateCode) ?? Number.MAX_SAFE_INTEGER)
+          : Number.MAX_SAFE_INTEGER;
+        const rightIndex = right.templateCode
+          ? (optionOrder.get(right.templateCode) ?? Number.MAX_SAFE_INTEGER)
+          : Number.MAX_SAFE_INTEGER;
         if (leftIndex !== rightIndex) return leftIndex - rightIndex;
         return left.order - right.order;
       })
@@ -276,7 +308,9 @@ export default function StrategyBuilderPage() {
   const [isBatchBacktestSubmitting, setIsBatchBacktestSubmitting] = useState(false);
   const [resultBacktestId, setResultBacktestId] = useState<string | null>(null);
   const [resultStrategyLabel, setResultStrategyLabel] = useState<string | null>(null);
-  const [resultBacktestTiming, setResultBacktestTiming] = useState<StrategyBacktestTiming | null>(null);
+  const [resultBacktestTiming, setResultBacktestTiming] = useState<StrategyBacktestTiming | null>(
+    null,
+  );
   const [lastBatchRunSummary, setLastBatchRunSummary] = useState<string | null>(null);
   const [strategyLimitNotice, setStrategyLimitNotice] = useState<string | null>(null);
   const [backtestParams, setBacktestParams] = useState<BatchBacktestParams>(
@@ -309,7 +343,10 @@ export default function StrategyBuilderPage() {
   const effectiveStrategies = useMemo(
     () =>
       Object.fromEntries(
-        Object.entries(strategies).map(([dataId, map]) => [dataId, sanitizeBacktestOwnedLines(map)]),
+        Object.entries(strategies).map(([dataId, map]) => [
+          dataId,
+          sanitizeBacktestOwnedLines(map),
+        ]),
       ) as Record<string, StrategyMap>,
     [strategies],
   );
@@ -340,7 +377,11 @@ export default function StrategyBuilderPage() {
         const nextSectionPolicies = catalog
           ? groupSectionPoliciesBySection(catalog.sectionPolicies)
           : createDefaultSectionPolicies();
-        setDataBlocks(loadedState.dataBlocks.map((block) => normalizeDataBlockBuyPriority(block, nextBuyPriorityOptions)));
+        setDataBlocks(
+          loadedState.dataBlocks.map((block) =>
+            normalizeDataBlockBuyPriority(block, nextBuyPriorityOptions),
+          ),
+        );
         setStrategies(
           Object.fromEntries(
             Object.entries(loadedState.strategies).map(([dataId, strategy]) => [
@@ -457,32 +498,52 @@ export default function StrategyBuilderPage() {
       }
       return { ...prev, [selectedDataId]: nextStrategy };
     });
-  }, [activeItem, filterTemplateOptionsBySection, isWorkspaceLoading, selectedData, selectedDataId]);
+  }, [
+    activeItem,
+    filterTemplateOptionsBySection,
+    isWorkspaceLoading,
+    selectedData,
+    selectedDataId,
+  ]);
 
   const setViewportRef = useCallback((dataId: string, el: HTMLDivElement | null) => {
     viewportRefMap.current[dataId] = el;
   }, []);
 
-  const focusSectionInCanvas = useCallback((dataId: string, section: Section): boolean => {
-    const viewport = viewportRefMap.current[dataId];
-    const node = viewport?.querySelector(`[data-node-section="${section}"]`) as HTMLElement | null;
-    if (!viewport || !node) return false;
-    const targetLeft = node.offsetLeft * canvasZoom - (viewport.clientWidth - node.offsetWidth * canvasZoom) / 2;
-    const targetTop = node.offsetTop * canvasZoom - (viewport.clientHeight - node.offsetHeight * canvasZoom) / 2;
-    viewport.scrollTo({ left: Math.max(0, targetLeft), top: Math.max(0, targetTop), behavior: 'smooth' });
-    return true;
-  }, [canvasZoom]);
+  const focusSectionInCanvas = useCallback(
+    (dataId: string, section: Section): boolean => {
+      const viewport = viewportRefMap.current[dataId];
+      const node = viewport?.querySelector(
+        `[data-node-section="${section}"]`,
+      ) as HTMLElement | null;
+      if (!viewport || !node) return false;
+      const targetLeft =
+        node.offsetLeft * canvasZoom - (viewport.clientWidth - node.offsetWidth * canvasZoom) / 2;
+      const targetTop =
+        node.offsetTop * canvasZoom - (viewport.clientHeight - node.offsetHeight * canvasZoom) / 2;
+      viewport.scrollTo({
+        left: Math.max(0, targetLeft),
+        top: Math.max(0, targetTop),
+        behavior: 'smooth',
+      });
+      return true;
+    },
+    [canvasZoom],
+  );
 
-  const focusSectionInCanvasWithRetry = useCallback((dataId: string, section: Section, retries = 3) => {
-    let remaining = retries;
-    const tryFocus = () => {
-      const didFocus = focusSectionInCanvas(dataId, section);
-      if (didFocus || remaining <= 0) return;
-      remaining -= 1;
-      window.requestAnimationFrame(tryFocus);
-    };
-    tryFocus();
-  }, [focusSectionInCanvas]);
+  const focusSectionInCanvasWithRetry = useCallback(
+    (dataId: string, section: Section, retries = 3) => {
+      let remaining = retries;
+      const tryFocus = () => {
+        const didFocus = focusSectionInCanvas(dataId, section);
+        if (didFocus || remaining <= 0) return;
+        remaining -= 1;
+        window.requestAnimationFrame(tryFocus);
+      };
+      tryFocus();
+    },
+    [focusSectionInCanvas],
+  );
 
   const createDataBlock = () => {
     const hasCreatingStrategy = dataBlocks.some((b) => !b.hasCompletedOnce);
@@ -523,9 +584,10 @@ export default function StrategyBuilderPage() {
         isCompleted: false,
         hasCompletedOnce: false,
         editingSection: null,
-        buyPriority: buyPriorityOptions.length > 0
-          ? getDefaultBuyPriorityConfig(buyPriorityOptions)
-          : createEmptyBuyPriorityConfig(),
+        buyPriority:
+          buyPriorityOptions.length > 0
+            ? getDefaultBuyPriorityConfig(buyPriorityOptions)
+            : createEmptyBuyPriorityConfig(),
       },
     ]);
     setStrategies((prev) => ({
@@ -565,20 +627,29 @@ export default function StrategyBuilderPage() {
 
   const applyTemplateLine = (dataId: string, section: Section, option: FilterTemplateOption) => {
     const base = cloneStrategyMap(strategies[dataId] ?? emptyStrategy());
-    const currentRules = normalizeSectionRules(section, base[section], filterTemplateOptionsBySection[section] ?? []);
+    const currentRules = normalizeSectionRules(
+      section,
+      base[section],
+      filterTemplateOptionsBySection[section] ?? [],
+    );
     if (currentRules.some((rule) => rule.templateCode === option.id)) return;
 
     const policy = sectionPolicies[section];
     const conflictingRule = option.exclusiveGroup
       ? currentRules.find((rule) => {
-          const matchedOption = matchTemplateOption(rule, filterTemplateOptionsBySection[section] ?? []);
+          const matchedOption = matchTemplateOption(
+            rule,
+            filterTemplateOptionsBySection[section] ?? [],
+          );
           return matchedOption?.exclusiveGroup === option.exclusiveGroup;
         })
       : undefined;
 
     let nextSectionRules = currentRules;
     if (conflictingRule?.templateCode) {
-      nextSectionRules = nextSectionRules.filter((rule) => rule.templateCode !== conflictingRule.templateCode);
+      nextSectionRules = nextSectionRules.filter(
+        (rule) => rule.templateCode !== conflictingRule.templateCode,
+      );
     }
 
     const maxSelectable = policy?.maxSelectable ?? Number.MAX_SAFE_INTEGER;
@@ -600,78 +671,98 @@ export default function StrategyBuilderPage() {
     const trimmed = nextExpression.trim();
     if (!trimmed) return;
     const base = cloneStrategyMap(strategies[dataId] ?? emptyStrategy());
-    const currentRules = normalizeSectionRules(section, base[section], filterTemplateOptionsBySection[section] ?? []);
+    const currentRules = normalizeSectionRules(
+      section,
+      base[section],
+      filterTemplateOptionsBySection[section] ?? [],
+    );
     const targetIndex = currentRules.findIndex((rule) => rule.templateCode === templateCode);
     if (targetIndex < 0) return;
 
+    const matched = (filterTemplateOptionsBySection[section] ?? []).find(
+      (o) => o.id === currentRules[targetIndex].templateCode,
+    );
     currentRules[targetIndex] = {
       ...currentRules[targetIndex],
       expression: trimmed,
-      params: cloneRuleParamsFromExpression(trimmed),
+      params: matched ? cloneRuleParamsFromTemplate(trimmed, matched) : [],
     };
 
     const next: StrategyMap = sanitizeBacktestOwnedLines({ ...base, [section]: currentRules });
     setStrategies((prev) => ({ ...prev, [dataId]: next }));
   };
 
-  const removeTemplateLine = useCallback((dataId: string, section: Section, templateCode: string) => {
-    setStrategies((prev) => {
-      const base = cloneStrategyMap(prev[dataId] ?? emptyStrategy());
-      const matchedOption = (filterTemplateOptionsBySection[section] ?? []).find((option) => option.id === templateCode);
-      if (matchedOption?.locked) {
-        return prev;
-      }
-      const nextSectionRules = base[section].filter((rule) => rule.templateCode !== templateCode);
-      const next: StrategyMap = sanitizeBacktestOwnedLines({ ...base, [section]: nextSectionRules });
-      return { ...prev, [dataId]: next };
-    });
-    setDataBlocks((prev) =>
-      prev.map((item) =>
-        item.id === dataId
-          ? {
-              ...item,
-              mode: 'custom',
-              isCompleted: false,
-              editingSection: section,
-            }
-          : item,
-      ),
-    );
-    setSelectedDataId(dataId);
-    setActiveItem(section);
-    window.requestAnimationFrame(() => {
-      focusSectionInCanvasWithRetry(dataId, section);
-    });
-  }, [filterTemplateOptionsBySection, focusSectionInCanvasWithRetry]);
+  const removeTemplateLine = useCallback(
+    (dataId: string, section: Section, templateCode: string) => {
+      setStrategies((prev) => {
+        const base = cloneStrategyMap(prev[dataId] ?? emptyStrategy());
+        const matchedOption = (filterTemplateOptionsBySection[section] ?? []).find(
+          (option) => option.id === templateCode,
+        );
+        if (matchedOption?.locked) {
+          return prev;
+        }
+        const nextSectionRules = base[section].filter((rule) => rule.templateCode !== templateCode);
+        const next: StrategyMap = sanitizeBacktestOwnedLines({
+          ...base,
+          [section]: nextSectionRules,
+        });
+        return { ...prev, [dataId]: next };
+      });
+      setDataBlocks((prev) =>
+        prev.map((item) =>
+          item.id === dataId
+            ? {
+                ...item,
+                mode: 'custom',
+                isCompleted: false,
+                editingSection: section,
+              }
+            : item,
+        ),
+      );
+      setSelectedDataId(dataId);
+      setActiveItem(section);
+      window.requestAnimationFrame(() => {
+        focusSectionInCanvasWithRetry(dataId, section);
+      });
+    },
+    [filterTemplateOptionsBySection, focusSectionInCanvasWithRetry],
+  );
 
-  const completeStrategy = useCallback((dataId: string) => {
-    const targetStrategy = applyCatalogDefaultsToStrategyMap(
-      cloneStrategyMap(strategies[dataId] ?? emptyStrategy()),
-      filterTemplateOptionsBySection,
-    );
-    const isComplete = sections.every((section) =>
-      isSectionSatisfied(targetStrategy[section], sectionPolicies[section]),
-    );
-    if (!isComplete) return;
-    setDataBlocks((prev) =>
-      prev.map((item) =>
-        item.id === dataId
-          ? {
-              ...item,
-              mode: 'preset',
-              isCompleted: true,
-              hasCompletedOnce: true,
-              editingSection: null,
-            }
-          : item,
-      ),
-    );
-  }, [filterTemplateOptionsBySection, sectionPolicies, strategies]);
+  const completeStrategy = useCallback(
+    (dataId: string) => {
+      const targetStrategy = applyCatalogDefaultsToStrategyMap(
+        cloneStrategyMap(strategies[dataId] ?? emptyStrategy()),
+        filterTemplateOptionsBySection,
+      );
+      const isComplete = sections.every((section) =>
+        isSectionSatisfied(targetStrategy[section], sectionPolicies[section]),
+      );
+      if (!isComplete) return;
+      setDataBlocks((prev) =>
+        prev.map((item) =>
+          item.id === dataId
+            ? {
+                ...item,
+                mode: 'preset',
+                isCompleted: true,
+                hasCompletedOnce: true,
+                editingSection: null,
+              }
+            : item,
+        ),
+      );
+    },
+    [filterTemplateOptionsBySection, sectionPolicies, strategies],
+  );
 
   const updateStrategyName = (id: string, strategyName: string) => {
     setDataBlocks((prev) =>
       prev.map((block) =>
-        block.id === id ? { ...block, strategyName, mode: 'custom', isCompleted: false, editingSection: null } : block,
+        block.id === id
+          ? { ...block, strategyName, mode: 'custom', isCompleted: false, editingSection: null }
+          : block,
       ),
     );
   };
@@ -679,7 +770,9 @@ export default function StrategyBuilderPage() {
   const updateDataSummary = (id: string, summary: string) => {
     setDataBlocks((prev) =>
       prev.map((block) =>
-        block.id === id ? { ...block, summary, mode: 'custom', isCompleted: false, editingSection: null } : block,
+        block.id === id
+          ? { ...block, summary, mode: 'custom', isCompleted: false, editingSection: null }
+          : block,
       ),
     );
   };
@@ -704,42 +797,50 @@ export default function StrategyBuilderPage() {
     );
   }, []);
 
-  const updateDataBuyPriority = useCallback((id: string, buyPriority: DataBlock['buyPriority']) => {
-    setDataBlocks((prev) =>
-      prev.map((block) =>
-        block.id === id
-          ? {
-              ...block,
-              buyPriority: normalizeBuyPriorityConfig(buyPriority, buyPriorityOptions),
-              mode: 'custom',
-              isCompleted: false,
-              editingSection: null,
-            }
-          : block,
-      ),
-    );
-  }, [buyPriorityOptions]);
+  const updateDataBuyPriority = useCallback(
+    (id: string, buyPriority: DataBlock['buyPriority']) => {
+      setDataBlocks((prev) =>
+        prev.map((block) =>
+          block.id === id
+            ? {
+                ...block,
+                buyPriority: normalizeBuyPriorityConfig(buyPriority, buyPriorityOptions),
+                mode: 'custom',
+                isCompleted: false,
+                editingSection: null,
+              }
+            : block,
+        ),
+      );
+    },
+    [buyPriorityOptions],
+  );
 
-  const reopenEditMode = useCallback((dataId: string, section?: Section) => {
-    setDataBlocks((prev) =>
-      prev.map((item) =>
-        item.id === dataId
-          ? { ...item, mode: 'custom', isCompleted: false, editingSection: section ?? null }
-          : item,
-      ),
-    );
-    setSelectedDataId(dataId);
-    setActiveItem(section ?? null);
-    if (!section) return;
-    window.requestAnimationFrame(() => {
-      focusSectionInCanvasWithRetry(dataId, section);
-    });
-  }, [focusSectionInCanvasWithRetry]);
+  const reopenEditMode = useCallback(
+    (dataId: string, section?: Section) => {
+      setDataBlocks((prev) =>
+        prev.map((item) =>
+          item.id === dataId
+            ? { ...item, mode: 'custom', isCompleted: false, editingSection: section ?? null }
+            : item,
+        ),
+      );
+      setSelectedDataId(dataId);
+      setActiveItem(section ?? null);
+      if (!section) return;
+      window.requestAnimationFrame(() => {
+        focusSectionInCanvasWithRetry(dataId, section);
+      });
+    },
+    [focusSectionInCanvasWithRetry],
+  );
 
   const enterEditMode = useCallback((dataId: string) => {
     setDataBlocks((prev) =>
       prev.map((item) =>
-        item.id === dataId ? { ...item, mode: 'custom', isCompleted: false, editingSection: null } : item,
+        item.id === dataId
+          ? { ...item, mode: 'custom', isCompleted: false, editingSection: null }
+          : item,
       ),
     );
     setSelectedDataId(dataId);
@@ -784,7 +885,9 @@ export default function StrategyBuilderPage() {
         .filter(
           (block) =>
             block.strategyId != null &&
-            sections.some((section) => (effectiveStrategies[block.id] ?? emptyStrategy())[section].length > 0) &&
+            sections.some(
+              (section) => (effectiveStrategies[block.id] ?? emptyStrategy())[section].length > 0,
+            ) &&
             hasConfiguredTargets(block),
         )
         .map((block) => ({
@@ -839,6 +942,194 @@ export default function StrategyBuilderPage() {
       setIsBatchBacktestSubmitting(false);
     }
   };
+
+  const handleApplyAiStrategy = useCallback(
+    (recommended: RecommendedStrategy, targetAction: 'overwrite' | 'new', targetId?: string) => {
+      let finalTargetId = selectedDataId;
+
+      if (targetAction === 'new') {
+        const hasCreatingStrategy = dataBlocks.some((b) => !b.hasCompletedOnce);
+        if (hasCreatingStrategy) {
+          setStrategyLimitNotice('현재 생성 중인 전략을 먼저 완료해 주세요.');
+          return;
+        }
+        if (dataBlocks.length >= MAX_STRATEGY_COUNT) {
+          setStrategyLimitNotice(`전략은 최대 ${MAX_STRATEGY_COUNT}개까지 생성할 수 있습니다.`);
+          return;
+        }
+        finalTargetId = `strategy-${makeId()}`;
+
+        const scope: DataScope = {
+          universeMarkets:
+            recommended.scope?.universeMarkets?.length > 0
+              ? recommended.scope.universeMarkets
+              : [...DEFAULT_UNIVERSE_MARKETS],
+          sectorScope: convertApiSectorScope(recommended.scope?.sectorScope),
+        };
+
+        setDataBlocks((prev) => [
+          ...prev,
+          {
+            id: finalTargetId!,
+            name: summarizeDataScope(scope),
+            summary: recommended.description || `Universe: ${scope.universeMarkets.join(', ')}`,
+            strategyName: recommended.name || `새 AI 전략`,
+            targetMode: 'universe',
+            universeMarkets: scope.universeMarkets,
+            targets: [],
+            sectorScope: cloneSectorScope(scope.sectorScope),
+            mode: 'custom',
+            isCompleted: false,
+            hasCompletedOnce: false,
+            editingSection: null,
+            buyPriority: recommended.buyPriority
+              ? normalizeBuyPriorityConfig(
+                  {
+                    ...recommended.buyPriority,
+                    secondaryCode: recommended.buyPriority.secondaryCode ?? null,
+                  },
+                  buyPriorityOptions,
+                )
+              : buyPriorityOptions.length > 0
+                ? getDefaultBuyPriorityConfig(buyPriorityOptions)
+                : createEmptyBuyPriorityConfig(),
+          },
+        ]);
+
+        setSelectedDataId(finalTargetId!);
+      } else if (targetAction === 'overwrite' && targetId) {
+        finalTargetId = targetId;
+        setSelectedDataId(finalTargetId!);
+      }
+
+      if (!finalTargetId) return;
+
+      if (targetAction === 'overwrite') {
+        setDataBlocks((prev) =>
+          prev.map((block) =>
+            block.id === finalTargetId
+              ? {
+                  ...block,
+                  universeMarkets:
+                    (recommended.scope?.universeMarkets?.length ?? 0) > 0
+                      ? recommended.scope?.universeMarkets || []
+                      : block.universeMarkets,
+                  sectorScope: recommended.scope?.sectorScope
+                    ? convertApiSectorScope(recommended.scope.sectorScope)
+                    : block.sectorScope,
+                  buyPriority: recommended.buyPriority
+                    ? normalizeBuyPriorityConfig(
+                        {
+                          ...recommended.buyPriority,
+                          secondaryCode: recommended.buyPriority.secondaryCode ?? null,
+                        },
+                        buyPriorityOptions,
+                      )
+                    : block.buyPriority,
+                  mode: 'custom',
+                  isCompleted: false,
+                  name: summarizeDataScope({
+                    universeMarkets:
+                      (recommended.scope?.universeMarkets?.length ?? 0) > 0
+                        ? recommended.scope?.universeMarkets || []
+                        : block.universeMarkets,
+                    sectorScope: recommended.scope?.sectorScope
+                      ? convertApiSectorScope(recommended.scope.sectorScope)
+                      : block.sectorScope,
+                  }),
+                }
+              : block,
+          ),
+        );
+      }
+
+      setStrategies((prev) => {
+        const currentStrategy =
+          targetAction === 'new'
+            ? emptyStrategy()
+            : cloneStrategyMap(prev[finalTargetId!] ?? emptyStrategy());
+        const nextStrategy: StrategyMap = { ...currentStrategy };
+
+        (Object.entries(recommended.rulesBySection) as [Section, ChatbotRule[]][]).forEach(
+          ([section, rules]) => {
+            const targetSection = section as Section;
+            const options = filterTemplateOptionsBySection[targetSection] ?? [];
+
+            const newRules: StrategyRuleValue[] = rules.map(
+              (aiRule: ChatbotRule, index: number) => {
+                const matchedOption = matchTemplateOption(
+                  {
+                    expression: aiRule.expression,
+                    templateCode: null,
+                  } as unknown as StrategyRuleValue,
+                  options,
+                );
+
+                return {
+                  id: `${targetSection}-${matchedOption?.id ?? makeId()}`,
+                  section: targetSection,
+                  order: index + 1,
+                  templateCode: matchedOption?.id ?? null,
+                  expression: aiRule.expression,
+                  params: matchedOption
+                    ? cloneRuleParamsFromTemplate(aiRule.expression, matchedOption)
+                    : [],
+                  enabled: aiRule.enabled,
+                };
+              },
+            );
+
+            nextStrategy[targetSection] = newRules.slice(0, sectionMaxFilters[targetSection]);
+          },
+        );
+
+        return {
+          ...prev,
+          [finalTargetId!]: sanitizeBacktestOwnedLines(nextStrategy),
+        };
+      });
+
+      setWorkspaceSyncNotice('AI 추천 전략이 적용되었습니다.');
+      setTimeout(() => setWorkspaceSyncNotice(null), 3000);
+    },
+    [selectedDataId, filterTemplateOptionsBySection, dataBlocks, buyPriorityOptions],
+  );
+
+  const currentStrategyContext = useMemo(() => {
+    if (!selectedDataId) return undefined;
+    const block = dataBlocks.find((b) => b.id === selectedDataId);
+    if (!block) return undefined;
+
+    const rules = effectiveStrategies[selectedDataId] || emptyStrategy();
+
+    const contextObj = {
+      name: block.strategyName || block.name,
+      scope: {
+        universeMarkets: block.universeMarkets,
+        sectorScope: block.sectorScope,
+      },
+      buyPriority: block.buyPriority,
+      rulesBySection: {
+        entry: rules.entry
+          .filter((r) => r.enabled)
+          .map((r) => ({ section: 'entry', expression: r.expression, enabled: r.enabled })),
+        ranking: rules.ranking
+          .filter((r) => r.enabled)
+          .map((r) => ({ section: 'ranking', expression: r.expression, enabled: r.enabled })),
+        risk: rules.risk
+          .filter((r) => r.enabled)
+          .map((r) => ({ section: 'risk', expression: r.expression, enabled: r.enabled })),
+        execution: rules.execution
+          .filter((r) => r.enabled)
+          .map((r) => ({ section: 'execution', expression: r.expression, enabled: r.enabled })),
+        exit: rules.exit
+          .filter((r) => r.enabled)
+          .map((r) => ({ section: 'exit', expression: r.expression, enabled: r.enabled })),
+      },
+    };
+
+    return JSON.stringify(contextObj, null, 2);
+  }, [selectedDataId, dataBlocks, effectiveStrategies]);
 
   return (
     <div className="flex h-[calc(100vh-3.5rem)] flex-col bg-[#f4f6fb]">
@@ -922,6 +1213,11 @@ export default function StrategyBuilderPage() {
           setResultStrategyLabel(null);
           setResultBacktestTiming(null);
         }}
+      />
+      <ChatbotContainer
+        strategyId={selectedDataId ?? undefined}
+        strategyContext={currentStrategyContext}
+        onApplyStrategy={handleApplyAiStrategy}
       />
     </div>
   );

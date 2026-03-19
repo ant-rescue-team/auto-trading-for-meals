@@ -1,7 +1,6 @@
 package com.atm.domain.chatbot.dto;
 
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -15,7 +14,8 @@ public class ChatbotRequest {
 
     private String message; // START 에서는 null 가능
 
-    @NotNull(message = "strategyId는 필수입니다.")
-    private Long strategyId;
+    private String strategyId;
+
+    private String strategyContext;
 
 }

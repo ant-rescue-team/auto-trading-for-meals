@@ -12,12 +12,12 @@ public class ChatbotSessionManager {
 
     private final ChatbotRedisRepository chatbotRedisRepository;
 
-    public ChatbotContext getOrCreateContext(Long userId, Long strategyId) {
+    public ChatbotContext getOrCreateContext(Long userId, String strategyId) {
         Optional<ChatbotContext> optionalContext = chatbotRedisRepository.findById(userId);
 
         if (optionalContext.isPresent()) {
             ChatbotContext context = optionalContext.get();
-            if (!context.getActiveStrategyId().equals(strategyId)) {
+            if (!strategyId.equals(context.getActiveStrategyId())) {
                 context.switchStrategy(strategyId);
                 return chatbotRedisRepository.save(context);
             }
