@@ -1,4 +1,4 @@
-package com.atm.domain.strategy.dto;
+package com.atm.domain.strategy.dto.payload;
 
 import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonProperty;

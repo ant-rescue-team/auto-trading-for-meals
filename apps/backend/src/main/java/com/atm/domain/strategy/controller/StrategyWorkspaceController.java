@@ -1,8 +1,8 @@
 package com.atm.domain.strategy.controller;
 
-import com.atm.domain.strategy.dto.StrategyWorkspacePayload;
-import com.atm.domain.strategy.dto.StrategyBuyPriorityCatalogResponse;
-import com.atm.domain.strategy.dto.StrategyFilterCatalogResponse;
+import com.atm.domain.strategy.dto.payload.StrategyWorkspacePayload;
+import com.atm.domain.strategy.dto.response.StrategyBuyPriorityCatalogResponse;
+import com.atm.domain.strategy.dto.response.StrategyFilterCatalogResponse;
 import com.atm.domain.strategy.service.StrategyBuyPriorityTemplateService;
 import com.atm.domain.strategy.service.StrategyFilterTemplateService;
 import com.atm.domain.strategy.service.StrategyWorkspaceService;

@@ -26,15 +26,18 @@ const normalizeStartDate = (value: string): string => {
 
 const normalizeRebalanceCycle = (value: string): BatchBacktestParams['rebalanceCycle'] => {
   switch (value?.trim()) {
-    case 'WEEKLY':
-    case '1주':
-      return 'WEEKLY';
-    case 'BIWEEKLY':
-    case '2주':
-      return 'BIWEEKLY';
+    case 'BIMONTHLY':
+    case '2개월':
+      return 'BIMONTHLY';
     case 'QUARTERLY':
     case '3개월':
       return 'QUARTERLY';
+    case 'WEEKLY':
+    case '1주':
+      return 'MONTHLY';
+    case 'BIWEEKLY':
+    case '2주':
+      return 'BIMONTHLY';
     case 'MONTHLY':
     case '1개월':
     default:

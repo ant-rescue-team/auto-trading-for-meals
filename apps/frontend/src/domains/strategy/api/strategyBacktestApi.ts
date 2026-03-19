@@ -14,6 +14,9 @@ export type StrategyBacktestRequestResult = {
   strategyId: number;
   status: string;
   requestedAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  elapsedMs: number | null;
 };
 
 export type StrategyBacktestOverviewResult = {
@@ -47,6 +50,8 @@ export type StrategyBacktestEventsResult = {
   events: Array<{
     eventDate: string;
     eventType: string;
+    triggerCode: string | null;
+    triggerName: string | null;
     cash: number;
     totalAsset: number;
     positions: Array<{

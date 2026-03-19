@@ -1,10 +1,10 @@
 package com.atm.domain.strategy.controller;
 
-import com.atm.domain.strategy.dto.StrategyBacktestRequest;
-import com.atm.domain.strategy.dto.StrategyBacktestRequestResponse;
-import com.atm.domain.strategy.dto.StrategyBacktestEventsResponse;
-import com.atm.domain.strategy.dto.StrategyBacktestOverviewResponse;
-import com.atm.domain.strategy.dto.StrategyBacktestReturnsResponse;
+import com.atm.domain.strategy.dto.request.StrategyBacktestRequest;
+import com.atm.domain.strategy.dto.response.StrategyBacktestEventsResponse;
+import com.atm.domain.strategy.dto.response.StrategyBacktestOverviewResponse;
+import com.atm.domain.strategy.dto.response.StrategyBacktestRequestResponse;
+import com.atm.domain.strategy.dto.response.StrategyBacktestReturnsResponse;
 import com.atm.domain.strategy.service.StrategyBacktestQueryService;
 import com.atm.domain.strategy.service.StrategyBacktestRequestService;
 import com.atm.global.dto.ApiResponse;

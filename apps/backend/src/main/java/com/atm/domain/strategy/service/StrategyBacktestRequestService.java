@@ -2,9 +2,9 @@ package com.atm.domain.strategy.service;
 
 import com.atm.domain.strategy.entity.StrategyBacktest;
 import com.atm.domain.strategy.entity.StrategyDraft;
-import com.atm.domain.strategy.dto.StrategyBacktestRequest;
-import com.atm.domain.strategy.dto.StrategyBacktestRunRequest;
-import com.atm.domain.strategy.dto.StrategyBacktestRequestResponse;
+import com.atm.domain.strategy.dto.request.StrategyBacktestRequest;
+import com.atm.domain.strategy.dto.request.StrategyBacktestRunRequest;
+import com.atm.domain.strategy.dto.response.StrategyBacktestRequestResponse;
 import com.atm.domain.strategy.exception.StrategyErrorCode;
 import com.atm.domain.strategy.repository.StrategyBacktestRepository;
 import com.atm.domain.strategy.repository.StrategyDraftRepository;
@@ -92,6 +92,11 @@ public class StrategyBacktestRequestService {
 
             strategyBacktestSimulationService.simulateOneYear(backtest);
 
+            OffsetDateTime finishedAt = backtest.getFinishedAt();
+            Long elapsedMs = finishedAt != null
+                    ? Duration.between(requestedAt, finishedAt).toMillis()
+                    : null;
+
             log.info("[StrategyBacktest] request accepted userId={} strategyId={} feeRate={} slippageRate={}",
                     user.getId(),
                     runRequest.getStrategyId(),
@@ -103,6 +108,9 @@ public class StrategyBacktestRequestService {
                     .strategyId(runRequest.getStrategyId())
                     .status(backtest.getStatus())
                     .requestedAt(requestedAt.toString())
+                    .startedAt(requestedAt.toString())
+                    .finishedAt(finishedAt != null ? finishedAt.toString() : null)
+                    .elapsedMs(elapsedMs)
                     .build();
         } finally {
             stringRedisTemplate.delete(lockKey);

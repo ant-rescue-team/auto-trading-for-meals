@@ -1,4 +1,4 @@
-package com.atm.domain.strategy.dto;
+package com.atm.domain.strategy.dto.response;
 
 import lombok.Builder;
 import lombok.Getter;
@@ -10,4 +10,7 @@ public class StrategyBacktestRequestResponse {
     private Long strategyId;
     private String status;
     private String requestedAt;
+    private String startedAt;
+    private String finishedAt;
+    private Long elapsedMs;
 }

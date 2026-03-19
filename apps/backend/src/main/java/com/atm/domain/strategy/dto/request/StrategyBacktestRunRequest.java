@@ -1,5 +1,6 @@
-package com.atm.domain.strategy.dto;
+package com.atm.domain.strategy.dto.request;
 
+import com.atm.domain.strategy.dto.StrategyRebalanceCycle;
 import lombok.Builder;
 import lombok.Value;
 

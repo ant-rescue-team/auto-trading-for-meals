@@ -1,4 +1,4 @@
-package com.atm.domain.strategy.dto;
+package com.atm.domain.strategy.dto.response;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import lombok.Builder;
@@ -12,11 +12,14 @@ import java.util.List;
 @Builder
 @Jacksonized
 @JsonIgnoreProperties(ignoreUnknown = true)
-public class StrategyBuyPriorityCatalogResponse {
+public class StrategyFilterCatalogResponse {
 
     @Builder.Default
     int schemaVersion = 1;
 
     @Builder.Default
-    List<StrategyBuyPriorityTemplateItem> templates = new ArrayList<>();
+    List<StrategyFilterSectionPolicyItem> sectionPolicies = new ArrayList<>();
+
+    @Builder.Default
+    List<StrategyFilterTemplateItem> templates = new ArrayList<>();
 }

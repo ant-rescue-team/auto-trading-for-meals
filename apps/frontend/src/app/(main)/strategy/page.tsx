@@ -14,6 +14,7 @@ import {
   BacktestRunParams,
   BatchBacktestParams,
   RebalanceCycle,
+  StrategyBacktestTiming,
 } from '@/domains/strategy/contracts/strategyContract';
 import {
   createEmptyBuyPriorityConfig,
@@ -56,9 +57,8 @@ const DEFAULT_UNIVERSE_MARKETS: UniverseMarket[] = ['KOSPI'];
 const INITIAL_STRATEGY_STATE = fromStrategyWorkspaceJson(DEFAULT_STRATEGY_WORKSPACE);
 const INITIAL_SELECTED_DATA_ID = INITIAL_STRATEGY_STATE.dataBlocks[0]?.id ?? null;
 const REBALANCE_CYCLE_LABELS: Record<RebalanceCycle, string> = {
-  WEEKLY: '1주',
-  BIWEEKLY: '2주',
   MONTHLY: '1개월',
+  BIMONTHLY: '2개월',
   QUARTERLY: '3개월',
 };
 
@@ -276,6 +276,7 @@ export default function StrategyBuilderPage() {
   const [isBatchBacktestSubmitting, setIsBatchBacktestSubmitting] = useState(false);
   const [resultBacktestId, setResultBacktestId] = useState<string | null>(null);
   const [resultStrategyLabel, setResultStrategyLabel] = useState<string | null>(null);
+  const [resultBacktestTiming, setResultBacktestTiming] = useState<StrategyBacktestTiming | null>(null);
   const [lastBatchRunSummary, setLastBatchRunSummary] = useState<string | null>(null);
   const [strategyLimitNotice, setStrategyLimitNotice] = useState<string | null>(null);
   const [backtestParams, setBacktestParams] = useState<BatchBacktestParams>(
@@ -819,10 +820,15 @@ export default function StrategyBuilderPage() {
         maxHoldings: String(params.maxHoldings),
       }));
       setLastBatchRunSummary(
-        `요청 완료: ${target.label} · 전략ID ${result.strategyId} · 상태 ${result.status} · 요청ID ${result.requestId}`,
+        `요청 완료: ${target.label} · 전략ID ${result.strategyId} · 상태 ${result.status} · 요청ID ${result.requestId} · 소요 ${result.elapsedMs ?? '-'}ms`,
       );
       setResultBacktestId(result.requestId);
       setResultStrategyLabel(target.label);
+      setResultBacktestTiming({
+        startedAt: result.startedAt,
+        finishedAt: result.finishedAt,
+        elapsedMs: result.elapsedMs,
+      });
       setIsBatchBacktestOpen(false);
     } catch (error) {
       const message = axios.isAxiosError(error)
@@ -910,9 +916,11 @@ export default function StrategyBuilderPage() {
         isOpen={Boolean(resultBacktestId)}
         backtestId={resultBacktestId}
         strategyLabel={resultStrategyLabel}
+        timing={resultBacktestTiming}
         onClose={() => {
           setResultBacktestId(null);
           setResultStrategyLabel(null);
+          setResultBacktestTiming(null);
         }}
       />
     </div>

@@ -29,6 +29,12 @@ public class StrategyBacktestEvent {
     @Column(name = "event_type", nullable = false, length = 40)
     private String eventType;
 
+    @Column(name = "trigger_code", length = 12)
+    private String triggerCode;
+
+    @Column(name = "trigger_name", length = 120)
+    private String triggerName;
+
     @Column(nullable = false)
     private Long cash;
 
@@ -39,12 +45,16 @@ public class StrategyBacktestEvent {
             StrategyBacktest backtest,
             LocalDate eventDate,
             String eventType,
+            String triggerCode,
+            String triggerName,
             Long cash,
             Long totalAsset
     ) {
         this.backtest = backtest;
         this.eventDate = eventDate;
         this.eventType = eventType;
+        this.triggerCode = triggerCode;
+        this.triggerName = triggerName;
         this.cash = cash;
         this.totalAsset = totalAsset;
     }

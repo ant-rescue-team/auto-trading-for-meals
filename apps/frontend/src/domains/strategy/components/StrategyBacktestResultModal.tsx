@@ -15,13 +15,40 @@ type StrategyBacktestResultModalProps = {
   isOpen: boolean;
   backtestId: string | null;
   strategyLabel?: string | null;
+  timing?: {
+    startedAt: string | null;
+    finishedAt: string | null;
+    elapsedMs: number | null;
+  } | null;
   onClose: () => void;
+};
+
+const formatDateTime = (value: string | null | undefined): string => {
+  if (!value) return '-';
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return parsed.toLocaleString('ko-KR', {
+    hour12: false,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+};
+
+const formatElapsed = (elapsedMs: number | null | undefined): string => {
+  if (elapsedMs == null || elapsedMs < 0) return '-';
+  if (elapsedMs < 1000) return `${elapsedMs}ms`;
+  return `${(elapsedMs / 1000).toFixed(2)}s`;
 };
 
 export function StrategyBacktestResultModal({
   isOpen,
   backtestId,
   strategyLabel,
+  timing,
   onClose,
 }: StrategyBacktestResultModalProps) {
   const [activeTab, setActiveTab] = useState<ResultTab>('overview');
@@ -197,6 +224,9 @@ export function StrategyBacktestResultModal({
             <div className="text-xs text-zinc-400">
               {strategyLabel ? `${strategyLabel} · ` : ''}
               요청ID {backtestId}
+            </div>
+            <div className="mt-1 text-[11px] text-zinc-500">
+              시작 {formatDateTime(timing?.startedAt)} · 종료 {formatDateTime(timing?.finishedAt)} · 소요 {formatElapsed(timing?.elapsedMs)}
             </div>
           </div>
           <button

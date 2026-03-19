@@ -1,4 +1,4 @@
-package com.atm.domain.strategy.dto;
+package com.atm.domain.strategy.dto.response;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import lombok.Builder;

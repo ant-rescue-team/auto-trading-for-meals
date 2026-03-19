@@ -11,9 +11,8 @@ const CAPITAL_OPTIONS = [
 const DEFAULT_CAPITAL = CAPITAL_OPTIONS[0].value;
 const MAX_HOLDINGS_LIMIT = 10;
 const REBALANCE_OPTIONS: Array<{ value: RebalanceCycle; label: string }> = [
-  { value: 'WEEKLY', label: '1주' },
-  { value: 'BIWEEKLY', label: '2주' },
   { value: 'MONTHLY', label: '1개월' },
+  { value: 'BIMONTHLY', label: '2개월' },
   { value: 'QUARTERLY', label: '3개월' },
 ];
 
@@ -30,15 +29,18 @@ const normalizeStartDate = (value: string): string => {
 
 const normalizeRebalanceCycle = (value: string): RebalanceCycle => {
   switch (value?.trim()) {
-    case 'WEEKLY':
-    case '1주':
-      return 'WEEKLY';
-    case 'BIWEEKLY':
-    case '2주':
-      return 'BIWEEKLY';
+    case 'BIMONTHLY':
+    case '2개월':
+      return 'BIMONTHLY';
     case 'QUARTERLY':
     case '3개월':
       return 'QUARTERLY';
+    case 'WEEKLY':
+    case '1주':
+      return 'MONTHLY';
+    case 'BIWEEKLY':
+    case '2주':
+      return 'BIMONTHLY';
     case 'MONTHLY':
     case '1개월':
     default:

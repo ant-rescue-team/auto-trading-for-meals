@@ -140,9 +140,9 @@ const toReadableLineParts = (option: FilterTemplateOption, expression: string): 
     case 'exit-max-hold-days':
       return [textPart('최대 보유일 '), numberPart(0), textPart('일')];
     case 'exit-breakout-failure':
-      return [textPart('돌파 실패 시 '), numberPart(0), textPart('일 내 청산')];
+      return [textPart('진입 후 '), numberPart(0), textPart('일 내 종가가 진입가 아래면 청산')];
     case 'exit-no-progress':
-      return [textPart('진입 후 '), numberPart(0), textPart('일 내 신고가 미갱신 시 청산')];
+      return [textPart('진입 후 '), numberPart(0), textPart('일 내 종가가 진입가를 넘지 못하면 청산')];
     default:
       return splitLineByNumbers(expression.replace(/\s*=\s*1\s*$/, ''));
   }

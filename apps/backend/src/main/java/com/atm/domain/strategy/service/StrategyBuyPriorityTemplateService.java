@@ -1,6 +1,6 @@
 package com.atm.domain.strategy.service;
 
-import com.atm.domain.strategy.dto.StrategyBuyPriorityCatalogResponse;
+import com.atm.domain.strategy.dto.response.StrategyBuyPriorityCatalogResponse;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;

@@ -181,7 +181,7 @@ export const createDefaultSectionPolicies = (): Record<Section, FilterSectionPol
   ranking: { section: 'ranking', selectionMode: 'choose', minSelectable: 1, maxSelectable: 3 },
   risk: { section: 'risk', selectionMode: 'choose', minSelectable: 1, maxSelectable: 2 },
   execution: { section: 'execution', selectionMode: 'required_all', minSelectable: 5, maxSelectable: 5 },
-  exit: { section: 'exit', selectionMode: 'base_plus_optional', minSelectable: 3, maxSelectable: 4 },
+  exit: { section: 'exit', selectionMode: 'base_plus_optional', minSelectable: 2, maxSelectable: 3 },
 });
 
 export const toFilterTemplateOption = (item: FilterTemplateJson): FilterTemplateOption => ({

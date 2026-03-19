@@ -1,5 +1,6 @@
-package com.atm.domain.strategy.dto;
+package com.atm.domain.strategy.dto.request;
 
+import com.atm.domain.strategy.dto.StrategyRebalanceCycle;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotNull;

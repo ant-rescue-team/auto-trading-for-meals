@@ -1,4 +1,4 @@
-package com.atm.domain.strategy.dto;
+package com.atm.domain.strategy.dto.response;
 
 import lombok.Builder;
 import lombok.Getter;
@@ -16,6 +16,8 @@ public class StrategyBacktestEventsResponse {
     public static class EventItem {
         private String eventDate;
         private String eventType;
+        private String triggerCode;
+        private String triggerName;
         private Long cash;
         private Long totalAsset;
         private List<PositionItem> positions;

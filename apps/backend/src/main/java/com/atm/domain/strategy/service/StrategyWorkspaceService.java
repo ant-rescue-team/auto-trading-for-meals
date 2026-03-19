@@ -1,6 +1,6 @@
 package com.atm.domain.strategy.service;
 
-import com.atm.domain.strategy.dto.StrategyWorkspacePayload;
+import com.atm.domain.strategy.dto.payload.StrategyWorkspacePayload;
 import com.atm.domain.strategy.entity.*;
 import com.atm.domain.strategy.exception.StrategyErrorCode;
 import com.atm.domain.strategy.repository.StrategyBacktestDefaultsRepository;

@@ -1,8 +1,8 @@
 package com.atm.domain.strategy.service;
 
-import com.atm.domain.strategy.dto.StrategyBacktestEventsResponse;
-import com.atm.domain.strategy.dto.StrategyBacktestOverviewResponse;
-import com.atm.domain.strategy.dto.StrategyBacktestReturnsResponse;
+import com.atm.domain.strategy.dto.response.StrategyBacktestEventsResponse;
+import com.atm.domain.strategy.dto.response.StrategyBacktestOverviewResponse;
+import com.atm.domain.strategy.dto.response.StrategyBacktestReturnsResponse;
 import com.atm.domain.strategy.entity.StrategyBacktest;
 import com.atm.domain.strategy.entity.StrategyBacktestEvent;
 import com.atm.domain.strategy.entity.StrategyBacktestEventPosition;
@@ -101,6 +101,8 @@ public class StrategyBacktestQueryService {
                         .map(event -> StrategyBacktestEventsResponse.EventItem.builder()
                                 .eventDate(event.getEventDate().toString())
                                 .eventType(event.getEventType())
+                                .triggerCode(event.getTriggerCode())
+                                .triggerName(event.getTriggerName())
                                 .cash(event.getCash())
                                 .totalAsset(event.getTotalAsset())
                                 .positions(positionsByEventId.getOrDefault(event.getId(), List.of()))
