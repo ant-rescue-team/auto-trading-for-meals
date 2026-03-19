@@ -50,22 +50,22 @@ AI는 유저의 **투자 목적**(단기/장기 등)에 맞춰 필터의 **수�
   "description": "20일 신고가 돌파 및 단기 순환매 포착",
   "scope": { "universeMarkets": ["KOSPI", "KOSDAQ"] },
   "rulesBySection": {
+    "universe": [
+      { "section": "universe", "expression": "20일중앙값거래대금 >= 2000000000", "enabled": true }
+    ],
     "entry": [
-      { "section": "entry", "expression": "20일중앙값거래대금 >= 2000000000", "enabled": true }
+      { "section": "entry", "expression": "20일신고가돌파 = 1", "enabled": true },
+      { "section": "entry", "expression": "상대거래대금10 >= 2.0", "enabled": true }
     ],
-    "ranking": [
-      { "section": "ranking", "expression": "20일신고가돌파 = 1", "enabled": true },
-      { "section": "ranking", "expression": "상대거래대금10 >= 2.0", "enabled": true }
+    "regime": [
+      { "section": "regime", "expression": "유니버스MA20상회비율 >= 0.60", "enabled": true }
     ],
-    "risk": [
-      { "section": "risk", "expression": "유니버스MA20상회비율 >= 0.60", "enabled": true }
-    ],
-    "execution": [
-      { "section": "execution", "expression": "1회리스크비중 = 0.01", "enabled": true },
-      { "section": "execution", "expression": "최대보유비중 = 0.15", "enabled": true },
-      { "section": "execution", "expression": "일일신규매수최대 = 5", "enabled": true },
-      { "section": "execution", "expression": "포지션가치/5일평균거래대금 <= 0.03", "enabled": true },
-      { "section": "execution", "expression": "업종당최대보유종목수 = 3", "enabled": true }
+    "sizing": [
+      { "section": "sizing", "expression": "1회리스크비중 = 0.01", "enabled": true },
+      { "section": "sizing", "expression": "최대보유비중 = 0.15", "enabled": true },
+      { "section": "sizing", "expression": "일일신규매수최대 = 5", "enabled": true },
+      { "section": "sizing", "expression": "포지션가치/5일평균거래대금 <= 0.03", "enabled": true },
+      { "section": "sizing", "expression": "업종당최대보유종목수 = 3", "enabled": true }
     ],
     "exit": [
       { "section": "exit", "expression": "손절폭 = 1.5 * ATR14", "enabled": true },
@@ -105,27 +105,27 @@ AI는 유저의 **투자 목적**(단기/장기 등)에 맞춰 필터의 **수�
     "universeMarkets": ["KOSPI"],
     "sectorScope": {
       "majors": ["FINANCE", "MANUFACTURING"],
-      "minors": []
+      "sectors": []
     }
   },
   "rulesBySection": {
+    "universe": [
+      { "section": "universe", "expression": "조정종가 >= 10000", "enabled": true }
+    ],
     "entry": [
-      { "section": "entry", "expression": "조정종가 >= 10000", "enabled": true }
+      { "section": "entry", "expression": "종가 > MA120", "enabled": true },
+      { "section": "entry", "expression": "MA20 > MA60", "enabled": true }
     ],
-    "ranking": [
-      { "section": "ranking", "expression": "종가 > MA120", "enabled": true },
-      { "section": "ranking", "expression": "MA20 > MA60", "enabled": true }
+    "regime": [
+      { "section": "regime", "expression": "유니버스MA60상회비율 >= 0.55", "enabled": true },
+      { "section": "regime", "expression": "업종평균60일수익률 >= 0.05", "enabled": true }
     ],
-    "risk": [
-      { "section": "risk", "expression": "유니버스MA60상회비율 >= 0.55", "enabled": true },
-      { "section": "risk", "expression": "업종평균60일수익률 >= 0.05", "enabled": true }
-    ],
-    "execution": [
-      { "section": "execution", "expression": "1회리스크비중 = 0.005", "enabled": true },
-      { "section": "execution", "expression": "최대보유비중 = 0.05", "enabled": true },
-      { "section": "execution", "expression": "일일신규매수최대 = 2", "enabled": true },
-      { "section": "execution", "expression": "포지션가치/60일평균거래대금 <= 0.01", "enabled": true },
-      { "section": "execution", "expression": "업종당최대보유종목수 = 2", "enabled": true }
+    "sizing": [
+      { "section": "sizing", "expression": "1회리스크비중 = 0.005", "enabled": true },
+      { "section": "sizing", "expression": "최대보유비중 = 0.05", "enabled": true },
+      { "section": "sizing", "expression": "일일신규매수최대 = 2", "enabled": true },
+      { "section": "sizing", "expression": "포지션가치/60일평균거래대금 <= 0.01", "enabled": true },
+      { "section": "sizing", "expression": "업종당최대보유종목수 = 2", "enabled": true }
     ],
     "exit": [
       { "section": "exit", "expression": "손절폭 = 2 * ATR20", "enabled": true },

@@ -2,6 +2,8 @@ package com.atm.domain.strategy.service;
 
 import com.atm.domain.strategy.entity.StrategyDraft;
 import com.atm.domain.strategy.entity.StrategyRule;
+import com.atm.domain.strategy.exception.StrategyErrorCode;
+import com.atm.global.exception.BusinessException;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -25,49 +27,30 @@ public class StrategyExitRuleConfigResolver {
             String templateCode = rule.getTemplateCode() != null ? rule.getTemplateCode().trim() : "";
             switch (templateCode) {
                 case "exit-atr-stop" -> {
-                    double multiplier = 2.0;
-                    int period = 14;
-                    for (var param : rule.getParams()) {
-                        if ("atr_multiplier".equalsIgnoreCase(param.getKey())) {
-                            multiplier = parseDouble(param.getValue(), multiplier);
-                        } else if ("atr_period".equalsIgnoreCase(param.getKey())) {
-                            period = Math.max(1, (int) Math.round(parseDouble(param.getValue(), period)));
-                        }
-                    }
+                    double multiplier = parseRequiredDoubleByOrder(rule, 1);
+                    int period = Math.max(1, (int) Math.round(parseRequiredDoubleByOrder(rule, 2)));
+                    validatePositive(rule, "atr-multiplier", multiplier);
+                    validatePositive(rule, "atr-period", (double) period);
                     atrStop = new StrategyExitRuleEvaluator.ExitAtrStopConfig(multiplier, period);
                 }
                 case "exit-trend-break" -> {
-                    int maPeriod = 20;
-                    int consecutiveDays = 2;
-                    for (var param : rule.getParams()) {
-                        if ("ma_period".equalsIgnoreCase(param.getKey())) {
-                            maPeriod = Math.max(1, (int) Math.round(parseDouble(param.getValue(), maPeriod)));
-                        } else if ("consecutive_days".equalsIgnoreCase(param.getKey())) {
-                            consecutiveDays = Math.max(1, (int) Math.round(parseDouble(param.getValue(), consecutiveDays)));
-                        }
-                    }
+                    int maPeriod = Math.max(1, (int) Math.round(parseRequiredDoubleByOrder(rule, 1)));
+                    int consecutiveDays = Math.max(1, (int) Math.round(parseRequiredDoubleByOrder(rule, 2)));
+                    validatePositive(rule, "trend-break-ma-period", (double) maPeriod);
+                    validatePositive(rule, "trend-break-consecutive-days", (double) consecutiveDays);
                     trendBreak = new StrategyExitRuleEvaluator.TrendBreakConfig(maPeriod, consecutiveDays);
                 }
                 case "exit-max-hold-days" -> {
-                    for (var param : rule.getParams()) {
-                        if ("max_hold_days".equalsIgnoreCase(param.getKey())) {
-                            maxHoldDays = Math.max(1, (int) Math.round(parseDouble(param.getValue(), 20)));
-                        }
-                    }
+                    maxHoldDays = Math.max(1, (int) Math.round(parseRequiredDoubleByOrder(rule, 1)));
+                    validatePositive(rule, "max-hold-days", (double) maxHoldDays);
                 }
                 case "exit-breakout-failure" -> {
-                    for (var param : rule.getParams()) {
-                        if ("breakout_failure_days".equalsIgnoreCase(param.getKey())) {
-                            breakoutFailureDays = Math.max(1, (int) Math.round(parseDouble(param.getValue(), 5)));
-                        }
-                    }
+                    breakoutFailureDays = Math.max(1, (int) Math.round(parseRequiredDoubleByOrder(rule, 1)));
+                    validatePositive(rule, "breakout-failure-days", (double) breakoutFailureDays);
                 }
                 case "exit-no-progress" -> {
-                    for (var param : rule.getParams()) {
-                        if ("no_progress_days".equalsIgnoreCase(param.getKey())) {
-                            noProgressDays = Math.max(1, (int) Math.round(parseDouble(param.getValue(), 10)));
-                        }
-                    }
+                    noProgressDays = Math.max(1, (int) Math.round(parseRequiredDoubleByOrder(rule, 1)));
+                    validatePositive(rule, "no-progress-days", (double) noProgressDays);
                 }
                 default -> {
                 }
@@ -83,11 +66,34 @@ public class StrategyExitRuleConfigResolver {
         );
     }
 
-    private double parseDouble(String raw, double defaultValue) {
+    private double parseRequiredDoubleByOrder(StrategyRule rule, int order) {
+        return rule.getParams().stream()
+                .filter(param -> param.getParamOrder() == order)
+                .findFirst()
+                .map(param -> parseRequiredDouble(rule, order, param.getValue()))
+                .orElseThrow(() -> new BusinessException(
+                        StrategyErrorCode.INVALID_RULE_CONFIGURATION,
+                        "missing param(order=" + order + ") for template " + rule.getTemplateCode()
+                ));
+    }
+
+    private double parseRequiredDouble(StrategyRule rule, int order, String raw) {
         try {
             return Double.parseDouble(raw);
         } catch (Exception ignored) {
-            return defaultValue;
+            throw new BusinessException(
+                    StrategyErrorCode.INVALID_RULE_CONFIGURATION,
+                    "invalid numeric param(order=" + order + ") for template " + rule.getTemplateCode()
+            );
+        }
+    }
+
+    private void validatePositive(StrategyRule rule, String field, double value) {
+        if (value <= 0.0d) {
+            throw new BusinessException(
+                    StrategyErrorCode.INVALID_RULE_CONFIGURATION,
+                    "invalid " + field + " value for template " + rule.getTemplateCode()
+            );
         }
     }
 }

@@ -11,7 +11,8 @@ public enum StrategyErrorCode implements ErrorCode {
     INVALID_WORKSPACE_PAYLOAD(HttpStatus.BAD_REQUEST, "strategy_001", "전략 워크스페이스 형식이 올바르지 않습니다."),
     STRATEGY_DRAFT_NOT_FOUND(HttpStatus.NOT_FOUND, "strategy_002", "요청한 전략을 찾을 수 없습니다."),
     BACKTEST_NOT_FOUND(HttpStatus.NOT_FOUND, "strategy_003", "요청한 백테스트 결과를 찾을 수 없습니다."),
-    BACKTEST_ALREADY_RUNNING(HttpStatus.CONFLICT, "strategy_004", "같은 전략의 백테스트가 이미 실행 중입니다.");
+    BACKTEST_ALREADY_RUNNING(HttpStatus.CONFLICT, "strategy_004", "같은 전략의 백테스트가 이미 실행 중입니다."),
+    INVALID_RULE_CONFIGURATION(HttpStatus.BAD_REQUEST, "strategy_005", "전략 필터 설정 값이 올바르지 않습니다.");
 
     private final HttpStatus status;
     private final String code;

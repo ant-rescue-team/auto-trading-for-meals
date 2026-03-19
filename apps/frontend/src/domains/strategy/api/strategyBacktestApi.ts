@@ -13,6 +13,7 @@ export type StrategyBacktestRequestResult = {
   requestId: string;
   strategyId: number;
   status: string;
+  reused?: boolean;
   requestedAt: string;
   startedAt: string | null;
   finishedAt: string | null;

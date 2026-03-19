@@ -45,6 +45,9 @@ public class StrategySelectionService {
     private final SymbolRepository symbolRepository;
     private final CandleRepository candleRepository;
     private final FundamentalSnapshotDailyRepository fundamentalSnapshotDailyRepository;
+    private final StrategyUniverseFilterService strategyUniverseFilterService;
+    private final StrategyEntryFilterService strategyEntryFilterService;
+    private final StrategyRegimeFilterService strategyRegimeFilterService;
 
     public List<CandidateSelection> rankPrimaryCandidates(StrategyDraft draft, LocalDate asOfDate, int limit) {
         List<Symbol> candidateSymbols = listCandidateSymbols(draft);
@@ -55,30 +58,66 @@ public class StrategySelectionService {
         }
 
         Map<Long, List<Candle>> candleHistoryMap = loadCandleHistory(candidateSymbols, asOfDate);
-        String priorityCode = normalizePriorityCode(draft.getPrimaryBuyPriorityCode());
-        String direction = normalizeDirection(draft.getPrimaryBuyPriorityDirection());
-        Map<Long, FundamentalSnapshotDaily> snapshotMap = loadSnapshotsIfNeeded(priorityCode, candidateSymbols, asOfDate);
-        Map<String, Double> sectorMetricMap = loadSectorMetricIfNeeded(priorityCode, candidateSymbols, candleHistoryMap);
-        Map<Long, Double> tieBreakMetricMap = buildMedianTradeValueTieBreak(candidateSymbols, candleHistoryMap);
+        List<Symbol> universeFilteredSymbols = strategyUniverseFilterService.apply(draft, candidateSymbols, candleHistoryMap);
+        List<Symbol> entryFilteredSymbols = strategyEntryFilterService.apply(draft, universeFilteredSymbols, candleHistoryMap);
+        List<Symbol> regimeFilteredSymbols = strategyRegimeFilterService.apply(
+                draft,
+                entryFilteredSymbols,
+                universeFilteredSymbols,
+                candleHistoryMap
+        );
+        String primaryPriorityCode = normalizePriorityCode(draft.getPrimaryBuyPriorityCode());
+        String primaryDirection = normalizeDirection(draft.getPrimaryBuyPriorityDirection(), primaryPriorityCode);
+        String secondaryPriorityCode = normalizeSecondaryPriorityCode(draft.getSecondaryBuyPriorityCode());
+        String secondaryDirection = secondaryPriorityCode != null
+                ? normalizeDirection(draft.getSecondaryBuyPriorityDirection(), secondaryPriorityCode)
+                : null;
 
-        List<CandidateSelection> ranked = candidateSymbols.stream()
-                .map(symbol -> toScoredSymbol(symbol, priorityCode, candleHistoryMap, snapshotMap, sectorMetricMap, tieBreakMetricMap))
+        Set<String> requiredMetricCodes = new LinkedHashSet<>();
+        requiredMetricCodes.add(primaryPriorityCode);
+        if (secondaryPriorityCode != null) {
+            requiredMetricCodes.add(secondaryPriorityCode);
+        }
+
+        Map<Long, FundamentalSnapshotDaily> snapshotMap = loadSnapshotsIfNeeded(requiredMetricCodes, regimeFilteredSymbols, asOfDate);
+        Map<String, Double> primarySectorMetricMap = loadSectorMetricIfNeeded(primaryPriorityCode, regimeFilteredSymbols, candleHistoryMap);
+        Map<String, Double> secondarySectorMetricMap = secondaryPriorityCode != null
+                ? loadSectorMetricIfNeeded(secondaryPriorityCode, regimeFilteredSymbols, candleHistoryMap)
+                : Map.of();
+        Map<Long, Double> tieBreakMetricMap = buildMedianTradeValueTieBreak(regimeFilteredSymbols, candleHistoryMap);
+
+        List<CandidateSelection> ranked = regimeFilteredSymbols.stream()
+                .map(symbol -> toScoredSymbol(
+                        symbol,
+                        primaryPriorityCode,
+                        secondaryPriorityCode,
+                        candleHistoryMap,
+                        snapshotMap,
+                        primarySectorMetricMap,
+                        secondarySectorMetricMap,
+                        tieBreakMetricMap
+                ))
                 .filter(Objects::nonNull)
-                .sorted(buildComparator(direction))
+                .sorted(buildComparator(primaryDirection, secondaryPriorityCode != null ? secondaryDirection : null))
                 .limit(limit)
                 .toList();
 
         long candleReadyCount = candleHistoryMap.values().stream()
                 .filter(history -> history != null && !history.isEmpty())
                 .count();
-        log.info("[StrategySelection] candidate ranking strategyId={} asOfDate={} scoped={} candleReady={} ranked={} priority={} direction={}",
+        log.info("[StrategySelection] candidate ranking strategyId={} asOfDate={} scoped={} universePassed={} entryPassed={} regimePassed={} candleReady={} ranked={} primaryPriority={} primaryDirection={} secondaryPriority={} secondaryDirection={}",
                 draft.getId(),
                 asOfDate,
                 candidateSymbols.size(),
+                universeFilteredSymbols.size(),
+                entryFilteredSymbols.size(),
+                regimeFilteredSymbols.size(),
                 candleReadyCount,
                 ranked.size(),
-                priorityCode,
-                direction);
+                primaryPriorityCode,
+                primaryDirection,
+                secondaryPriorityCode,
+                secondaryPriorityCode != null ? secondaryDirection : null);
         return ranked;
     }
 
@@ -152,11 +191,13 @@ public class StrategySelectionService {
     }
 
     private Map<Long, FundamentalSnapshotDaily> loadSnapshotsIfNeeded(
-            String priorityCode,
+            Set<String> priorityCodes,
             List<Symbol> symbols,
             LocalDate asOfDate
     ) {
-        if (!Set.of("per-ttm", "pbr").contains(priorityCode) || symbols.isEmpty()) {
+        boolean requiresSnapshot = priorityCodes != null
+                && priorityCodes.stream().anyMatch(code -> Set.of("per-ttm", "pbr").contains(code));
+        if (!requiresSnapshot || symbols.isEmpty()) {
             return Map.of();
         }
         List<Long> symbolIds = symbols.stream().map(Symbol::getId).toList();
@@ -234,14 +275,56 @@ public class StrategySelectionService {
 
     private CandidateSelection toScoredSymbol(
             Symbol symbol,
-            String priorityCode,
+            String primaryPriorityCode,
+            String secondaryPriorityCode,
             Map<Long, List<Candle>> candleHistoryMap,
             Map<Long, FundamentalSnapshotDaily> snapshotMap,
-            Map<String, Double> sectorMetricMap,
+            Map<String, Double> primarySectorMetricMap,
+            Map<String, Double> secondarySectorMetricMap,
             Map<Long, Double> tieBreakMetricMap
     ) {
         List<Candle> history = candleHistoryMap.getOrDefault(symbol.getId(), List.of());
-        Double score = switch (priorityCode) {
+        Double primaryScore = resolvePriorityScore(
+                symbol,
+                history,
+                primaryPriorityCode,
+                snapshotMap,
+                primarySectorMetricMap
+        );
+        if (primaryScore == null) {
+            return null;
+        }
+
+        Double secondaryScore = null;
+        if (secondaryPriorityCode != null) {
+            secondaryScore = resolvePriorityScore(
+                    symbol,
+                    history,
+                    secondaryPriorityCode,
+                    snapshotMap,
+                    secondarySectorMetricMap
+            );
+            if (secondaryScore == null) {
+                return null;
+            }
+        }
+
+        return new CandidateSelection(
+                symbol,
+                primaryScore,
+                secondaryScore,
+                tieBreakMetricMap.getOrDefault(symbol.getId(), -1.0)
+        );
+    }
+
+    private Double resolvePriorityScore(
+            Symbol symbol,
+            List<Candle> history,
+            String priorityCode,
+            Map<Long, FundamentalSnapshotDaily> snapshotMap,
+            Map<String, Double> sectorMetricMap
+    ) {
+        return switch (priorityCode) {
             case "momentum-score" -> momentumScore(history);
             case "breakout-strength" -> breakoutStrength(history);
             case "new-high-proximity" -> newHighProximity(history);
@@ -252,18 +335,26 @@ public class StrategySelectionService {
             case "pbr" -> extractPositivePbr(snapshotMap.get(symbol.getId()));
             default -> momentumScore(history);
         };
-        if (score == null) {
-            return null;
-        }
-        return new CandidateSelection(symbol, score, tieBreakMetricMap.getOrDefault(symbol.getId(), -1.0));
     }
 
-    private Comparator<CandidateSelection> buildComparator(String direction) {
-        Comparator<CandidateSelection> primary = Comparator.comparingDouble(CandidateSelection::score);
-        if ("DESC".equals(direction)) {
+    private Comparator<CandidateSelection> buildComparator(String primaryDirection, String secondaryDirection) {
+        Comparator<CandidateSelection> primary = Comparator.comparingDouble(CandidateSelection::primaryScore);
+        if ("DESC".equals(primaryDirection)) {
             primary = primary.reversed();
         }
-        return primary
+
+        Comparator<CandidateSelection> comparator = primary;
+        if (secondaryDirection != null) {
+            Comparator<CandidateSelection> secondary = Comparator.comparingDouble(
+                    candidate -> candidate.secondaryScore() != null ? candidate.secondaryScore() : 0.0
+            );
+            if ("DESC".equals(secondaryDirection)) {
+                secondary = secondary.reversed();
+            }
+            comparator = comparator.thenComparing(secondary);
+        }
+
+        return comparator
                 .thenComparing(Comparator.comparingDouble(CandidateSelection::tieBreak).reversed())
                 .thenComparing(item -> item.symbol().getId());
     }
@@ -272,8 +363,24 @@ public class StrategySelectionService {
         return raw != null && !raw.isBlank() ? raw.trim() : DEFAULT_PRIMARY_PRIORITY_CODE;
     }
 
-    private String normalizeDirection(String raw) {
-        return "ASC".equalsIgnoreCase(raw) ? "ASC" : DEFAULT_PRIORITY_DIRECTION;
+    private String normalizeSecondaryPriorityCode(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        return raw.trim();
+    }
+
+    private String normalizeDirection(String raw, String priorityCode) {
+        if ("ASC".equalsIgnoreCase(raw)) {
+            return "ASC";
+        }
+        if ("DESC".equalsIgnoreCase(raw)) {
+            return "DESC";
+        }
+        if (Set.of("per-ttm", "pbr").contains(priorityCode)) {
+            return "ASC";
+        }
+        return DEFAULT_PRIORITY_DIRECTION;
     }
 
     private String sectorKey(Symbol symbol) {
@@ -417,6 +524,6 @@ public class StrategySelectionService {
         return candle.getAdjClose() != null ? candle.getAdjClose() : candle.getClose();
     }
 
-    public record CandidateSelection(Symbol symbol, double score, double tieBreak) {
+    public record CandidateSelection(Symbol symbol, double primaryScore, Double secondaryScore, double tieBreak) {
     }
 }

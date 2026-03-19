@@ -23,7 +23,7 @@ public class StrategyWorkspaceService {
 
     private static final String DEFAULT_PROVIDER = "GOOGLE";
     private static final String DEFAULT_SOCIAL_ID = "dev-default-user";
-    private static final List<String> SECTION_ORDER = List.of("entry", "ranking", "risk", "execution", "exit");
+    private static final List<String> SECTION_ORDER = List.of("universe", "entry", "regime", "sizing", "exit");
 
     private static final String DEFAULT_START_DATE = "2025-03-01";
     private static final String DEFAULT_END_DATE = "2026-03-01";
@@ -59,6 +59,7 @@ public class StrategyWorkspaceService {
         if (workspace == null) {
             throw new BusinessException(StrategyErrorCode.INVALID_WORKSPACE_PAYLOAD);
         }
+        validateWorkspacePayload(workspace);
 
         User user = resolveOrCreateUser(userId);
         upsertBacktestDefaults(user, workspace.getBacktestDefaults());
@@ -128,7 +129,7 @@ public class StrategyWorkspaceService {
                 normalize(ui.getMode(), "custom"),
                 ui.isCompleted(),
                 ui.isCompletedOnce(),
-                toNullableText(ui.getEditingSection()),
+                toNullableText(normalizeEditingSection(ui.getEditingSection())),
                 toNullableText(ui.getSavedStrategyId()),
                 toNullableText(buyPriority.getPrimaryCode()),
                 toNullableText(buyPriority.getPrimaryDirection()),
@@ -273,7 +274,7 @@ public class StrategyWorkspaceService {
 
         Map<String, List<StrategyWorkspacePayload.RulePayload>> rulesBySection = new LinkedHashMap<>();
         Map<String, List<StrategyRule>> grouped = draft.getRules().stream()
-                .collect(Collectors.groupingBy(StrategyRule::getSection, LinkedHashMap::new, Collectors.toList()));
+                .collect(Collectors.groupingBy(this::canonicalSection, LinkedHashMap::new, Collectors.toList()));
 
         for (String section : SECTION_ORDER) {
             List<StrategyWorkspacePayload.RulePayload> sectionPayloads = safeList(grouped.get(section)).stream()
@@ -282,7 +283,7 @@ public class StrategyWorkspaceService {
                     .map(rule -> {
                         StrategyWorkspacePayload.RulePayload rulePayload = new StrategyWorkspacePayload.RulePayload();
                         rulePayload.setId(rule.getId() != null ? rule.getId().toString() : null);
-                        rulePayload.setSection(rule.getSection());
+                        rulePayload.setSection(canonicalSection(rule));
                         rulePayload.setOrder(rule.getRuleOrder());
                         rulePayload.setTemplateCode(rule.getTemplateCode());
                         rulePayload.setExpression(rule.getExpression());
@@ -309,7 +310,7 @@ public class StrategyWorkspaceService {
         uiPayload.setMode(draft.getUiMode());
         uiPayload.setCompleted(draft.isCompleted());
         uiPayload.setCompletedOnce(draft.isHasCompletedOnce());
-        uiPayload.setEditingSection(draft.getEditingSection());
+        uiPayload.setEditingSection(normalizeEditingSection(draft.getEditingSection()));
         uiPayload.setSavedStrategyId(draft.getSavedStrategyId());
         payload.setUi(uiPayload);
 
@@ -385,6 +386,121 @@ public class StrategyWorkspaceService {
 
     private String normalize(String value, String defaultValue) {
         return hasText(value) ? value.trim() : defaultValue;
+    }
+
+    private String normalizeEditingSection(String section) {
+        if (!hasText(section)) {
+            return null;
+        }
+        String normalized = section.trim().toLowerCase(Locale.ROOT);
+        if (!SECTION_ORDER.contains(normalized)) {
+            throw new BusinessException(
+                    StrategyErrorCode.INVALID_RULE_CONFIGURATION,
+                    "invalid editing section: " + section
+            );
+        }
+        return normalized;
+    }
+
+    private String canonicalSection(StrategyRule rule) {
+        if (rule == null) {
+            return "";
+        }
+        String section = hasText(rule.getSection()) ? rule.getSection().trim().toLowerCase(Locale.ROOT) : "";
+        if (!SECTION_ORDER.contains(section)) {
+            throw new BusinessException(
+                    StrategyErrorCode.INVALID_RULE_CONFIGURATION,
+                    "invalid persisted section: " + rule.getSection()
+            );
+        }
+        return section;
+    }
+
+    private void validateWorkspacePayload(StrategyWorkspacePayload workspace) {
+        for (StrategyWorkspacePayload.StrategyDraftPayload draft : safeList(workspace.getStrategies())) {
+            validateRulesBySection(draft.getRulesBySection());
+        }
+    }
+
+    private void validateRulesBySection(Map<String, List<StrategyWorkspacePayload.RulePayload>> rulesBySection) {
+        if (rulesBySection == null) {
+            return;
+        }
+        for (String sectionKey : rulesBySection.keySet()) {
+            String normalized = sectionKey == null ? "" : sectionKey.trim().toLowerCase(Locale.ROOT);
+            if (!SECTION_ORDER.contains(normalized)) {
+                throw new BusinessException(
+                        StrategyErrorCode.INVALID_RULE_CONFIGURATION,
+                        "invalid section key: " + sectionKey
+                );
+            }
+        }
+        for (String section : SECTION_ORDER) {
+            for (StrategyWorkspacePayload.RulePayload rule : safeList(rulesBySection.get(section))) {
+                validateRulePayload(section, rule);
+            }
+        }
+    }
+
+    private void validateRulePayload(String section, StrategyWorkspacePayload.RulePayload rule) {
+        if (rule == null) {
+            throw new BusinessException(StrategyErrorCode.INVALID_RULE_CONFIGURATION, "rule payload is null");
+        }
+        if (hasText(rule.getSection()) && !section.equals(rule.getSection().trim().toLowerCase(Locale.ROOT))) {
+            throw new BusinessException(
+                    StrategyErrorCode.INVALID_RULE_CONFIGURATION,
+                    "section mismatch for template " + rule.getTemplateCode()
+            );
+        }
+        String templateCode = normalize(rule.getTemplateCode(), "");
+        if (!hasText(templateCode)) {
+            throw new BusinessException(StrategyErrorCode.INVALID_RULE_CONFIGURATION, "template code is required");
+        }
+        validateTemplateCodeBySection(section, templateCode);
+        for (StrategyWorkspacePayload.RuleParamPayload param : safeList(rule.getParams())) {
+            if (param.getOrder() <= 0) {
+                throw new BusinessException(
+                        StrategyErrorCode.INVALID_RULE_CONFIGURATION,
+                        "param order must be positive: " + templateCode
+                );
+            }
+            if (!hasText(param.getType())) {
+                throw new BusinessException(
+                        StrategyErrorCode.INVALID_RULE_CONFIGURATION,
+                        "param type is required: " + templateCode
+                );
+            }
+            if (!hasText(param.getKey())) {
+                throw new BusinessException(
+                        StrategyErrorCode.INVALID_RULE_CONFIGURATION,
+                        "param key is required: " + templateCode
+                );
+            }
+            if (param.getValue() == null) {
+                throw new BusinessException(
+                        StrategyErrorCode.INVALID_RULE_CONFIGURATION,
+                        "param value is required: " + templateCode
+                );
+            }
+        }
+    }
+
+    private void validateTemplateCodeBySection(String section, String templateCode) {
+        String lower = templateCode.trim().toLowerCase(Locale.ROOT);
+        boolean valid = switch (section) {
+            case "universe" -> lower.startsWith("entry-");
+            case "entry" -> lower.startsWith("ranking-");
+            case "regime" -> lower.startsWith("risk-");
+            case "sizing" -> lower.startsWith("execution-");
+            case "exit" -> lower.startsWith("exit-");
+            default -> false;
+        };
+        if (!valid) {
+            throw new BusinessException(
+                    StrategyErrorCode.INVALID_RULE_CONFIGURATION,
+                    "invalid template for section: " + section + " -> " + templateCode
+            );
+        }
     }
 
     private boolean isImplicitSystemRule(StrategyWorkspacePayload.RulePayload rulePayload) {

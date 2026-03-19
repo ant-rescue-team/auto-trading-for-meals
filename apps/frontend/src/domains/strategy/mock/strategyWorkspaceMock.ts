@@ -35,11 +35,11 @@ export const STRATEGY_WORKSPACE_MOCK: StrategyWorkspaceJson = {
         secondaryDirection: 'DESC',
       },
       rulesBySection: {
-        entry: [],
-        ranking: [
+        universe: [],
+        entry: [
           {
-            id: 'ranking-1',
-            section: 'ranking',
+            id: 'entry-1',
+            section: 'entry',
             order: 1,
             templateCode: 'PRICE_OVER_MA',
             expression: '종가 > MA60',
@@ -47,11 +47,11 @@ export const STRATEGY_WORKSPACE_MOCK: StrategyWorkspaceJson = {
             enabled: true,
           },
         ],
-        risk: [],
-        execution: [
+        regime: [],
+        sizing: [
           {
-            id: 'execution-1',
-            section: 'execution',
+            id: 'sizing-1',
+            section: 'sizing',
             order: 1,
             templateCode: 'MAX_WEIGHT',
             expression: '최대보유비중 = 0.10',
@@ -102,10 +102,10 @@ export const STRATEGY_WORKSPACE_MOCK: StrategyWorkspaceJson = {
         secondaryDirection: 'DESC',
       },
       rulesBySection: {
-        entry: [
+        universe: [
           {
-            id: 'entry-2-1',
-            section: 'entry',
+            id: 'universe-2-1',
+            section: 'universe',
             order: 1,
             templateCode: 'AVG_TRADE_VALUE_MIN',
             expression: '20일평균거래대금 >= 2000000000',
@@ -116,10 +116,10 @@ export const STRATEGY_WORKSPACE_MOCK: StrategyWorkspaceJson = {
             enabled: true,
           },
         ],
-        ranking: [
+        entry: [
           {
-            id: 'ranking-2-1',
-            section: 'ranking',
+            id: 'entry-2-1',
+            section: 'entry',
             order: 1,
             templateCode: 'MOMENTUM_SCORE_MIN',
             expression: '모멘텀점수 >= 70',
@@ -127,8 +127,8 @@ export const STRATEGY_WORKSPACE_MOCK: StrategyWorkspaceJson = {
             enabled: true,
           },
         ],
-        risk: [],
-        execution: [],
+        regime: [],
+        sizing: [],
         exit: [],
       },
       backtestState: 'none',
@@ -136,7 +136,7 @@ export const STRATEGY_WORKSPACE_MOCK: StrategyWorkspaceJson = {
         mode: 'custom',
         isCompleted: false,
         hasCompletedOnce: false,
-        editingSection: 'risk',
+        editingSection: 'regime',
       },
     },
   ],

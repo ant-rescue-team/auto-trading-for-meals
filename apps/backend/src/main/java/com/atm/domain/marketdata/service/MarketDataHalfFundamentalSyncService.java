@@ -28,6 +28,7 @@ import java.util.Map;
 public class MarketDataHalfFundamentalSyncService {
 
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+    private static final int HISTORY_FROM_YEAR = 2021;
     private static final BigDecimal ONE_HUNDRED = BigDecimal.valueOf(100);
     private static final BigDecimal ONE_MILLION = BigDecimal.valueOf(1_000_000);
     private static final short FIRST_HALF = 1;
@@ -74,7 +75,7 @@ public class MarketDataHalfFundamentalSyncService {
     public HalfHistorySyncResult collectFiveYearsForActiveSymbols(Long startId, LocalDate anchorDate) {
         Long safeStartId = (startId == null || startId < 1) ? 1L : startId;
         int toYear = resolveAnchorYear(anchorDate);
-        int fromYear = toYear - 4;
+        int fromYear = resolveFromYear(toYear);
 
         List<Symbol> symbols = symbolRepository.findActiveSymbolsByStartId(safeStartId);
         return collectHalfRows(symbols, fromYear, toYear, "startId=" + safeStartId);
@@ -85,7 +86,7 @@ public class MarketDataHalfFundamentalSyncService {
             throw new IllegalArgumentException("symbolId is required");
         }
         int toYear = resolveAnchorYear(anchorDate);
-        int fromYear = toYear - 4;
+        int fromYear = resolveFromYear(toYear);
 
         Symbol symbol = symbolRepository.findById(symbolId)
                 .orElseThrow(() -> new IllegalArgumentException("Symbol not found: " + symbolId));
@@ -510,6 +511,10 @@ public class MarketDataHalfFundamentalSyncService {
     private int resolveAnchorYear(LocalDate anchorDate) {
         LocalDate base = anchorDate == null ? LocalDate.now(KST) : anchorDate;
         return base.getYear() - 1;
+    }
+
+    private int resolveFromYear(int toYear) {
+        return Math.min(HISTORY_FROM_YEAR, toYear);
     }
 
     private HalfKey toHalfKey(String stacYymm) {

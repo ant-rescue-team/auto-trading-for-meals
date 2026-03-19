@@ -100,25 +100,25 @@ export const mapBuyPriorityTemplates = (
 ): BuyPriorityTemplateOption[] => (catalog?.templates ?? []).map(toBuyPriorityTemplateOption);
 
 export const sectionMeta: Record<Section, SectionMeta> = {
-  entry: { code: 'UNIVERSE', label: '유니버스 필터', step: 1 },
-  ranking: { code: 'ENTRY', label: '진입 조건', step: 2 },
-  risk: { code: 'REGIME', label: '시장 필터(레짐)', step: 3 },
-  execution: { code: 'SIZING', label: '리스크 관리(사이징)', step: 4 },
+  universe: { code: 'UNIVERSE', label: '유니버스 필터', step: 1 },
+  entry: { code: 'ENTRY', label: '진입 조건', step: 2 },
+  regime: { code: 'REGIME', label: '시장 필터(레짐)', step: 3 },
+  sizing: { code: 'SIZING', label: '리스크 관리(사이징)', step: 4 },
   exit: { code: 'EXIT', label: '청산 조건', step: 5 },
 };
 
-export const sections: Section[] = ['entry', 'ranking', 'risk', 'execution', 'exit'];
+export const sections: Section[] = ['universe', 'entry', 'regime', 'sizing', 'exit'];
 
 export const sectionMaxFilters: Record<Section, number> = {
-  entry: 4,
-  ranking: 3,
-  risk: 2,
-  execution: 5,
-  exit: 4,
+  universe: 4,
+  entry: 3,
+  regime: 2,
+  sizing: 5,
+  exit: 3,
 };
 
 export const sectionCardTone: Record<Section, SectionCardTone> = {
-  entry: {
+  universe: {
     shell: 'border-cyan-400/80',
     head: 'bg-cyan-500/90 text-cyan-100',
     body: 'bg-cyan-950/70',
@@ -127,7 +127,7 @@ export const sectionCardTone: Record<Section, SectionCardTone> = {
     title: '유니버스 필터',
     keyLabel: '필터',
   },
-  ranking: {
+  entry: {
     shell: 'border-emerald-400/80',
     head: 'bg-emerald-500/90 text-emerald-100',
     body: 'bg-emerald-950/70',
@@ -145,7 +145,7 @@ export const sectionCardTone: Record<Section, SectionCardTone> = {
     title: '청산 조건',
     keyLabel: '청산',
   },
-  risk: {
+  regime: {
     shell: 'border-sky-400/80',
     head: 'bg-sky-500/90 text-sky-100',
     body: 'bg-sky-950/70',
@@ -154,7 +154,7 @@ export const sectionCardTone: Record<Section, SectionCardTone> = {
     title: '시장 필터(레짐)',
     keyLabel: '레짐',
   },
-  execution: {
+  sizing: {
     shell: 'border-amber-400/80',
     head: 'bg-amber-500/90 text-amber-100',
     body: 'bg-amber-950/70',
@@ -173,11 +173,11 @@ export const dataOptions: DataOption[] = [
 ];
 
 export const emptyStrategy = (): StrategyMap => ({
+  universe: [],
   entry: [],
   exit: [],
-  ranking: [],
-  risk: [],
-  execution: [],
+  regime: [],
+  sizing: [],
 });
 
 export const makeId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -185,22 +185,19 @@ export const makeId = () => `${Date.now()}-${Math.random().toString(36).slice(2,
 export const getNodeKey = (dataId: string, section: Section, idx: number) =>
   `${dataId}:${section}:${idx}`;
 
-export const createEmptyFilterTemplateOptionsBySection = (): Record<
-  Section,
-  FilterTemplateOption[]
-> => ({
+export const createEmptyFilterTemplateOptionsBySection = (): Record<Section, FilterTemplateOption[]> => ({
+  universe: [],
   entry: [],
-  ranking: [],
-  risk: [],
-  execution: [],
+  regime: [],
+  sizing: [],
   exit: [],
 });
 
 export const createDefaultSectionPolicies = (): Record<Section, FilterSectionPolicyJson> => ({
-  entry: { section: 'entry', selectionMode: 'choose', minSelectable: 1, maxSelectable: 4 },
-  ranking: { section: 'ranking', selectionMode: 'choose', minSelectable: 1, maxSelectable: 3 },
-  risk: { section: 'risk', selectionMode: 'choose', minSelectable: 1, maxSelectable: 2 },
-  execution: { section: 'execution', selectionMode: 'required_all', minSelectable: 5, maxSelectable: 5 },
+  universe: { section: 'universe', selectionMode: 'choose', minSelectable: 1, maxSelectable: 4 },
+  entry: { section: 'entry', selectionMode: 'choose', minSelectable: 1, maxSelectable: 3 },
+  regime: { section: 'regime', selectionMode: 'choose', minSelectable: 1, maxSelectable: 2 },
+  sizing: { section: 'sizing', selectionMode: 'required_all', minSelectable: 5, maxSelectable: 5 },
   exit: { section: 'exit', selectionMode: 'base_plus_optional', minSelectable: 2, maxSelectable: 3 },
 });
 

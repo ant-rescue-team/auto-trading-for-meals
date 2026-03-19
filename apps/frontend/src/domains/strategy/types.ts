@@ -1,4 +1,4 @@
-export type Section = 'entry' | 'exit' | 'ranking' | 'risk' | 'execution';
+export type Section = 'universe' | 'entry' | 'regime' | 'sizing' | 'exit';
 
 export type Mode = 'custom' | 'preset';
 export type TargetMode = 'universe' | 'symbols';

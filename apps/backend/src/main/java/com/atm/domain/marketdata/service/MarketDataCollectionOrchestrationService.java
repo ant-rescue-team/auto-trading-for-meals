@@ -19,6 +19,7 @@ import java.util.List;
 public class MarketDataCollectionOrchestrationService {
 
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+    private static final LocalDate DAILY_FETCH_FROM_DATE = LocalDate.of(2022, 9, 1);
 
     private final SymbolRepository symbolRepository;
     private final MarketDataCommonIndexService marketDataCommonIndexService;
@@ -30,7 +31,7 @@ public class MarketDataCollectionOrchestrationService {
     public CollectAllOrchestrationResult collectAllBySymbol(Long startId, LocalDate anchorDate) {
         Long safeStartId = (startId == null || startId < 1) ? 1L : startId;
         LocalDate endDate = anchorDate == null ? LocalDate.now(KST) : anchorDate;
-        LocalDate fromDate = endDate.minusYears(2);
+        LocalDate fromDate = endDate.isBefore(DAILY_FETCH_FROM_DATE) ? endDate : DAILY_FETCH_FROM_DATE;
 
         marketDataCommonIndexService.ensureCommonIndexDailyCandles(fromDate, endDate);
 

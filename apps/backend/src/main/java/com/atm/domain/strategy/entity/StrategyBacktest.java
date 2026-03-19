@@ -14,7 +14,8 @@ import java.time.OffsetDateTime;
 @Entity
 @Table(name = "strategy_backtests", indexes = {
         @Index(name = "idx_strategy_backtests_public_id", columnList = "public_id", unique = true),
-        @Index(name = "idx_strategy_backtests_strategy_id", columnList = "strategy_id")
+        @Index(name = "idx_strategy_backtests_strategy_id", columnList = "strategy_id"),
+        @Index(name = "idx_strategy_backtests_user_request_hash", columnList = "user_id, request_hash")
 })
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -86,6 +87,9 @@ public class StrategyBacktest extends BaseTimeEntity {
     @Column(name = "finished_at")
     private OffsetDateTime finishedAt;
 
+    @Column(name = "request_hash", length = 64)
+    private String requestHash;
+
     @Column(name = "strategy_snapshot_json", columnDefinition = "TEXT")
     private String strategySnapshotJson;
 
@@ -104,6 +108,7 @@ public class StrategyBacktest extends BaseTimeEntity {
             Integer maxHoldings,
             Long principal,
             OffsetDateTime requestedAt,
+            String requestHash,
             String strategySnapshotJson
     ) {
         this.publicId = publicId;
@@ -119,6 +124,7 @@ public class StrategyBacktest extends BaseTimeEntity {
         this.maxHoldings = maxHoldings;
         this.principal = principal;
         this.requestedAt = requestedAt;
+        this.requestHash = requestHash;
         this.strategySnapshotJson = strategySnapshotJson;
     }
 

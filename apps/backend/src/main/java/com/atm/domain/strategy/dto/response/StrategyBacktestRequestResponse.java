@@ -9,6 +9,7 @@ public class StrategyBacktestRequestResponse {
     private String requestId;
     private Long strategyId;
     private String status;
+    private Boolean reused;
     private String requestedAt;
     private String startedAt;
     private String finishedAt;

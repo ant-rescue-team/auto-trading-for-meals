@@ -41,10 +41,10 @@ export function StrategyCompactSectionCard({
         <div className="flex items-center gap-2">
           {(() => {
             const SectionIcon = {
-              entry: Globe,
-              ranking: Target,
-              risk: TrendingUp,
-              execution: Shield,
+              universe: Globe,
+              entry: Target,
+              regime: TrendingUp,
+              sizing: Shield,
               exit: Flag,
             }[section];
             return <SectionIcon size={12} />;

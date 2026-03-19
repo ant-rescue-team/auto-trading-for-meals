@@ -275,24 +275,11 @@ const formatDisplayNumber = (value: string): string => {
 };
 
 const normalizeStrategy = (value: Partial<StrategyMap> | null | undefined): StrategyMap => ({
-  entry: Array.isArray(value?.entry)
-    ? value.entry.map((rule) => ({ ...rule, params: rule.params.map((param) => ({ ...param })) }))
-    : [],
-  exit: Array.isArray(value?.exit)
-    ? value.exit.map((rule) => ({ ...rule, params: rule.params.map((param) => ({ ...param })) }))
-    : [],
-  ranking: Array.isArray(value?.ranking)
-    ? value.ranking.map((rule) => ({ ...rule, params: rule.params.map((param) => ({ ...param })) }))
-    : [],
-  risk: Array.isArray(value?.risk)
-    ? value.risk.map((rule) => ({ ...rule, params: rule.params.map((param) => ({ ...param })) }))
-    : [],
-  execution: Array.isArray(value?.execution)
-    ? value.execution.map((rule) => ({
-        ...rule,
-        params: rule.params.map((param) => ({ ...param })),
-      }))
-    : [],
+  universe: Array.isArray(value?.universe) ? value.universe.map((rule) => ({ ...rule, params: rule.params.map((param) => ({ ...param })) })) : [],
+  entry: Array.isArray(value?.entry) ? value.entry.map((rule) => ({ ...rule, params: rule.params.map((param) => ({ ...param })) })) : [],
+  exit: Array.isArray(value?.exit) ? value.exit.map((rule) => ({ ...rule, params: rule.params.map((param) => ({ ...param })) })) : [],
+  regime: Array.isArray(value?.regime) ? value.regime.map((rule) => ({ ...rule, params: rule.params.map((param) => ({ ...param })) })) : [],
+  sizing: Array.isArray(value?.sizing) ? value.sizing.map((rule) => ({ ...rule, params: rule.params.map((param) => ({ ...param })) })) : [],
 });
 
 export type StrategyBoardProps = {
@@ -452,10 +439,10 @@ export function StrategyBoard({
                     const summaries = lines.map((line) => formatKoreanLine(line, options));
 
                     const SectionIcon = {
-                      entry: Globe,
-                      ranking: Target,
-                      risk: TrendingUp,
-                      execution: Shield,
+                      universe: Globe,
+                      entry: Target,
+                      regime: TrendingUp,
+                      sizing: Shield,
                       exit: Flag,
                     }[s];
 
@@ -807,10 +794,10 @@ export function StrategyBoard({
                               <div className="flex items-center gap-1.5">
                                 {(() => {
                                   const SectionIconExpanded = {
-                                    entry: Globe,
-                                    ranking: Target,
-                                    risk: TrendingUp,
-                                    execution: Shield,
+                                    universe: Globe,
+                                    entry: Target,
+                                    regime: TrendingUp,
+                                    sizing: Shield,
                                     exit: Flag,
                                   }[section];
                                   return <SectionIconExpanded className="h-3.5 w-3.5" />;

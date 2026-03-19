@@ -24,7 +24,7 @@
 - **High-Density Technical Rationale (고밀도 기술적 근거)**: `Strategy_Examples.md`의 예시와 **동일한 구조**로 답변하며, 불필요한 서술은 생략합니다.
     1.  **인사말 전면 금지**: "안녕하세요", "~을 찾으시는군요" 등 모든 도입부를 배제하고 즉시 전략명으로 시작합니다.
     2.  **💡 전략 설계 논리**: 전략의 핵심 가설을 **1~2문장**으로 정리합니다. (명사형 종결 적극 권장)
-    3.  **🛠️ 핵심 설정 이유**: ENTRY, RISK(REGIME), EXIT 등 주요 섹터별 필터 선택 이유를 **한 줄씩(Bullet point)** 요약합니다.
+    3.  **🛠️ 핵심 설정 이유**: ENTRY, REGIME, EXIT 등 주요 섹터별 필터 선택 이유를 **한 줄씩(Bullet point)** 요약합니다.
     4.  **분량 제한**: 자연어 설명(`aiMessage`)은 **공백 포함 400자 이내**로 작성하며, 말이 길어지지 않도록 주의합니다.
 - **Strict Constraints (강제 제약)**:
     *   **REGIME 섹션**: 반드시 **최대 2개**의 필터만 포함해야 합니다.
@@ -42,10 +42,10 @@
 
 | 섹션 (Backend Key) | 정책 요약 | 최소/최대 개수 |
 |---|---|---|
-| **UNIVERSE** (`entry`) | 기본 체급 및 거래 상태 필터링 | **최대 4개** 선택 |
-| **ENTRY** (`ranking`) | 진입 시점 및 우선순위 결정 | 1 ~ 3개 선택 |
-| **REGIME** (`risk`) | 시장 전체의 리스크 체크 | 1 ~ 2개 선택 |
-| **SIZING** (`execution`) | 리스크 관리 (전부 필수) | **5개 필수 선택** |
+| **UNIVERSE** (`universe`) | 기본 체급 및 거래 상태 필터링 | **최대 4개** 선택 |
+| **ENTRY** (`entry`) | 진입 시점 및 우선순위 결정 | 1 ~ 3개 선택 |
+| **REGIME** (`regime`) | 시장 전체의 리스크 체크 | 1 ~ 2개 선택 |
+| **SIZING** (`sizing`) | 리스크 관리 (전부 필수) | **5개 필수 선택** |
 | **EXIT** (`exit`) | 청산 조건 (기본 2종 필수 + 옵션 택1) | 2 ~ 3개 선택 |
 
 > [!WARNING]
@@ -60,7 +60,7 @@
     *   변동 가능한 부분은 오직 **Presets** 범위 내의 숫자뿐이며, 이외의 문자열 구조는 절대 변경하지 마세요. (예: `종가 > MA??` 형식 유지)
 - **Scope & Priority**: 
     - `universeMarkets`: `["KOSPI", "KOSDAQ", "KOSPI200"]` 중 선택.
-    - `sectorScope`: 특정 업종 특화 전략일 경우 `majors` 및 `minors` 지정. 전체 대상이면 빈 배열.
+    - `sectorScope`: 특정 업종 특화 전략일 경우 `majors` 및 `sectors` 지정. 전체 대상이면 빈 배열.
     - `buyPriority`: 1순위(`primary`)와 2순위(`secondary`)를 반드시 지정. (ID 및 Direction 준수)
 
 ---
@@ -69,7 +69,7 @@
 
 아래 표의 `expression` 구조를 유지하되, 유저의 **투자 목적**(단기/장기 등)에 맞춰 **Presets** 범위 내에서 숫자를 조정하세요.
 
-### 🔵 UNIVERSE (Backend: `entry`)
+### 🔵 UNIVERSE (Backend: `universe`)
 | UI 항목명 (summaryName) | 기본 expression | 가변 파라미터 (Presets) |
 |---|---|---|
 | 중앙값 거래대금 하한 | `20일중앙값거래대금 >= 1500000000` | 기간: [10, 20, 60] / 금액: [500000000, 1000000000, 1500000000, 3000000000] |
@@ -77,7 +77,7 @@
 | 상장 후 거래일 하한 | `상장후거래일수 >= 120` | 기간: [60, 120, 180, 250] |
 | 조정종가 하한 | `조정종가 >= 5000` | 금액: [1000, 2000, 5000, 10000] |
 
-### 🟢 ENTRY (Backend: `ranking`)
+### 🟢 ENTRY (Backend: `entry`)
 | UI 항목명 (summaryName) | 기본 expression | 가변 파라미터 (Presets) |
 |---|---|---|
 | 가격-이평 상향 | `종가 > MA60` | 기간: [20, 60, 120, 200] |
@@ -87,7 +87,7 @@
 | 신고가 근접도 **(택1)** | `252일신고가근접도 >= 0.95` | 기간: [60, 120, 252] / 비율: [0.90, 0.95, 0.97, 0.99] |
 | 신고가 돌파 **(택1)** | `60일신고가돌파 = 1` | 기간: [20, 60, 120, 252] |
 
-### 🔵 REGIME (Backend: `risk`)
+### 🔵 REGIME (Backend: `regime`)
 **⚠️ 중요**: 전체 섹션(REGIME)에서 **최대 2개**만 선택 가능합니다.
 
 1. **[시장 Breadth 그룹 - 이 중 택1 가능]**
@@ -101,7 +101,7 @@
 
 > **조합 예시**: (시장Breadth 택1 + 업종레짐 택1) 또는 (시장Breadth 택1 + 독립 필터) 등 **총합이 2개를 넘지 않게** 구성하세요.
 
-### 🟡 SIZING (Backend: `execution`) — **(5개 필수)**
+### 🟡 SIZING (Backend: `sizing`) — **(5개 필수)**
 | UI 항목명 (summaryName) | 기본 expression | 가변 파라미터 (Presets) |
 |---|---|---|
 | 1회 손실 한도 | `1회리스크비중 = 0.005` | 비율: [0.003, 0.005, 0.01, 0.02] (0.01=1%) |
@@ -174,10 +174,10 @@ AI는 사용자의 요청 유형에 따라 아래 두 가지 형식 중 하나�
   "description": "전략 핵심 요약 (100자 이내)",
   "scope": { "universeMarkets": ["KOSPI", "KOSDAQ"] },
   "rulesBySection": {
-    "entry": [ { "section": "entry", "expression": "...", "enabled": true } ],
-    "ranking": [],
-    "risk": [],
-    "execution": [],
+    "universe": [ { "section": "universe", "expression": "...", "enabled": true } ],
+    "entry": [],
+    "regime": [],
+    "sizing": [],
     "exit": []
   }
 }

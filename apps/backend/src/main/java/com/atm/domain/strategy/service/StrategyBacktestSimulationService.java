@@ -48,8 +48,8 @@ public class StrategyBacktestSimulationService {
     private final CandleRepository candleRepository;
     private final IndexCandleRepository indexCandleRepository;
     private final StrategyRebalancePlanner strategyRebalancePlanner;
-    private final StrategyExitRuleEvaluator strategyExitRuleEvaluator;
-    private final StrategyExitRuleConfigResolver strategyExitRuleConfigResolver;
+    private final StrategyExitService strategyExitService;
+    private final StrategySizingService strategySizingService;
     private final StrategyBacktestEventRepository strategyBacktestEventRepository;
     private final StrategyBacktestEventPositionRepository strategyBacktestEventPositionRepository;
     private final StrategyBacktestStockRepository strategyBacktestStockRepository;
@@ -72,18 +72,21 @@ public class StrategyBacktestSimulationService {
         PortfolioState portfolio = new PortfolioState(backtest.getCapital());
         Map<Long, Symbol> tradedSymbols = new LinkedHashMap<>();
         Map<Long, NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot>> candleCache = new LinkedHashMap<>();
+        Map<Long, NavigableMap<LocalDate, Double>> tradeValueCache = new LinkedHashMap<>();
         Map<String, NavigableMap<LocalDate, Double>> benchmarkPriceCache = new LinkedHashMap<>();
         List<StrategyBacktestReturn> rows = new ArrayList<>();
-        Set<LocalDate> snapshotDates = resolveMonthlySnapshotDates(tradingDates, backtest.getStartDate());
-        StrategyExitRuleEvaluator.ExitRuleConfigs exitRuleConfigs = strategyExitRuleConfigResolver.resolve(draft);
+        LocalDate firstTradingDate = tradingDates.get(0);
+        LocalDate lastTradingDate = tradingDates.get(tradingDates.size() - 1);
+        Set<LocalDate> snapshotDates = resolveMonthlySnapshotDates(tradingDates, firstTradingDate);
+        StrategyExitRuleEvaluator.ExitRuleConfigs exitRuleConfigs = strategyExitService.resolveConfigs(draft);
+        StrategySizingConfigResolver.SizingConfigs sizingConfigs = strategySizingService.resolveConfigs(draft);
+        int rebalanceCandidateLimit = Math.min(Math.max(backtest.getMaxHoldings() * 10, backtest.getMaxHoldings()), 200);
 
         List<StrategySelectionService.CandidateSelection> initialRanked =
-                strategyRebalancePlanner.rankCandidatesForRebalance(draft, tradingDates.get(0), backtest.getMaxHoldings(), Set.of());
+                strategyRebalancePlanner.rankCandidatesForRebalance(draft, tradingDates.get(0), rebalanceCandidateLimit, Set.of());
         if (initialRanked.isEmpty()) {
-            backtest.markFailed(OffsetDateTime.now());
-            log.warn("[StrategyBacktest] no ranked candidates strategyId={} backtestId={} startDate={} primaryPriority={}",
+            log.info("[StrategyBacktest] no initial ranked candidates, start with cash strategyId={} backtestId={} startDate={} primaryPriority={}",
                     draft.getId(), backtest.getPublicId(), tradingDates.get(0), draft.getPrimaryBuyPriorityCode());
-            return;
         }
 
         LocalDate nextRebalanceDate = tradingDates.get(0);
@@ -92,8 +95,8 @@ public class StrategyBacktestSimulationService {
         double maxDrawdown = 0.0;
         List<Double> dayReturns = new ArrayList<>();
         boolean firstRebalancePending = true;
-        Double kospiBasePrice = resolveBenchmarkBasePrice(MarketDataCommonSymbols.KOSPI, tradingDates.get(0), benchmarkPriceCache);
-        Double kosdaqBasePrice = resolveBenchmarkBasePrice(MarketDataCommonSymbols.KOSDAQ, tradingDates.get(0), benchmarkPriceCache);
+        Double kospiBasePrice = resolveBenchmarkBasePrice(MarketDataCommonSymbols.KOSPI, firstTradingDate, benchmarkPriceCache);
+        Double kosdaqBasePrice = resolveBenchmarkBasePrice(MarketDataCommonSymbols.KOSDAQ, firstTradingDate, benchmarkPriceCache);
         Long previousSnapshotAsset = null;
         if (kospiBasePrice == null || kosdaqBasePrice == null) {
             log.warn("[StrategyBacktest] benchmark base price missing backtestId={} kospiBase={} kosdaqBase={}",
@@ -105,8 +108,8 @@ public class StrategyBacktestSimulationService {
             if (!date.isBefore(nextRebalanceDate)) {
                 List<StrategySelectionService.CandidateSelection> ranked = firstRebalancePending
                         ? initialRanked
-                        : strategyRebalancePlanner.rankCandidatesForRebalance(draft, date, backtest.getMaxHoldings(), exitedIds);
-                rebalance(backtest, date, ranked, portfolio, tradedSymbols, candleCache);
+                        : strategyRebalancePlanner.rankCandidatesForRebalance(draft, date, rebalanceCandidateLimit, exitedIds);
+                rebalance(backtest, date, ranked, portfolio, tradedSymbols, candleCache, tradeValueCache, sizingConfigs, exitRuleConfigs);
                 saveEventSnapshot(backtest, date, firstRebalancePending ? "INITIAL_BUY" : "REBALANCE",
                         null, null, portfolio, tradedSymbols, candleCache);
                 nextRebalanceDate = strategyRebalancePlanner.nextRebalanceDate(date, backtest.getRebalanceCycle());
@@ -142,6 +145,17 @@ public class StrategyBacktestSimulationService {
             previousAsset = asset;
         }
 
+        saveEventSnapshot(
+                backtest,
+                lastTradingDate,
+                "BACKTEST_FINISHED",
+                null,
+                null,
+                portfolio,
+                tradedSymbols,
+                candleCache
+        );
+
         strategyBacktestReturnRepository.saveAll(rows);
         strategyBacktestStockRepository.saveAll(tradedSymbols.values().stream()
                 .map(symbol -> new StrategyBacktestStock(backtest, symbol.getId(), symbol.getCode(), symbol.getName()))
@@ -174,9 +188,17 @@ public class StrategyBacktestSimulationService {
             List<StrategySelectionService.CandidateSelection> ranked,
             PortfolioState portfolio,
             Map<Long, Symbol> tradedSymbols,
-            Map<Long, NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot>> candleCache
+            Map<Long, NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot>> candleCache,
+            Map<Long, NavigableMap<LocalDate, Double>> tradeValueCache,
+            StrategySizingConfigResolver.SizingConfigs sizingConfigs,
+            StrategyExitRuleEvaluator.ExitRuleConfigs exitRuleConfigs
     ) {
-        Set<Long> targetIds = ranked.stream().map(item -> item.symbol().getId()).collect(Collectors.toCollection(LinkedHashSet::new));
+        List<StrategySelectionService.CandidateSelection> selected = strategySizingService.selectBySectorLimit(
+                ranked,
+                backtest.getMaxHoldings(),
+                sizingConfigs != null ? sizingConfigs.sectorMaxHoldings() : null
+        );
+        Set<Long> targetIds = selected.stream().map(item -> item.symbol().getId()).collect(Collectors.toCollection(LinkedHashSet::new));
         log.info("[StrategyBacktest] rebalance backtestId={} date={} targetCount={} holdingsBefore={} cashBefore={}",
                 backtest.getPublicId(), date, targetIds.size(), portfolio.holdings.size(), Math.round(portfolio.cash));
 
@@ -186,16 +208,65 @@ public class StrategyBacktestSimulationService {
             }
         }
 
-        if (ranked.isEmpty()) {
+        if (selected.isEmpty()) {
             return;
         }
 
         double asset = currentAsset(portfolio, date, candleCache);
-        double targetValue = asset / ranked.size();
-        for (StrategySelectionService.CandidateSelection candidate : ranked) {
+        double baseTargetValue = asset / selected.size();
+        Map<Long, Double> targetValues = resolveTargetValues(
+                date,
+                selected,
+                asset,
+                baseTargetValue,
+                sizingConfigs,
+                exitRuleConfigs,
+                candleCache,
+                tradeValueCache
+        );
+
+        for (StrategySelectionService.CandidateSelection candidate : selected) {
             Symbol symbol = candidate.symbol();
+            Double targetValue = targetValues.get(symbol.getId());
+            if (targetValue == null) {
+                continue;
+            }
             double close = resolveClose(symbol.getId(), date, candleCache);
             if (close <= 0) {
+                continue;
+            }
+
+            PositionState currentPosition = portfolio.holdings.get(symbol.getId());
+            long currentShares = currentPosition != null ? currentPosition.quantity : 0L;
+            if (currentShares <= 0) {
+                continue;
+            }
+            double currentValue = currentShares * close;
+            if (currentValue <= targetValue) {
+                continue;
+            }
+            long reduceShares = (long) Math.floor((currentValue - targetValue) / close);
+            if (reduceShares > 0) {
+                executeSell(backtest, portfolio, symbol.getId(), reduceShares, date, candleCache);
+            }
+        }
+
+        int newBuys = 0;
+        int maxDailyBuys = sizingConfigs != null && sizingConfigs.maxDailyBuys() != null
+                ? sizingConfigs.maxDailyBuys()
+                : Integer.MAX_VALUE;
+
+        for (StrategySelectionService.CandidateSelection candidate : selected) {
+            Symbol symbol = candidate.symbol();
+            Double targetValue = targetValues.get(symbol.getId());
+            if (targetValue == null || targetValue <= 0) {
+                tradedSymbols.put(symbol.getId(), symbol);
+                continue;
+            }
+
+            double close = resolveClose(symbol.getId(), date, candleCache);
+            if (close <= 0) {
+                tradedSymbols.put(symbol.getId(), symbol);
                 continue;
             }
 
@@ -204,6 +275,10 @@ public class StrategyBacktestSimulationService {
             double currentValue = currentShares * close;
             double deficit = targetValue - currentValue;
             if (deficit <= 0) {
+                tradedSymbols.put(symbol.getId(), symbol);
+                continue;
+            }
+            if (!strategySizingService.canOpenNewPosition(currentShares, newBuys, maxDailyBuys)) {
                 tradedSymbols.put(symbol.getId(), symbol);
                 continue;
             }
@@ -231,6 +306,9 @@ public class StrategyBacktestSimulationService {
 
             portfolio.cash -= totalCost;
             upsertPosition(portfolio, symbol.getId(), quantity, buyPrice, date);
+            if (currentShares <= 0) {
+                newBuys++;
+            }
             tradedSymbols.put(symbol.getId(), symbol);
         }
 
@@ -239,7 +317,7 @@ public class StrategyBacktestSimulationService {
                 date,
                 portfolio.holdings.size(),
                 Math.round(portfolio.cash),
-                ranked.stream().map(item -> item.symbol().getCode()).collect(Collectors.joining(", ")));
+                selected.stream().map(item -> item.symbol().getCode()).collect(Collectors.joining(", ")));
     }
 
     private Set<Long> applyExitRules(
@@ -261,7 +339,7 @@ public class StrategyBacktestSimulationService {
                 continue;
             }
 
-            StrategyExitRuleEvaluator.ExitTrigger trigger = strategyExitRuleEvaluator.evaluate(
+            StrategyExitRuleEvaluator.ExitTrigger trigger = strategyExitService.evaluate(
                     symbolId,
                     toEvaluatorPosition(position),
                     date,
@@ -311,18 +389,41 @@ public class StrategyBacktestSimulationService {
             LocalDate date,
             Map<Long, NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot>> candleCache
     ) {
-        PositionState position = portfolio.holdings.remove(symbolId);
+        PositionState position = portfolio.holdings.get(symbolId);
         if (position == null || position.quantity <= 0) {
             return;
         }
+        executeSell(backtest, portfolio, symbolId, position.quantity, date, candleCache);
+    }
+
+    private void executeSell(
+            StrategyBacktest backtest,
+            PortfolioState portfolio,
+            Long symbolId,
+            long quantity,
+            LocalDate date,
+            Map<Long, NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot>> candleCache
+    ) {
+        PositionState position = portfolio.holdings.remove(symbolId);
+        if (position == null || position.quantity <= 0 || quantity <= 0) {
+            return;
+        }
+        long safeQuantity = Math.min(quantity, position.quantity);
         double close = resolveClose(symbolId, date, candleCache);
         if (close <= 0) {
+            portfolio.holdings.put(symbolId, position);
             return;
         }
         double sellPrice = close * (1.0 - backtest.getSlippageRate());
-        double gross = position.quantity * sellPrice;
+        double gross = safeQuantity * sellPrice;
         double fee = gross * backtest.getFeeRate();
         portfolio.cash += gross - fee;
+
+        long remaining = position.quantity - safeQuantity;
+        if (remaining > 0) {
+            position.quantity = remaining;
+            portfolio.holdings.put(symbolId, position);
+        }
     }
 
     private double currentAsset(
@@ -349,6 +450,126 @@ public class StrategyBacktestSimulationService {
                 : 0.0;
     }
 
+    private Map<Long, Double> resolveTargetValues(
+            LocalDate date,
+            List<StrategySelectionService.CandidateSelection> selected,
+            double asset,
+            double baseTargetValue,
+            StrategySizingConfigResolver.SizingConfigs sizingConfigs,
+            StrategyExitRuleEvaluator.ExitRuleConfigs exitRuleConfigs,
+            Map<Long, NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot>> candleCache,
+            Map<Long, NavigableMap<LocalDate, Double>> tradeValueCache
+    ) {
+        Map<Long, Double> targetValues = new LinkedHashMap<>();
+        for (StrategySelectionService.CandidateSelection candidate : selected) {
+            Symbol symbol = candidate.symbol();
+            double targetValue = baseTargetValue;
+
+            targetValue = strategySizingService.capByMaxWeight(
+                    targetValue,
+                    asset,
+                    sizingConfigs != null ? sizingConfigs.maxWeight() : null
+            );
+
+            if (sizingConfigs != null
+                    && sizingConfigs.liquidityLookbackDays() != null
+                    && sizingConfigs.liquidityMaxRatio() != null) {
+                Double avgTradeValue = resolveAverageTradeValue(
+                        symbol.getId(),
+                        date,
+                        sizingConfigs.liquidityLookbackDays(),
+                        tradeValueCache
+                );
+                targetValue = strategySizingService.capByLiquidity(
+                        targetValue,
+                        avgTradeValue,
+                        sizingConfigs.liquidityMaxRatio()
+                );
+            }
+
+            if (sizingConfigs != null && sizingConfigs.riskPerTradeRatio() != null) {
+                Double riskCap = resolveRiskCappedValue(
+                        symbol.getId(),
+                        date,
+                        asset,
+                        sizingConfigs.riskPerTradeRatio(),
+                        exitRuleConfigs,
+                        candleCache
+                );
+                if (riskCap != null && riskCap >= 0) {
+                    targetValue = Math.min(targetValue, riskCap);
+                }
+            }
+
+            targetValues.put(symbol.getId(), Math.max(targetValue, 0.0));
+        }
+        return targetValues;
+    }
+
+    private Double resolveAverageTradeValue(
+            Long symbolId,
+            LocalDate date,
+            int period,
+            Map<Long, NavigableMap<LocalDate, Double>> tradeValueCache
+    ) {
+        if (period <= 0) {
+            return null;
+        }
+        NavigableMap<LocalDate, Double> tradeValues = tradeValueCache.computeIfAbsent(symbolId, this::loadTradeValues);
+        if (tradeValues.isEmpty()) {
+            return null;
+        }
+        NavigableMap<LocalDate, Double> history = tradeValues.headMap(date, true);
+        double sum = 0.0d;
+        int considered = 0;
+        int validCount = 0;
+        for (Map.Entry<LocalDate, Double> entry : history.descendingMap().entrySet()) {
+            if (considered >= period) {
+                break;
+            }
+            considered++;
+            Double value = entry.getValue();
+            if (value != null) {
+                sum += value;
+                validCount++;
+            }
+        }
+        if (considered < period || validCount == 0) {
+            return null;
+        }
+        double average = sum / validCount;
+        return Double.isFinite(average) && average > 0 ? average : null;
+    }
+
+    private Double resolveRiskCappedValue(
+            Long symbolId,
+            LocalDate date,
+            double asset,
+            double riskPerTradeRatio,
+            StrategyExitRuleEvaluator.ExitRuleConfigs exitRuleConfigs,
+            Map<Long, NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot>> candleCache
+    ) {
+        if (riskPerTradeRatio <= 0) {
+            return null;
+        }
+        if (exitRuleConfigs == null || exitRuleConfigs.atrStop() == null) {
+            return null;
+        }
+        double close = resolveClose(symbolId, date, candleCache);
+        if (close <= 0) {
+            return null;
+        }
+        NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot> candles = candleCache.computeIfAbsent(symbolId, this::loadCandles);
+        double atr = strategyExitService.resolveAtr(date, exitRuleConfigs.atrStop().period(), candles);
+        return strategySizingService.resolveRiskCapValue(
+                asset,
+                close,
+                atr,
+                exitRuleConfigs.atrStop().multiplier(),
+                riskPerTradeRatio
+        );
+    }
+
     private NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot> loadCandles(Long symbolId) {
         Instant from = Instant.parse("2000-01-01T00:00:00Z");
         Instant to = Instant.parse("2100-01-01T00:00:00Z");
@@ -361,6 +582,18 @@ public class StrategyBacktestSimulationService {
                                 candle.getLow(),
                                 candle.getAdjClose() != null ? candle.getAdjClose() : candle.getClose()
                         ),
+                        (left, right) -> right,
+                        TreeMap::new
+                ));
+    }
+
+    private NavigableMap<LocalDate, Double> loadTradeValues(Long symbolId) {
+        Instant from = Instant.parse("2000-01-01T00:00:00Z");
+        Instant to = Instant.parse("2100-01-01T00:00:00Z");
+        return candleRepository.findBySymbolIdAndTimeframeAndTsBetweenOrderByTsAsc(symbolId, CandleTimeframe.D, from, to).stream()
+                .collect(Collectors.toMap(
+                        candle -> candle.getTs().atZone(ZoneOffset.UTC).toLocalDate(),
+                        candle -> candle.getTradeValue() != null ? candle.getTradeValue() : 0.0,
                         (left, right) -> right,
                         TreeMap::new
                 ));
@@ -386,14 +619,14 @@ public class StrategyBacktestSimulationService {
                 .toList();
     }
 
-    private Set<LocalDate> resolveMonthlySnapshotDates(List<LocalDate> tradingDates, LocalDate requestedStartDate) {
+    private Set<LocalDate> resolveMonthlySnapshotDates(List<LocalDate> tradingDates, LocalDate startAnchorDate) {
         LinkedHashSet<LocalDate> snapshotDates = new LinkedHashSet<>();
         if (tradingDates.isEmpty()) {
             return snapshotDates;
         }
 
         LocalDate lastTradingDate = tradingDates.get(tradingDates.size() - 1);
-        LocalDate anchorDate = requestedStartDate != null ? requestedStartDate : tradingDates.get(0);
+        LocalDate anchorDate = startAnchorDate != null ? startAnchorDate : tradingDates.get(0);
         LocalDate cursor = anchorDate.plusMonths(1);
 
         while (!cursor.isAfter(lastTradingDate)) {
@@ -405,6 +638,7 @@ public class StrategyBacktestSimulationService {
             cursor = cursor.plusMonths(1);
         }
 
+        snapshotDates.add(lastTradingDate);
         if (snapshotDates.isEmpty()) {
             snapshotDates.add(lastTradingDate);
         }

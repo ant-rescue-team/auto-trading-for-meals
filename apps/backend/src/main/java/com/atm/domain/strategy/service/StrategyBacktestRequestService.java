@@ -2,6 +2,8 @@ package com.atm.domain.strategy.service;
 
 import com.atm.domain.strategy.entity.StrategyBacktest;
 import com.atm.domain.strategy.entity.StrategyDraft;
+import com.atm.domain.strategy.entity.StrategyRule;
+import com.atm.domain.strategy.entity.StrategyRuleParam;
 import com.atm.domain.strategy.dto.request.StrategyBacktestRequest;
 import com.atm.domain.strategy.dto.request.StrategyBacktestRunRequest;
 import com.atm.domain.strategy.dto.response.StrategyBacktestRequestResponse;
@@ -11,15 +13,21 @@ import com.atm.domain.strategy.repository.StrategyDraftRepository;
 import com.atm.domain.user.entity.User;
 import com.atm.domain.user.repository.UserRepository;
 import com.atm.global.exception.BusinessException;
+import org.springframework.beans.factory.annotation.Value;
 import lombok.extern.slf4j.Slf4j;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 @Service
@@ -37,6 +45,8 @@ public class StrategyBacktestRequestService {
     private final StrategyBacktestSimulationService strategyBacktestSimulationService;
     private final UserRepository userRepository;
     private final StringRedisTemplate stringRedisTemplate;
+    @Value("${strategy.backtest.reuse-result-enabled:true}")
+    private boolean reuseResultEnabled;
 
     public StrategyBacktestRequestResponse createRequest(Long userId, StrategyBacktestRequest request) {
         User user = resolveOrCreateUser(userId);
@@ -50,7 +60,26 @@ public class StrategyBacktestRequestService {
                 .maxHoldings(request.getMaxHoldings())
                 .build();
 
-        String lockKey = buildBacktestLockKey(runRequest);
+        StrategyDraft draft = strategyDraftRepository.findByUserIdAndId(user.getId(), runRequest.getStrategyId())
+                .orElseThrow(() -> new BusinessException(StrategyErrorCode.STRATEGY_DRAFT_NOT_FOUND));
+        validateDraftRules(draft);
+        String requestHash = buildRequestHash(user.getId(), draft, runRequest);
+
+        if (reuseResultEnabled) {
+            var existing = strategyBacktestRepository.findTopByUserIdAndRequestHashAndStatusInOrderByRequestedAtDesc(
+                    user.getId(),
+                    requestHash,
+                    List.of("RECEIVED", "PREPARED", "COMPLETED")
+            );
+            if (existing.isPresent()) {
+                StrategyBacktest cached = existing.get();
+                log.info("[StrategyBacktest] reused existing result userId={} strategyId={} backtestId={} status={}",
+                        user.getId(), runRequest.getStrategyId(), cached.getPublicId(), cached.getStatus());
+                return toResponse(cached, true);
+            }
+        }
+
+        String lockKey = buildBacktestLockKey(requestHash);
         Boolean locked = stringRedisTemplate.opsForValue().setIfAbsent(lockKey, "running", BACKTEST_LOCK_TTL);
         if (!Boolean.TRUE.equals(locked)) {
             log.warn("[StrategyBacktest] duplicated request blocked strategyId={} startDate={} cycle={} maxHoldings={}",
@@ -62,9 +91,6 @@ public class StrategyBacktestRequestService {
         }
 
         try {
-            StrategyDraft draft = strategyDraftRepository.findByUserIdAndId(user.getId(), runRequest.getStrategyId())
-                    .orElseThrow(() -> new BusinessException(StrategyErrorCode.STRATEGY_DRAFT_NOT_FOUND));
-
             String publicId = UUID.randomUUID().toString();
             OffsetDateTime requestedAt = OffsetDateTime.now();
             LocalDate computedEndDate = runRequest.getStartDate().plusYears(1);
@@ -87,15 +113,11 @@ public class StrategyBacktestRequestService {
                     .maxHoldings(runRequest.getMaxHoldings())
                     .principal(runRequest.getCapital())
                     .requestedAt(requestedAt)
+                    .requestHash(requestHash)
                     .strategySnapshotJson(buildStrategySnapshotJson(draft, runRequest, computedEndDate))
                     .build());
 
             strategyBacktestSimulationService.simulateOneYear(backtest);
-
-            OffsetDateTime finishedAt = backtest.getFinishedAt();
-            Long elapsedMs = finishedAt != null
-                    ? Duration.between(requestedAt, finishedAt).toMillis()
-                    : null;
 
             log.info("[StrategyBacktest] request accepted userId={} strategyId={} feeRate={} slippageRate={}",
                     user.getId(),
@@ -103,28 +125,14 @@ public class StrategyBacktestRequestService {
                     runRequest.getFeeRate(),
                     runRequest.getSlippageRate());
 
-            return StrategyBacktestRequestResponse.builder()
-                    .requestId(backtest.getPublicId())
-                    .strategyId(runRequest.getStrategyId())
-                    .status(backtest.getStatus())
-                    .requestedAt(requestedAt.toString())
-                    .startedAt(requestedAt.toString())
-                    .finishedAt(finishedAt != null ? finishedAt.toString() : null)
-                    .elapsedMs(elapsedMs)
-                    .build();
+            return toResponse(backtest, false);
         } finally {
             stringRedisTemplate.delete(lockKey);
         }
     }
 
-    private String buildBacktestLockKey(StrategyBacktestRunRequest request) {
-        return "strategy:backtest:lock:%d:%s:%d:%s:%d".formatted(
-                request.getStrategyId(),
-                request.getStartDate(),
-                request.getCapital(),
-                request.getRebalanceCycle().name(),
-                request.getMaxHoldings()
-        );
+    private String buildBacktestLockKey(String requestHash) {
+        return "strategy:backtest:lock:%s".formatted(requestHash);
     }
 
     private String buildStrategySnapshotJson(
@@ -150,6 +158,181 @@ public class StrategyBacktestRequestService {
             return "";
         }
         return value.replace("\\", "\\\\").replace("\"", "\\\"");
+    }
+
+    private StrategyBacktestRequestResponse toResponse(StrategyBacktest backtest, boolean reused) {
+        OffsetDateTime requestedAt = backtest.getRequestedAt();
+        OffsetDateTime finishedAt = backtest.getFinishedAt();
+        Long elapsedMs = requestedAt != null && finishedAt != null
+                ? Duration.between(requestedAt, finishedAt).toMillis()
+                : null;
+        return StrategyBacktestRequestResponse.builder()
+                .requestId(backtest.getPublicId())
+                .strategyId(backtest.getStrategyDraft().getId())
+                .status(backtest.getStatus())
+                .reused(reused)
+                .requestedAt(requestedAt != null ? requestedAt.toString() : null)
+                .startedAt(requestedAt != null ? requestedAt.toString() : null)
+                .finishedAt(finishedAt != null ? finishedAt.toString() : null)
+                .elapsedMs(elapsedMs)
+                .build();
+    }
+
+    private String buildRequestHash(Long userId, StrategyDraft draft, StrategyBacktestRunRequest runRequest) {
+        String canonical = buildCanonicalFingerprint(userId, draft, runRequest);
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(canonical.getBytes(StandardCharsets.UTF_8));
+            StringBuilder builder = new StringBuilder();
+            for (byte value : hash) {
+                builder.append(String.format("%02x", value));
+            }
+            return builder.toString();
+        } catch (Exception exception) {
+            throw new IllegalStateException("failed to build backtest request hash", exception);
+        }
+    }
+
+    private String buildCanonicalFingerprint(Long userId, StrategyDraft draft, StrategyBacktestRunRequest runRequest) {
+        StringBuilder builder = new StringBuilder();
+        builder.append("user=").append(userId).append('|');
+        builder.append("strategyId=").append(draft.getId()).append('|');
+        builder.append("targetMode=").append(normalizeText(draft.getTargetMode())).append('|');
+        builder.append("startDate=").append(runRequest.getStartDate()).append('|');
+        builder.append("capital=").append(runRequest.getCapital()).append('|');
+        builder.append("feeRate=").append(runRequest.getFeeRate()).append('|');
+        builder.append("slippageRate=").append(runRequest.getSlippageRate()).append('|');
+        builder.append("rebalanceCycle=").append(runRequest.getRebalanceCycle().name()).append('|');
+        builder.append("maxHoldings=").append(runRequest.getMaxHoldings()).append('|');
+        builder.append("buyPriority=").append(normalizeText(draft.getPrimaryBuyPriorityCode())).append(':')
+                .append(normalizeText(draft.getPrimaryBuyPriorityDirection())).append(':')
+                .append(normalizeText(draft.getSecondaryBuyPriorityCode())).append(':')
+                .append(normalizeText(draft.getSecondaryBuyPriorityDirection())).append('|');
+
+        builder.append("markets=");
+        draft.getScopeMarkets().stream()
+                .map(scope -> normalizeText(scope.getMarket()))
+                .sorted()
+                .forEach(value -> builder.append(value).append(','));
+        builder.append('|');
+
+        builder.append("sectorMajors=");
+        draft.getScopeSectorMajors().stream()
+                .map(scope -> normalizeText(scope.getSectorMajor()))
+                .sorted()
+                .forEach(value -> builder.append(value).append(','));
+        builder.append('|');
+
+        builder.append("sectors=");
+        draft.getScopeSectors().stream()
+                .map(scope -> normalizeText(scope.getSectorMajor()) + "::" + normalizeText(scope.getSector()))
+                .sorted()
+                .forEach(value -> builder.append(value).append(','));
+        builder.append('|');
+
+        builder.append("symbols=");
+        draft.getScopeSymbols().stream()
+                .map(scope -> "%s:%s".formatted(
+                        scope.getSymbolId() != null ? scope.getSymbolId() : -1L,
+                        normalizeText(scope.getCode())
+                ))
+                .sorted()
+                .forEach(value -> builder.append(value).append(','));
+        builder.append('|');
+
+        builder.append("rules=");
+        draft.getRules().stream()
+                .sorted(Comparator
+                        .comparing((StrategyRule rule) -> canonicalSection(rule))
+                        .thenComparing(StrategyRule::getRuleOrder)
+                        .thenComparing(rule -> normalizeText(rule.getTemplateCode()))
+                        .thenComparing(rule -> normalizeText(rule.getExpression())))
+                .forEach(rule -> {
+                    builder.append(canonicalSection(rule)).append(':')
+                            .append(rule.isEnabled()).append(':')
+                            .append(normalizeText(rule.getTemplateCode())).append(':')
+                            .append(normalizeText(rule.getExpression())).append('[');
+                    rule.getParams().stream()
+                            .sorted(Comparator.comparingInt(StrategyRuleParam::getParamOrder))
+                            .forEach(param -> builder.append(param.getParamOrder()).append('=')
+                                    .append(normalizeText(param.getKey())).append('=')
+                                    .append(normalizeText(param.getType())).append('=')
+                                    .append(normalizeText(param.getValue())).append('=')
+                                    .append(normalizeText(param.getUnit())).append(';'));
+                    builder.append("]|");
+                });
+        return builder.toString();
+    }
+
+    private String canonicalSection(StrategyRule rule) {
+        String section = normalizeText(rule.getSection()).toLowerCase(Locale.ROOT);
+        if (List.of("universe", "entry", "regime", "sizing", "exit").contains(section)) {
+            return section;
+        }
+        throw new BusinessException(
+                StrategyErrorCode.INVALID_RULE_CONFIGURATION,
+                "invalid rule section for hashing: " + rule.getSection()
+        );
+    }
+
+    private void validateDraftRules(StrategyDraft draft) {
+        boolean riskPerTradeEnabled = false;
+        boolean atrStopEnabled = false;
+
+        for (StrategyRule rule : draft.getRules()) {
+            String section = canonicalSection(rule);
+            String templateCode = normalizeText(rule.getTemplateCode()).toLowerCase(Locale.ROOT);
+            boolean valid = switch (section) {
+                case "universe" -> templateCode.startsWith("entry-");
+                case "entry" -> templateCode.startsWith("ranking-");
+                case "regime" -> templateCode.startsWith("risk-");
+                case "sizing" -> templateCode.startsWith("execution-");
+                case "exit" -> templateCode.startsWith("exit-");
+                default -> false;
+            };
+            if (!valid) {
+                throw new BusinessException(
+                        StrategyErrorCode.INVALID_RULE_CONFIGURATION,
+                        "invalid template for section: " + section + " -> " + rule.getTemplateCode()
+                );
+            }
+
+            if (rule.isEnabled()) {
+                if ("sizing".equals(section) && "execution-risk-per-trade".equals(templateCode)) {
+                    riskPerTradeEnabled = true;
+                }
+                if ("exit".equals(section) && "exit-atr-stop".equals(templateCode)) {
+                    atrStopEnabled = true;
+                }
+            }
+
+            for (StrategyRuleParam param : rule.getParams()) {
+                if (param.getParamOrder() <= 0
+                        || !hasText(param.getKey())
+                        || !hasText(param.getType())
+                        || !hasText(param.getValue())) {
+                    throw new BusinessException(
+                            StrategyErrorCode.INVALID_RULE_CONFIGURATION,
+                            "invalid rule param for template: " + rule.getTemplateCode()
+                    );
+                }
+            }
+        }
+
+        if (riskPerTradeEnabled && !atrStopEnabled) {
+            throw new BusinessException(
+                    StrategyErrorCode.INVALID_RULE_CONFIGURATION,
+                    "execution-risk-per-trade requires exit-atr-stop"
+            );
+        }
+    }
+
+    private String normalizeText(String value) {
+        return value == null ? "" : value.trim();
+    }
+
+    private boolean hasText(String value) {
+        return value != null && !value.trim().isEmpty();
     }
 
     private User resolveOrCreateUser(Long userId) {

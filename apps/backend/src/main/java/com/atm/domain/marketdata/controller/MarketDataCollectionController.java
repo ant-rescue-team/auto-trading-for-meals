@@ -25,6 +25,7 @@ public class MarketDataCollectionController {
 
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("yyyyMMdd");
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+    private static final LocalDate DAILY_FETCH_FROM_DATE = LocalDate.of(2022, 9, 1);
 
     private final MarketDataFetchService marketDataFetchService;
     private final MarketDataAnnualFundamentalSyncService marketDataAnnualFundamentalSyncService;
@@ -42,7 +43,7 @@ public class MarketDataCollectionController {
             @RequestParam(required = false) String anchorDate) {
         Long safeStartId = (startId == null || startId < 1) ? 1L : startId;
         LocalDate endDate = parseTradeDate(anchorDate);
-        LocalDate fromDate = endDate.minusYears(2);
+        LocalDate fromDate = resolveDailyFetchFromDate(endDate);
 
         marketDataFetchService.fetchAll(fromDate.format(DATE_FMT), endDate.format(DATE_FMT), safeStartId);
         return ApiResponse.success("scope=all action=daily-candle from=" + fromDate.format(DATE_FMT)
@@ -106,7 +107,7 @@ public class MarketDataCollectionController {
     public ApiResponse<FetchCommonIndexDailyResult> fetchCommonIndexDailyCandle(
             @RequestParam(required = false) String anchorDate) {
         LocalDate endDate = parseTradeDate(anchorDate);
-        LocalDate fromDate = endDate.minusYears(2);
+        LocalDate fromDate = resolveDailyFetchFromDate(endDate);
         return ApiResponse.success(new FetchCommonIndexDailyResult(
                 fromDate.toString(),
                 endDate.toString(),
@@ -119,7 +120,7 @@ public class MarketDataCollectionController {
             @RequestParam Long symbolId,
             @RequestParam(required = false) String anchorDate) {
         LocalDate endDate = parseTradeDate(anchorDate);
-        LocalDate fromDate = endDate.minusYears(2);
+        LocalDate fromDate = resolveDailyFetchFromDate(endDate);
         MarketDataFetchService.FetchCounts counts = marketDataFetchService.fetchBySymbolId(symbolId, fromDate, endDate);
         return ApiResponse.success("scope=symbolId action=daily-candle symbolId=" + symbolId
                 + " daily=" + counts.daily()
@@ -167,7 +168,7 @@ public class MarketDataCollectionController {
             @RequestParam Long symbolId,
             @RequestParam(required = false) String anchorDate) {
         LocalDate endDate = parseTradeDate(anchorDate);
-        LocalDate fromDate = endDate.minusYears(2);
+        LocalDate fromDate = resolveDailyFetchFromDate(endDate);
         MarketDataFetchService.FetchCounts candleCounts = marketDataFetchService.fetchBySymbolId(symbolId, fromDate, endDate);
         int minuteSaved = marketDataFetchService.fetchRecentMinuteBySymbolId(symbolId);
         MarketDataAnnualFundamentalSyncService.AnnualHistorySyncResult annualResult =
@@ -193,6 +194,13 @@ public class MarketDataCollectionController {
             return LocalDate.now(KST);
         }
         return LocalDate.parse(tradeDate, DATE_FMT);
+    }
+
+    private LocalDate resolveDailyFetchFromDate(LocalDate endDate) {
+        if (endDate == null) {
+            return DAILY_FETCH_FROM_DATE;
+        }
+        return endDate.isBefore(DAILY_FETCH_FROM_DATE) ? endDate : DAILY_FETCH_FROM_DATE;
     }
 
     public record CollectAllByStartIdResult(

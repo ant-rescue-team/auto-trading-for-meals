@@ -53,14 +53,22 @@ export type StrategyUiState = {
 };
 
 const EMPTY_STRATEGY_MAP: StrategyMap = {
+  universe: [],
   entry: [],
-  ranking: [],
-  risk: [],
-  execution: [],
+  regime: [],
+  sizing: [],
   exit: [],
 };
 
-const STRATEGY_SECTIONS: Array<keyof StrategyMap> = ['entry', 'ranking', 'risk', 'execution', 'exit'];
+const STRATEGY_SECTIONS: Array<keyof StrategyMap> = ['universe', 'entry', 'regime', 'sizing', 'exit'];
+
+const normalizeSectionKey = (value: string): keyof StrategyMap => {
+  const normalized = value?.trim().toLowerCase();
+  if (normalized === 'universe' || normalized === 'entry' || normalized === 'regime' || normalized === 'sizing' || normalized === 'exit') {
+    return normalized;
+  }
+  throw new Error(`Invalid strategy section key: ${value}`);
+};
 
 export const DEFAULT_STRATEGY_WORKSPACE: StrategyWorkspaceJson = {
   schemaVersion: 1,
@@ -77,10 +85,10 @@ export const DEFAULT_STRATEGY_WORKSPACE: StrategyWorkspaceJson = {
 };
 
 const cloneStrategyMap = (source?: Partial<StrategyMap>): StrategyMap => ({
+  universe: (source?.universe ?? []).map((rule) => ({ ...rule, params: rule.params.map((param) => ({ ...param })) })),
   entry: (source?.entry ?? []).map((rule) => ({ ...rule, params: rule.params.map((param) => ({ ...param })) })),
-  ranking: (source?.ranking ?? []).map((rule) => ({ ...rule, params: rule.params.map((param) => ({ ...param })) })),
-  risk: (source?.risk ?? []).map((rule) => ({ ...rule, params: rule.params.map((param) => ({ ...param })) })),
-  execution: (source?.execution ?? []).map((rule) => ({ ...rule, params: rule.params.map((param) => ({ ...param })) })),
+  regime: (source?.regime ?? []).map((rule) => ({ ...rule, params: rule.params.map((param) => ({ ...param })) })),
+  sizing: (source?.sizing ?? []).map((rule) => ({ ...rule, params: rule.params.map((param) => ({ ...param })) })),
   exit: (source?.exit ?? []).map((rule) => ({ ...rule, params: rule.params.map((param) => ({ ...param })) })),
 });
 
@@ -98,8 +106,14 @@ const summarizeScope = (draft: StrategyDraftJson): string => {
 
 const toStrategyMap = (draft: StrategyDraftJson): StrategyMap => {
   const mapped = cloneStrategyMap();
+  const groupedRules = Object.entries(draft.rulesBySection ?? {}).reduce((acc, [rawSection, rules]) => {
+    const section = normalizeSectionKey(rawSection);
+    acc[section] = [...(acc[section] ?? []), ...(rules ?? [])];
+    return acc;
+  }, cloneStrategyMap() as Record<keyof StrategyMap, StrategyRuleJson[]>);
+
   STRATEGY_SECTIONS.forEach((section) => {
-    const rules = draft.rulesBySection[section] ?? [];
+    const rules = groupedRules[section] ?? [];
     mapped[section] = [...rules]
       .sort((a, b) => a.order - b.order)
       .filter((rule) => rule.enabled)
@@ -169,10 +183,10 @@ export const toStrategyWorkspaceJson = (state: StrategyUiState): StrategyWorkspa
   const strategies = state.dataBlocks.map((block) => {
     const strategyMap = cloneStrategyMap(state.strategies[block.id] ?? EMPTY_STRATEGY_MAP);
     const rulesBySection = {
+      universe: toRuleJsonList('universe', strategyMap.universe),
       entry: toRuleJsonList('entry', strategyMap.entry),
-      ranking: toRuleJsonList('ranking', strategyMap.ranking),
-      risk: toRuleJsonList('risk', strategyMap.risk),
-      execution: toRuleJsonList('execution', strategyMap.execution),
+      regime: toRuleJsonList('regime', strategyMap.regime),
+      sizing: toRuleJsonList('sizing', strategyMap.sizing),
       exit: toRuleJsonList('exit', strategyMap.exit),
     };
 

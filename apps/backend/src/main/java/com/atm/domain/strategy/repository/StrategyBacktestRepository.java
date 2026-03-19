@@ -8,4 +8,10 @@ import java.util.Optional;
 public interface StrategyBacktestRepository extends JpaRepository<StrategyBacktest, Long> {
 
     Optional<StrategyBacktest> findByPublicId(String publicId);
+
+    Optional<StrategyBacktest> findTopByUserIdAndRequestHashAndStatusInOrderByRequestedAtDesc(
+            Long userId,
+            String requestHash,
+            Iterable<String> statuses
+    );
 }

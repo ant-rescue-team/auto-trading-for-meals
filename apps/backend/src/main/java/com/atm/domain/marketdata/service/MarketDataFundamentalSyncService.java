@@ -36,6 +36,7 @@ import java.util.Map;
 public class MarketDataFundamentalSyncService {
 
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+    private static final LocalDate HISTORY_FROM_DATE = LocalDate.of(2022, 9, 1);
     private static final BigDecimal HUNDRED_MILLION = BigDecimal.valueOf(100_000_000L);
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("yyyyMMdd");
 
@@ -116,7 +117,7 @@ public class MarketDataFundamentalSyncService {
     public IndicatorHistorySyncResult collectTwoYearsForActiveSymbols(Long startId, LocalDate anchorDate) {
         Long safeStartId = (startId == null || startId < 1) ? 1L : startId;
         LocalDate safeAnchorDate = anchorDate == null ? LocalDate.now(KST) : anchorDate;
-        LocalDate fromDate = safeAnchorDate.minusYears(2);
+        LocalDate fromDate = resolveHistoryFromDate(safeAnchorDate);
 
         List<Symbol> symbols = symbolRepository.findActiveSymbolsByStartId(safeStartId);
         return collectSnapshots(symbols, fromDate, safeAnchorDate, "startId=" + safeStartId);
@@ -127,7 +128,7 @@ public class MarketDataFundamentalSyncService {
             throw new IllegalArgumentException("code is required");
         }
         LocalDate safeAnchorDate = anchorDate == null ? LocalDate.now(KST) : anchorDate;
-        LocalDate fromDate = safeAnchorDate.minusYears(2);
+        LocalDate fromDate = resolveHistoryFromDate(safeAnchorDate);
         Symbol symbol = symbolRepository.findByCode(code.trim())
                 .orElseThrow(() -> new IllegalArgumentException("Symbol not found: " + code));
         return collectSnapshots(List.of(symbol), fromDate, safeAnchorDate, "code=" + symbol.getCode());
@@ -138,7 +139,7 @@ public class MarketDataFundamentalSyncService {
             throw new IllegalArgumentException("symbolId is required");
         }
         LocalDate safeAnchorDate = anchorDate == null ? LocalDate.now(KST) : anchorDate;
-        LocalDate fromDate = safeAnchorDate.minusYears(2);
+        LocalDate fromDate = resolveHistoryFromDate(safeAnchorDate);
         Symbol symbol = symbolRepository.findById(symbolId)
                 .orElseThrow(() -> new IllegalArgumentException("Symbol not found: " + symbolId));
         return collectSnapshots(List.of(symbol), fromDate, safeAnchorDate, "symbolId=" + symbolId);
@@ -274,16 +275,16 @@ public class MarketDataFundamentalSyncService {
                 snapshotRows += batchArgs.size();
 
                 if ((i + 1) % 100 == 0 || i == symbols.size() - 1) {
-                    log.info("[MarketDataFundamentalSync] collect2y progress {}/{} ({})", i + 1, symbols.size(), context);
+                    log.info("[MarketDataFundamentalSync] collect-history progress {}/{} ({})", i + 1, symbols.size(), context);
                 }
             } catch (Exception e) {
                 failed++;
-                log.warn("[MarketDataFundamentalSync] collect2y failed. id={} code={} message={}",
+                log.warn("[MarketDataFundamentalSync] collect-history failed. id={} code={} message={}",
                         symbol.getId(), symbol.getCode(), e.getMessage());
             }
         }
 
-        log.info("[MarketDataFundamentalSync] collect2y done. context={} from={} to={} target={} symbolsWithRows={} snapshotRows={} skipped={} failed={}",
+        log.info("[MarketDataFundamentalSync] collect-history done. context={} from={} to={} target={} symbolsWithRows={} snapshotRows={} skipped={} failed={}",
                 context, fromDate, toDate, symbols.size(), symbolsWithRows, snapshotRows, skipped, failed);
 
         return new IndicatorHistorySyncResult(
@@ -319,6 +320,13 @@ public class MarketDataFundamentalSyncService {
                 .sorted(Comparator.comparing(KisDailyPriceItem::getStckBsopDate))
                 .forEach(item -> dedup.put(item.getStckBsopDate(), item));
         return new ArrayList<>(dedup.values());
+    }
+
+    private LocalDate resolveHistoryFromDate(LocalDate anchorDate) {
+        if (anchorDate == null) {
+            return HISTORY_FROM_DATE;
+        }
+        return anchorDate.isBefore(HISTORY_FROM_DATE) ? anchorDate : HISTORY_FROM_DATE;
     }
 
     private void upsertSymbolQuote(Long symbolId, KisCurrentPriceResponse.Output output, Instant now) {

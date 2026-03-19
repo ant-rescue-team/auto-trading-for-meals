@@ -112,6 +112,63 @@ const extractNumbers = (line: string): string[] => {
   return matches ? [...matches] : [];
 };
 
+const toNumericComparable = (raw: string): number | null => {
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : null;
+};
+
+const equalsNumericToken = (left: string, right: string): boolean => {
+  const l = toNumericComparable(left);
+  const r = toNumericComparable(right);
+  if (l != null && r != null) {
+    return Math.abs(l - r) < 1e-9;
+  }
+  return left.trim() === right.trim();
+};
+
+const extractTemplateParamTokens = (
+  expression: string,
+  option?: FilterTemplateOption,
+): string[] => {
+  const numbers = extractNumbers(expression);
+  if (!option) return numbers;
+
+  const slotCount = Math.max(0, option.parameterCount ?? 0);
+  if (slotCount === 0) return [];
+
+  const usedIndexes = new Set<number>();
+  const picked: Array<string | null> = Array.from({ length: slotCount }, () => null);
+
+  for (let slotIndex = 0; slotIndex < slotCount; slotIndex += 1) {
+    const presets = option.presets?.[slotIndex] ?? [];
+    if (presets.length === 0) continue;
+
+    for (let numberIndex = 0; numberIndex < numbers.length; numberIndex += 1) {
+      if (usedIndexes.has(numberIndex)) continue;
+      const candidate = numbers[numberIndex];
+      const matched = presets.some((preset) => equalsNumericToken(candidate, preset));
+      if (!matched) continue;
+      picked[slotIndex] = candidate;
+      usedIndexes.add(numberIndex);
+      break;
+    }
+  }
+
+  const remaining = numbers.filter((_, index) => !usedIndexes.has(index));
+  for (let slotIndex = 0; slotIndex < slotCount; slotIndex += 1) {
+    if (picked[slotIndex] != null) continue;
+    const fallback = remaining.shift();
+    if (fallback != null) {
+      picked[slotIndex] = fallback;
+      continue;
+    }
+    const presetFallback = option.presets?.[slotIndex]?.[0];
+    picked[slotIndex] = presetFallback ?? '0';
+  }
+
+  return picked.filter((value): value is string => value != null);
+};
+
 const normalizeExpressionPattern = (line: string): string =>
   line.replace(/-?\d+(?:\.\d+)?/g, '#').replace(/\s+/g, '');
 
@@ -120,20 +177,16 @@ const cloneRule = (rule: StrategyRuleValue): StrategyRuleValue => ({
   params: rule.params.map((param) => ({ ...param })),
 });
 
-const cloneRuleParamsFromTemplate = (
+const cloneRuleParamsFromExpression = (
   expression: string,
-  template: FilterTemplateOption,
-): StrategyRuleParamValue[] => {
-  const allNumbers = extractNumbers(expression);
-  const paramNumbers = allNumbers.slice(-template.parameterCount);
-
-  return paramNumbers.map((value, index) => ({
+  option?: FilterTemplateOption,
+): StrategyRuleParamValue[] =>
+  extractTemplateParamTokens(expression, option).map((value, index) => ({
     order: index + 1,
     key: `param${index + 1}`,
     type: 'number',
     value: Number(value),
   }));
-};
 
 const createRuleFromTemplate = (
   section: Section,
@@ -145,7 +198,7 @@ const createRuleFromTemplate = (
   order: 0,
   templateCode: option.id,
   expression,
-  params: cloneRuleParamsFromTemplate(expression, option),
+  params: cloneRuleParamsFromExpression(expression, option),
   enabled: true,
 });
 
@@ -178,9 +231,7 @@ const normalizeSectionRules = (
         params:
           rule.params.length > 0
             ? rule.params.map((param) => ({ ...param }))
-            : matchedOption
-              ? cloneRuleParamsFromTemplate(rule.expression, matchedOption)
-              : [],
+            : cloneRuleParamsFromExpression(rule.expression, matchedOption),
         enabled: rule.enabled ?? true,
       };
     })
@@ -256,18 +307,18 @@ const hasConfiguredTargets = (scope: DataScope): boolean => {
 };
 
 const cloneStrategyMap = (source: StrategyMap): StrategyMap => ({
+  universe: source.universe.map(cloneRule),
   entry: source.entry.map(cloneRule),
   exit: source.exit.map(cloneRule),
-  ranking: source.ranking.map(cloneRule),
-  risk: source.risk.map(cloneRule),
-  execution: source.execution.map(cloneRule),
+  regime: source.regime.map(cloneRule),
+  sizing: source.sizing.map(cloneRule),
 });
 
 const toSingleLineStrategyMap = (source: StrategyMap): StrategyMap => ({
+  universe: source.universe.length > 0 ? [cloneRule(source.universe[0])] : [],
   entry: source.entry.length > 0 ? [cloneRule(source.entry[0])] : [],
-  ranking: source.ranking.length > 0 ? [cloneRule(source.ranking[0])] : [],
-  risk: source.risk.length > 0 ? [cloneRule(source.risk[0])] : [],
-  execution: source.execution.length > 0 ? [cloneRule(source.execution[0])] : [],
+  regime: source.regime.length > 0 ? [cloneRule(source.regime[0])] : [],
+  sizing: source.sizing.length > 0 ? [cloneRule(source.sizing[0])] : [],
   exit: source.exit.length > 0 ? [cloneRule(source.exit[0])] : [],
 });
 
@@ -275,10 +326,10 @@ const isBacktestOwnedStrategyLine = (rule: StrategyRuleValue): boolean =>
   /^최대보유종목수\s*=/.test(rule.expression.trim());
 
 const sanitizeBacktestOwnedLines = (source: StrategyMap): StrategyMap => ({
+  universe: source.universe.filter((rule) => !isBacktestOwnedStrategyLine(rule)).map(cloneRule),
   entry: source.entry.filter((rule) => !isBacktestOwnedStrategyLine(rule)).map(cloneRule),
-  ranking: source.ranking.filter((rule) => !isBacktestOwnedStrategyLine(rule)).map(cloneRule),
-  risk: source.risk.filter((rule) => !isBacktestOwnedStrategyLine(rule)).map(cloneRule),
-  execution: source.execution.filter((rule) => !isBacktestOwnedStrategyLine(rule)).map(cloneRule),
+  regime: source.regime.filter((rule) => !isBacktestOwnedStrategyLine(rule)).map(cloneRule),
+  sizing: source.sizing.filter((rule) => !isBacktestOwnedStrategyLine(rule)).map(cloneRule),
   exit: source.exit.filter((rule) => !isBacktestOwnedStrategyLine(rule)).map(cloneRule),
 });
 
@@ -303,7 +354,7 @@ export default function StrategyBuilderPage() {
   const [savedStrategies] = useState<SavedStrategy[]>([]);
 
   const [selectedDataId, setSelectedDataId] = useState<string | null>(INITIAL_SELECTED_DATA_ID);
-  const [activeItem, setActiveItem] = useState<Section | null>('entry');
+  const [activeItem, setActiveItem] = useState<Section | null>('universe');
   const [isBatchBacktestOpen, setIsBatchBacktestOpen] = useState(false);
   const [isBatchBacktestSubmitting, setIsBatchBacktestSubmitting] = useState(false);
   const [resultBacktestId, setResultBacktestId] = useState<string | null>(null);
@@ -396,7 +447,7 @@ export default function StrategyBuilderPage() {
         setBuyPriorityOptions(nextBuyPriorityOptions);
         setSectionPolicies(nextSectionPolicies);
         setSelectedDataId(loadedState.dataBlocks[0]?.id ?? null);
-        setActiveItem('entry');
+        setActiveItem('universe');
         if (!workspace) {
           setWorkspaceSyncNotice('저장된 전략이 없어 기본 워크스페이스를 불러왔습니다.');
         } else if (!catalog) {
@@ -597,7 +648,7 @@ export default function StrategyBuilderPage() {
     setBacktestStateByBlock((prev) => ({ ...prev, [id]: 'none' }));
     window.requestAnimationFrame(() => {
       setSelectedDataId(id);
-      setActiveItem('entry');
+      setActiveItem('universe');
     });
   };
 
@@ -678,6 +729,9 @@ export default function StrategyBuilderPage() {
     );
     const targetIndex = currentRules.findIndex((rule) => rule.templateCode === templateCode);
     if (targetIndex < 0) return;
+    const templateOption = (filterTemplateOptionsBySection[section] ?? []).find(
+      (option) => option.id === templateCode,
+    );
 
     const matched = (filterTemplateOptionsBySection[section] ?? []).find(
       (o) => o.id === currentRules[targetIndex].templateCode,
@@ -685,7 +739,7 @@ export default function StrategyBuilderPage() {
     currentRules[targetIndex] = {
       ...currentRules[targetIndex],
       expression: trimmed,
-      params: matched ? cloneRuleParamsFromTemplate(trimmed, matched) : [],
+      params: cloneRuleParamsFromExpression(trimmed, templateOption),
     };
 
     const next: StrategyMap = sanitizeBacktestOwnedLines({ ...base, [section]: currentRules });
@@ -1072,7 +1126,7 @@ export default function StrategyBuilderPage() {
                   templateCode: matchedOption?.id ?? null,
                   expression: aiRule.expression,
                   params: matchedOption
-                    ? cloneRuleParamsFromTemplate(aiRule.expression, matchedOption)
+                    ? cloneRuleParamsFromExpression(aiRule.expression, matchedOption)
                     : [],
                   enabled: aiRule.enabled,
                 };
@@ -1110,18 +1164,18 @@ export default function StrategyBuilderPage() {
       },
       buyPriority: block.buyPriority,
       rulesBySection: {
+        universe: rules.universe
+          .filter((r) => r.enabled)
+          .map((r) => ({ section: 'universe', expression: r.expression, enabled: r.enabled })),
         entry: rules.entry
           .filter((r) => r.enabled)
           .map((r) => ({ section: 'entry', expression: r.expression, enabled: r.enabled })),
-        ranking: rules.ranking
+        regime: rules.regime
           .filter((r) => r.enabled)
-          .map((r) => ({ section: 'ranking', expression: r.expression, enabled: r.enabled })),
-        risk: rules.risk
+          .map((r) => ({ section: 'regime', expression: r.expression, enabled: r.enabled })),
+        sizing: rules.sizing
           .filter((r) => r.enabled)
-          .map((r) => ({ section: 'risk', expression: r.expression, enabled: r.enabled })),
-        execution: rules.execution
-          .filter((r) => r.enabled)
-          .map((r) => ({ section: 'execution', expression: r.expression, enabled: r.enabled })),
+          .map((r) => ({ section: 'sizing', expression: r.expression, enabled: r.enabled })),
         exit: rules.exit
           .filter((r) => r.enabled)
           .map((r) => ({ section: 'exit', expression: r.expression, enabled: r.enabled })),
