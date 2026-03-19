@@ -1,7 +1,9 @@
 'use client';
 
 import { StrategyOverview } from '@/domains/dashboard/components/StrategyOverview';
-import { useState, useEffect, useCallback } from 'react';
+import { DashboardTopBar } from '@/domains/dashboard/components/DashboardTopBar';
+import { useDashboard } from '@/domains/dashboard/hooks/useDashboard';
+import React, { useState, useRef } from 'react';
 import {
   AreaChart,
   Area,
@@ -18,27 +20,18 @@ import {
   Activity,
   ArrowUpRight,
   ArrowDownRight,
-  Info,
   AlertTriangle,
-  XCircle,
   FlaskConical,
   Swords,
   ShieldCheck,
   Layers,
   Wand2,
   Star,
-  ChevronRight,
-  Pause,
-  Settings,
-  Clock,
   CheckCircle,
-  Zap,
-  Play,
   Link,
-  ExternalLink,
   OctagonX,
-  RefreshCcw,
   X,
+  Terminal,
 } from 'lucide-react';
 
 // ─────────────────────────────────────────────
@@ -441,11 +434,183 @@ const STATUS_CONFIG = {
   backtest: { label: '백테스트', className: 'bg-sky-500/10 text-sky-600 border-sky-500/20' },
 };
 
-const LOG_CONFIG = {
-  INFO: { icon: Info, className: 'bg-[#7a6e4d]/10 text-[#7a6e4d] border-[#7a6e4d]/20' },
-  WARN: { icon: AlertTriangle, className: 'bg-amber-500/10 text-amber-600 border-amber-500/20' },
-  ERROR: { icon: XCircle, className: 'bg-[#dc2626]/10 text-[#dc2626] border-[#dc2626]/20' },
-};
+// -----------------------------------------------------------------
+// Terminal log types & mock data (WebSocket 연동 전 목 데이터)
+// -----------------------------------------------------------------
+type LogLevel = 'INFO' | 'WARN' | 'ERROR';
+type LogCategory =
+  | 'SIGNAL'
+  | 'FILTER'
+  | 'ORDER'
+  | 'EXEC'
+  | 'SCAN'
+  | 'RISK'
+  | 'REBAL'
+  | 'MARKET'
+  | 'INIT'
+  | 'SYS';
+interface TerminalLog {
+  time: string;
+  level: LogLevel;
+  category: LogCategory;
+  msg: string;
+}
+
+const TERMINAL_MOCK_LOGS: TerminalLog[] = [
+  { time: '09:00:01', level: 'INFO', category: 'INIT', msg: '전략 서버 연결 완료' },
+  {
+    time: '09:00:02',
+    level: 'INFO',
+    category: 'INIT',
+    msg: '계좌 정보 로드 — 예수금 ₩2,500,000 확인',
+  },
+  {
+    time: '09:00:05',
+    level: 'INFO',
+    category: 'INIT',
+    msg: '전략 파라미터: maxLeverage=1.5x, rebalance=Daily',
+  },
+  { time: '09:00:10', level: 'INFO', category: 'SYS', msg: '장 개시 대기 중 (09:00 KST)' },
+  { time: '09:01:00', level: 'INFO', category: 'MARKET', msg: 'KOSPI 개장 2,548.32pt (+0.31%)' },
+  { time: '09:01:00', level: 'INFO', category: 'MARKET', msg: 'KOSDAQ 개장 752.80pt (+0.12%)' },
+  { time: '09:05:30', level: 'INFO', category: 'SCAN', msg: '전략 종목 풀 스캔 시작 (32종목)' },
+  {
+    time: '09:05:45',
+    level: 'INFO',
+    category: 'FILTER',
+    msg: '필터 통과: 삼성전자 (005930) — RSI 55.2, 거래량 4.2M',
+  },
+  {
+    time: '09:05:45',
+    level: 'WARN',
+    category: 'FILTER',
+    msg: '필터 차단: LG화학 (051910) — RSI 78.2 > 임계값 70.0 (과매수)',
+  },
+  {
+    time: '09:05:46',
+    level: 'INFO',
+    category: 'FILTER',
+    msg: '필터 통과: SK하이닉스 (000660) — 모멘텀 +2.3%, 거래량 충족',
+  },
+  {
+    time: '09:05:46',
+    level: 'WARN',
+    category: 'FILTER',
+    msg: '필터 차단: 카카오 (035720) — 거래량 부족 (0.3M < 임계값 0.5M)',
+  },
+  {
+    time: '09:05:50',
+    level: 'INFO',
+    category: 'SCAN',
+    msg: '스캔 완료 — 32종목 중 2종목 조건 충족',
+  },
+  {
+    time: '12:50:00',
+    level: 'INFO',
+    category: 'MARKET',
+    msg: 'KOSPI 중간 점검 2,562.10pt (+0.85%) — 상승 추세 지속',
+  },
+  { time: '13:00:00', level: 'INFO', category: 'REBAL', msg: 'Daily 리밸런싱 스캔 실행' },
+  {
+    time: '13:00:05',
+    level: 'INFO',
+    category: 'REBAL',
+    msg: '리밸런싱 불필요 — 현재 비중 목표 범위 내',
+  },
+  { time: '13:30:00', level: 'INFO', category: 'SCAN', msg: '오후 스캔 완료 (32종목 검토)' },
+  {
+    time: '13:45:20',
+    level: 'WARN',
+    category: 'RISK',
+    msg: '현대차 RSI 72.1 — 과매수 접근, 포지션 모니터링 강화',
+  },
+  {
+    time: '14:10:45',
+    level: 'WARN',
+    category: 'FILTER',
+    msg: '필터 차단: LG화학 RSI 76.5 — 연속 차단 (오전 포함 2회)',
+  },
+  {
+    time: '14:15:02',
+    level: 'INFO',
+    category: 'SIGNAL',
+    msg: 'SK하이닉스 모멘텀 지속 확인 — 보유 포지션 유지',
+  },
+  {
+    time: '14:32:10',
+    level: 'INFO',
+    category: 'SIGNAL',
+    msg: '삼성전자 골든크로스 감지 — MA5(78,200) > MA20(77,800) 교차',
+  },
+  {
+    time: '14:32:11',
+    level: 'INFO',
+    category: 'FILTER',
+    msg: '필터 통과: 삼성전자 거래량 4.2M > 임계값 1.0M',
+  },
+  {
+    time: '14:32:12',
+    level: 'INFO',
+    category: 'FILTER',
+    msg: '필터 통과: 삼성전자 RSI 58.4 (범위 30~70 내)',
+  },
+  {
+    time: '14:32:13',
+    level: 'INFO',
+    category: 'ORDER',
+    msg: '매수 주문 생성 — 삼성전자 15주 시장가',
+  },
+  {
+    time: '14:32:14',
+    level: 'INFO',
+    category: 'ORDER',
+    msg: 'KIS API 주문 전송 ��� ��문번호 #20240314-0042',
+  },
+  {
+    time: '14:32:20',
+    level: 'INFO',
+    category: 'EXEC',
+    msg: '체결 완료 — 삼성전자 78,500원 × 15주 = ₩1,177,500',
+  },
+  {
+    time: '14:32:20',
+    level: 'INFO',
+    category: 'SYS',
+    msg: '포트폴리오 ��데이트 — 삼성전자 비중 28.5% → 32.1%',
+  },
+];
+
+const REALTIME_LOG_POOL: TerminalLog[] = [
+  { time: '', level: 'INFO', category: 'SCAN', msg: '전략 종목 실시간 스캔 실행 중...' },
+  {
+    time: '',
+    level: 'INFO',
+    category: 'MARKET',
+    msg: 'KOSPI 실시간 업데이트 — 상승 추세 지속 확인',
+  },
+  { time: '', level: 'INFO', category: 'SIGNAL', msg: '삼성전자 모멘텀 신호 지속 — 포지션 유지' },
+  {
+    time: '',
+    level: 'WARN',
+    category: 'RISK',
+    msg: 'POSCO홀딩스 변동성 증가 감지 — 모니터링 강화',
+  },
+  { time: '', level: 'INFO', category: 'SYS', msg: '30초 주기 갱신 완료 — 다음 스캔 대기' },
+  { time: '', level: 'WARN', category: 'FILTER', msg: '셀트리온 거래량 부족 — 필터 차단' },
+  {
+    time: '',
+    level: 'INFO',
+    category: 'REBAL',
+    msg: '리밸런싱 체크 완료 — 조건 미충족, 다음 스캔 대기',
+  },
+  {
+    time: '',
+    level: 'INFO',
+    category: 'SIGNAL',
+    msg: 'SK하이닉스 볼린저밴드 상단 돌파 — 추가 매수 검토 중',
+  },
+  { time: '', level: 'ERROR', category: 'SYS', msg: 'KIS API 응답 지연 (2.3s) — 재시도 중...' },
+];
 
 function formatKRW(value: number) {
   return new Intl.NumberFormat('ko-KR').format(value);
@@ -493,131 +658,45 @@ function KpiSkeleton() {
 // Main dashboard page
 // ─────────────────────────────────────────────
 export default function DashboardPage() {
-  const [activeStrategyId, setActiveStrategyId] = useState<string>('aggressive');
-  const [isConnected, setIsConnected] = useState(true);
-  const [isTrading, setIsTrading] = useState(true);
-  const [isLoading, setIsLoading] = useState(true);
-  const [chartTimeframe, setChartTimeframe] = useState('All');
-  const [showStopModal, setShowStopModal] = useState(false);
-  const [elapsedTime, setElapsedTime] = useState({ days: 0, hours: 0, minutes: 0, seconds: 0 });
+  const {
+    activeStrategyId,
+    isConnected,
+    isTrading,
+    isPaused,
+    isLoading,
+    chartTimeframe,
+    showStopModal,
+    elapsedTime,
+    setActiveStrategyId,
+    setIsConnected,
+    setChartTimeframe,
+    setShowStopModal,
+    onStart,
+    onPause,
+    onResume,
+    handleStop,
+  } = useDashboard();
 
-  const [runningStartTime] = useState<Date>(() => {
-    const d = new Date();
-    d.setDate(d.getDate() - 3);
-    d.setHours(d.getHours() - 5);
-    d.setMinutes(d.getMinutes() - 23);
-    return d;
-  });
+  const [showLogModal, setShowLogModal] = useState(false);
 
-  // Elapsed timer — tick every second while trading
-  useEffect(() => {
-    if (!isTrading) return;
-    const tick = () => {
-      const diff = Date.now() - runningStartTime.getTime();
-      setElapsedTime({
-        days: Math.floor(diff / 86400000),
-        hours: Math.floor((diff % 86400000) / 3600000),
-        minutes: Math.floor((diff % 3600000) / 60000),
-        seconds: Math.floor((diff % 60000) / 1000),
-      });
-    };
-    tick();
-    const id = setInterval(tick, 1000);
-    return () => clearInterval(id);
-  }, [isTrading, runningStartTime]);
-
-  // Loading skeleton
-  useEffect(() => {
-    const t = setTimeout(() => setIsLoading(false), 1200);
-    return () => clearTimeout(t);
-  }, []);
-
+  // page.tsx에 남아있는 인라인 mock 데이터 기준으로 strategy 계산
+  // (전체 리팩토링 시 useDashboard().strategy 로 대체 예정)
   const strategy = STRATEGIES.find((s) => s.id === activeStrategyId) ?? null;
-
-  const handleStop = useCallback(() => {
-    setIsTrading(false);
-    setShowStopModal(false);
-  }, []);
-
-  const pad = (n: number) => String(n).padStart(2, '0');
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-[#f8f6f0]">
       {/* ── Top bar ─────────────────────────────────────────── */}
-      <div className="shrink-0 border-b border-zinc-200 bg-white">
-        <div className="flex items-center justify-between gap-4 px-4 py-3 lg:px-6">
-          {/* Left: running strategy info */}
-          <div className="flex min-w-0 flex-1 items-center gap-3">
-            {isTrading && strategy ? (
-              <>
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-[#16a34a]/10">
-                  <strategy.icon className={cn('h-4 w-4', strategy.color)} />
-                </div>
-                <div className="flex min-w-0 flex-col">
-                  <div className="flex items-center gap-2">
-                    <span className="truncate text-base font-semibold text-zinc-900">
-                      {strategy.name}
-                    </span>
-                    <span className="shrink-0 rounded-full border border-[#16a34a]/20 bg-[#16a34a]/10 px-1.5 py-0.5 text-[10px] font-medium text-[#16a34a]">
-                      실행 중
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1.5 text-sm text-zinc-500">
-                    <Clock className="h-3 w-3" />
-                    <span className="font-mono">
-                      {pad(elapsedTime.hours)}:{pad(elapsedTime.minutes)}:{pad(elapsedTime.seconds)}
-                    </span>
-                    <span className="text-zinc-400">({elapsedTime.days}일)</span>
-                    <span className="hidden sm:inline">동안 실행 중</span>
-                  </div>
-                </div>
-              </>
-            ) : (
-              <>
-                <FlaskConical className="h-5 w-5 shrink-0 text-zinc-400" />
-                <div className="flex flex-col">
-                  <span className="text-sm font-medium text-zinc-500">전략 대기 중</span>
-                  <span className="text-xs text-zinc-400">전략을 선택하고 시작하세요</span>
-                </div>
-              </>
-            )}
-          </div>
-
-          {/* Right: market status + controls */}
-          <div className="flex shrink-0 items-center gap-2">
-            <div className="hidden items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 sm:flex">
-              <CheckCircle className="h-3.5 w-3.5 text-[#16a34a]" />
-              <span className="text-xs font-medium text-zinc-700">시장 개장</span>
-            </div>
-
-            <div className="flex gap-2">
-              {!isTrading ? (
-                <button
-                  disabled={!isConnected}
-                  onClick={() => setIsTrading(true)}
-                  className="flex h-8 items-center gap-1.5 rounded-md bg-[#16a34a] px-3 text-xs font-medium text-white transition-colors hover:bg-[#15803d] disabled:opacity-50"
-                >
-                  <Play className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">시작</span>
-                </button>
-              ) : (
-                <button
-                  onClick={() => setIsTrading(false)}
-                  className="flex h-8 items-center gap-1.5 rounded-md border border-amber-400/50 px-3 text-xs font-medium text-amber-600 transition-colors hover:bg-amber-50"
-                >
-                  <Pause className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">정지</span>
-                </button>
-              )}
-
-              {/* Settings dropdown (simple) */}
-              <div className="relative">
-                <SettingsMenu isTrading={isTrading} onStop={() => setShowStopModal(true)} />
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
+      <DashboardTopBar
+        strategy={strategy}
+        isConnected={isConnected}
+        isTrading={isTrading}
+        isPaused={isPaused}
+        elapsedTime={elapsedTime}
+        onStart={onStart}
+        onPause={onPause}
+        onResume={onResume}
+        onStop={() => setShowStopModal(true)}
+      />
 
       {/* ── Scrollable content ──────────────────────────────── */}
       <div className="relative flex-1 overflow-y-auto">
@@ -835,8 +914,15 @@ export default function DashboardPage() {
 
             {/* [Row 1, Col 2] Recent trades */}
             <section className="rounded-2xl border border-zinc-200 bg-white shadow-sm">
-              <div className="border-b border-zinc-100 px-5 py-4 lg:px-6">
+              <div className="flex items-center justify-between border-b border-zinc-100 px-5 py-4 lg:px-6">
                 <h3 className="text-base font-semibold text-zinc-900">최근 거래</h3>
+                <button
+                  onClick={() => setShowLogModal(true)}
+                  className="flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs font-medium text-zinc-600 transition-colors hover:border-zinc-300 hover:bg-zinc-100"
+                >
+                  <Terminal className="h-3.5 w-3.5" />
+                  실행 로그
+                </button>
               </div>
               <div className="p-5 lg:p-6">
                 {strategy ? (
@@ -890,15 +976,15 @@ export default function DashboardPage() {
               </div>
             </section>
 
-            {/* [Row 2, Col 1] Equity curve – flex-col so chart fills card */}
-            <section className="flex flex-col rounded-2xl border border-zinc-200 bg-white shadow-sm">
+            {/* [Row 2, Col 1] 자산 추이 */}
+            <section className="rounded-2xl border border-zinc-200 bg-white shadow-sm">
               <div className="flex shrink-0 items-center justify-between border-b border-zinc-100 px-5 py-4 lg:px-6">
                 <h3 className="text-base font-semibold text-zinc-900">자산 추이</h3>
                 <div className="flex gap-1">
                   {['1D', '1W', '1M', 'All'].map((tf) => (
                     <button
                       key={tf}
-                      onClick={() => setChartTimeframe(tf)}
+                      onClick={() => setChartTimeframe(tf as '1D' | '1W' | '1M' | 'All')}
                       className={cn(
                         'h-6 rounded px-2 text-[10px] font-medium transition-colors',
                         chartTimeframe === tf
@@ -911,9 +997,8 @@ export default function DashboardPage() {
                   ))}
                 </div>
               </div>
-              {/* flex-1 + min-h-0 so recharts ResponsiveContainer gets a real pixel height */}
-              <div className="min-h-0 flex-1 p-5 lg:p-6">
-                <div className="h-full min-h-[220px]">
+              <div className="p-5 lg:p-6">
+                <div className="h-[220px]">
                   {strategy ? (
                     <ResponsiveContainer width="100%" height="100%">
                       <AreaChart
@@ -966,85 +1051,40 @@ export default function DashboardPage() {
               </div>
             </section>
 
-            {/* [Row 2, Col 2] Log + Config – same grid cell, stacked */}
-            <div className="flex flex-col gap-5">
-              {/* Execution log */}
-              <section className="flex flex-1 flex-col rounded-2xl border border-zinc-200 bg-white shadow-sm">
-                <div className="flex shrink-0 items-center justify-between border-b border-zinc-100 px-5 py-4 lg:px-6">
-                  <h3 className="text-base font-semibold text-zinc-900">실행 로그</h3>
-                  {isTrading && (
-                    <Zap className="h-3.5 w-3.5 animate-pulse text-[var(--color-oatmeal-brown)]" />
-                  )}
-                </div>
-                <div className="min-h-0 flex-1 overflow-y-auto">
-                  {!strategy || !isTrading ? (
-                    <div className="flex h-full min-h-[160px] flex-col items-center justify-center px-4 text-center">
-                      <Info className="mb-2 h-6 w-6 text-zinc-300" />
-                      <p className="text-[11px] leading-relaxed text-zinc-400">
-                        자동매매 시작 시<br />
-                        실시간 로그 표시
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="flex flex-col px-5 pt-1 pb-4 lg:px-6">
-                      {strategy.logs.slice(0, 5).map((log, i) => {
-                        const cfg = LOG_CONFIG[log.type];
-                        const Icon = cfg.icon;
-                        return (
-                          <div
-                            key={i}
-                            className="flex gap-2.5 border-b border-zinc-50 py-2.5 last:border-0"
-                          >
-                            <div
-                              className={cn(
-                                'flex h-5 w-5 shrink-0 items-center justify-center rounded border',
-                                cfg.className,
-                              )}
-                            >
-                              <Icon className="h-2.5 w-2.5" />
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <span className="font-mono text-[11px] text-zinc-400">
-                                {log.time}
-                              </span>
-                              <p className="truncate text-xs leading-snug text-zinc-600">
-                                {log.msg}
-                              </p>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              </section>
-
-              {/* Strategy config */}
-              <section className="shrink-0 rounded-2xl border border-zinc-200 bg-white shadow-sm">
-                <div className="border-b border-zinc-100 px-5 py-4 lg:px-6">
-                  <h3 className="text-base font-semibold text-zinc-900">전략 설정</h3>
-                </div>
-                <div className="flex flex-col px-5 py-4 lg:px-6">
-                  {strategy ? (
-                    <>
-                      <ConfigRow label="레버리지" value={strategy.config.maxLeverage} />
-                      <div className="my-1.5 border-t border-zinc-100" />
-                      <ConfigRow label="리밸런싱" value={strategy.config.rebalancePeriod} />
-                      <div className="my-1.5 border-t border-zinc-100" />
-                      <ConfigRow label="목표 변동성" value={strategy.config.targetVolatility} />
-                    </>
-                  ) : (
-                    <p className="py-3 text-center text-xs text-zinc-400">전략 선택 필요</p>
-                  )}
-                </div>
-              </section>
-            </div>
+            {/* [Row 2, Col 2] 전략 설정 */}
+            <section className="rounded-2xl border border-zinc-200 bg-white shadow-sm">
+              <div className="border-b border-zinc-100 px-5 py-4 lg:px-6">
+                <h3 className="text-base font-semibold text-zinc-900">전략 설정</h3>
+              </div>
+              <div className="flex flex-col px-5 py-4 lg:px-6">
+                {strategy ? (
+                  <>
+                    <ConfigRow label="레버리지" value={strategy.config.maxLeverage} />
+                    <div className="my-1.5 border-t border-zinc-100" />
+                    <ConfigRow label="리밸런싱" value={strategy.config.rebalancePeriod} />
+                    <div className="my-1.5 border-t border-zinc-100" />
+                    <ConfigRow label="목표 변동성" value={strategy.config.targetVolatility} />
+                  </>
+                ) : (
+                  <p className="py-3 text-center text-xs text-zinc-400">전략 선택 필요</p>
+                )}
+              </div>
+            </section>
           </div>
         </div>
       </div>
 
       {/* ── Stop modal ───────────────────────────────────────── */}
       {showStopModal && <StopModal onClose={() => setShowStopModal(false)} onStop={handleStop} />}
+
+      {/* ── Execution log terminal modal ─────────────────────── */}
+      {showLogModal && (
+        <ExecutionLogModal
+          strategy={strategy}
+          isTrading={isTrading}
+          onClose={() => setShowLogModal(false)}
+        />
+      )}
     </div>
   );
 }
@@ -1089,63 +1129,6 @@ function ConfigRow({ label, value }: { label: string; value: string }) {
     <div className="flex items-center justify-between py-1.5">
       <span className="text-[10px] text-zinc-500">{label}</span>
       <span className="font-mono text-sm font-bold text-zinc-800">{value}</span>
-    </div>
-  );
-}
-
-function SettingsMenu({ isTrading, onStop }: { isTrading: boolean; onStop: () => void }) {
-  const [open, setOpen] = useState(false);
-
-  return (
-    <div className="relative">
-      <button
-        onClick={() => setOpen((p) => !p)}
-        className="flex h-8 w-8 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900"
-      >
-        <Settings className="h-4 w-4" />
-      </button>
-      {open && (
-        <>
-          <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
-          <div className="absolute top-10 right-0 z-20 w-48 rounded-xl border border-zinc-200 bg-white py-1 shadow-xl">
-            <button
-              disabled={isTrading}
-              className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-zinc-700 transition-colors hover:bg-zinc-50 disabled:opacity-40"
-              onClick={() => setOpen(false)}
-            >
-              <FlaskConical className="h-4 w-4" />
-              <span>전략 변경</span>
-              {isTrading && <span className="ml-auto text-[10px] text-zinc-400">정지 후 변경</span>}
-            </button>
-            <button
-              className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-zinc-700 transition-colors hover:bg-zinc-50"
-              onClick={() => setOpen(false)}
-            >
-              <RefreshCcw className="h-4 w-4" />
-              <span>새로고침</span>
-            </button>
-            <button
-              className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-zinc-700 transition-colors hover:bg-zinc-50"
-              onClick={() => setOpen(false)}
-            >
-              <ExternalLink className="h-4 w-4" />
-              <span>상세 설정</span>
-            </button>
-            <div className="my-1 border-t border-zinc-100" />
-            <button
-              disabled={!isTrading}
-              className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-[#dc2626] transition-colors hover:bg-[#dc2626]/5 disabled:opacity-40"
-              onClick={() => {
-                onStop();
-                setOpen(false);
-              }}
-            >
-              <OctagonX className="h-4 w-4" />
-              <span>전체 중단</span>
-            </button>
-          </div>
-        </>
-      )}
     </div>
   );
 }
@@ -1208,6 +1191,184 @@ function StopModal({ onClose, onStop }: { onClose: () => void; onStop: () => voi
           >
             취소
           </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// -----------------------------------------------------------------
+// ExecutionLogModal — terminal-style real-time log viewer
+// (WebSocket 연동 준비 전: REALTIME_LOG_POOL에서 무작위 주입으로 시뮬레이션)
+// -----------------------------------------------------------------
+const LEVEL_COLOR: Record<string, string> = {
+  INFO: 'text-[#4ade80]',
+  WARN: 'text-[#facc15]',
+  ERROR: 'text-[#f87171]',
+};
+const CAT_COLOR: Record<string, string> = {
+  SIGNAL: 'text-[#60a5fa]',
+  FILTER: 'text-[#c084fc]',
+  ORDER: 'text-[#fb923c]',
+  EXEC: 'text-[#34d399]',
+  SCAN: 'text-[#94a3b8]',
+  RISK: 'text-[#f87171]',
+  REBAL: 'text-[#a78bfa]',
+  MARKET: 'text-[#67e8f9]',
+  INIT: 'text-[#6b7280]',
+  SYS: 'text-[#6b7280]',
+};
+
+function ExecutionLogModal({
+  strategy,
+  isTrading,
+  onClose,
+}: {
+  strategy: StrategyDef | null;
+  isTrading: boolean;
+  onClose: () => void;
+}) {
+  const [filter, setFilter] = React.useState<'ALL' | LogLevel>('ALL');
+  const [logs, setLogs] = React.useState<TerminalLog[]>([...TERMINAL_MOCK_LOGS]);
+  const bottomRef = useRef<HTMLDivElement>(null);
+
+  // Auto-scroll to bottom whenever logs change
+  React.useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [logs]);
+
+  // Simulate real-time log injection
+  // TODO: replace with WebSocket connection once backend implements
+  //   ws://<host>/ws/strategy/logs?strategyId=<id>
+  React.useEffect(() => {
+    if (!isTrading) return;
+    let timeoutId: ReturnType<typeof setTimeout>;
+    const scheduleNext = () => {
+      const delay = 2000 + Math.random() * 4000;
+      timeoutId = setTimeout(() => {
+        const pool = REALTIME_LOG_POOL;
+        const template = pool[Math.floor(Math.random() * pool.length)];
+        const now = new Date();
+        const pad = (n: number) => String(n).padStart(2, '0');
+        const timeStr = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+        setLogs((prev) => [...prev, { ...template, time: timeStr }]);
+        scheduleNext();
+      }, delay);
+    };
+    scheduleNext();
+    return () => clearTimeout(timeoutId);
+  }, [isTrading]);
+
+  const filtered = filter === 'ALL' ? logs : logs.filter((l) => l.level === filter);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        className="flex w-full max-w-3xl flex-col overflow-hidden rounded-xl shadow-2xl"
+        style={{ height: 'min(620px, 85vh)', background: '#0d1117', border: '1px solid #30363d' }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* 터미널 타이틀바 */}
+        <div
+          className="flex shrink-0 items-center justify-between px-4 py-3"
+          style={{ background: '#161b22', borderBottom: '1px solid #30363d' }}
+        >
+          <div className="flex items-center gap-3">
+            <div className="flex gap-1.5">
+              <button
+                onClick={onClose}
+                className="h-3 w-3 rounded-full bg-[#ff5f57] transition-opacity hover:opacity-80"
+              />
+              <div className="h-3 w-3 rounded-full bg-[#febc2e]" />
+              <div className="h-3 w-3 rounded-full bg-[#28c840]" />
+            </div>
+            <span className="font-mono text-xs text-zinc-400">
+              실행 로그 — {strategy?.name ?? '전략 미선택'}
+            </span>
+          </div>
+          <button onClick={onClose} className="text-zinc-600 transition-colors hover:text-zinc-400">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* 상태 + 필터 바 */}
+        <div
+          className="flex shrink-0 items-center justify-between px-4 py-2"
+          style={{ background: '#0d1117', borderBottom: '1px solid #21262d' }}
+        >
+          <div className="flex items-center gap-2">
+            <div
+              className={cn(
+                'h-1.5 w-1.5 rounded-full',
+                isTrading ? 'animate-pulse bg-green-400' : 'bg-zinc-600',
+              )}
+            />
+            <span className="font-mono text-[10px] text-zinc-500">
+              {isTrading ? 'LIVE · MOCK MODE (WebSocket 준비 중)' : 'OFFLINE'}
+            </span>
+          </div>
+          <div className="flex gap-0.5">
+            {(['ALL', 'INFO', 'WARN', 'ERROR'] as const).map((f) => (
+              <button
+                key={f}
+                onClick={() => setFilter(f)}
+                className={cn(
+                  'rounded px-2 py-0.5 font-mono text-[10px] transition-colors',
+                  filter === f ? 'bg-zinc-700 text-zinc-200' : 'text-zinc-600 hover:text-zinc-400',
+                )}
+              >
+                {f}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* 로그 출력 */}
+        <div className="flex-1 space-y-0.5 overflow-y-auto p-4">
+          {filtered.length === 0 ? (
+            <p className="mt-8 text-center font-mono text-xs text-zinc-600">로그 없음</p>
+          ) : (
+            filtered.map((log, i) => (
+              <div key={i} className="flex gap-2 font-mono text-xs leading-5">
+                <span className="w-[52px] shrink-0 text-zinc-600">{log.time}</span>
+                <span
+                  className={cn(
+                    'w-[38px] shrink-0 font-semibold',
+                    LEVEL_COLOR[log.level] ?? 'text-zinc-400',
+                  )}
+                >
+                  {log.level}
+                </span>
+                <span
+                  className={cn(
+                    'w-[54px] shrink-0 text-right text-[11px]',
+                    CAT_COLOR[log.category] ?? 'text-zinc-500',
+                  )}
+                >
+                  [{log.category}]
+                </span>
+                <span className="break-all text-zinc-300">{log.msg}</span>
+              </div>
+            ))
+          )}
+          <div ref={bottomRef} />
+        </div>
+
+        {/* 터미널 프롬프트 */}
+        <div
+          className="flex shrink-0 items-center gap-2 px-4 py-2.5"
+          style={{ borderTop: '1px solid #21262d' }}
+        >
+          <span className="font-mono text-xs text-[#4ade80]">$</span>
+          <span className="font-mono text-xs text-zinc-600">
+            {isTrading
+              ? '실시간 로그 스트림 수신 중 — 대기자 수: {filtered.length}'
+              : '자동매매 시작 시 로그 스트림이 연결됩니다'}
+          </span>
+          <span className="ml-0.5 inline-block h-3.5 w-1.5 animate-pulse bg-zinc-600" />
         </div>
       </div>
     </div>
