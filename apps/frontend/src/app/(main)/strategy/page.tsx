@@ -844,7 +844,7 @@ export default function StrategyBuilderPage() {
         isSectionSatisfied(targetStrategy[section], sectionPolicies[section]),
       );
       if (!isComplete) return;
-      const completedDataBlocks = dataBlocks.map((item) =>
+      const completedDataBlocks: DataBlock[] = dataBlocks.map((item): DataBlock =>
         item.id === dataId
           ? {
               ...item,
@@ -1062,7 +1062,7 @@ export default function StrategyBuilderPage() {
       }
 
       setDataBlocks((prev) =>
-        prev.map((block) =>
+        prev.map((block): DataBlock =>
           block.mode === 'custom' && block.hasCompletedOnce
             ? {
                 ...block,
