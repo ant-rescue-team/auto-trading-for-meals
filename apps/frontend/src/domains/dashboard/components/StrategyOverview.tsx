@@ -1,6 +1,16 @@
 'use client';
 
-import { ChevronRight, Landmark, BarChart3, Wallet, TrendingUp, TrendingDown } from 'lucide-react';
+import {
+  ChevronRight,
+  Landmark,
+  BarChart3,
+  Wallet,
+  TrendingUp,
+  TrendingDown,
+  Plus,
+  FlaskConical,
+} from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { StrategyDef } from '../types';
 import { STATUS_CONFIG, PROFIT, LOSS } from '../constants';
 import { useAccountSummary } from '../hooks/useAccountSummary';
@@ -122,6 +132,8 @@ function AccountStatsBar() {
   );
 }
 
+const MAX_STRATEGIES = 5;
+
 // ── 메인 컴포넌트 ─────────────────────────────────────────────
 interface StrategyOverviewProps {
   strategies: StrategyDef[];
@@ -135,6 +147,8 @@ export function StrategyOverview({
   onSelect,
 }: StrategyOverviewProps) {
   const investmentMode = useBrokerStore((s) => s.investmentMode);
+  const router = useRouter();
+  const canAddMore = strategies.length < MAX_STRATEGIES;
 
   return (
     <section className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">
@@ -161,53 +175,91 @@ export function StrategyOverview({
 
       {/* 전략 카드 목록 */}
       <div className="p-4 lg:p-5">
-        <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 lg:grid-cols-5">
-          {strategies.map((s) => {
-            const Icon = s.icon;
-            const isActive = s.id === activeStrategyId;
-            return (
-              <button
-                key={s.id}
-                onClick={() => onSelect(s.id)}
-                className={cn(
-                  'group flex flex-col gap-2.5 rounded-xl border p-4 text-left transition-all',
-                  isActive
-                    ? 'border-[var(--color-oatmeal-brown)]/40 bg-[var(--color-oatmeal-green)]/30 shadow-sm'
-                    : 'border-zinc-200 hover:border-zinc-300 hover:bg-zinc-50',
-                )}
-              >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5">
-                    <Icon
-                      className={cn('h-5 w-5 transition-transform group-hover:scale-110', s.color)}
-                    />
+        {strategies.length === 0 ? (
+          /* 전략 없음 — 빈 상태 */
+          <div className="flex flex-col items-center gap-4 py-8">
+            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-zinc-100">
+              <FlaskConical className="h-7 w-7 text-zinc-400" />
+            </div>
+            <div className="text-center">
+              <p className="text-sm font-semibold text-zinc-700">아직 전략이 없습니다</p>
+              <p className="mt-1 text-xs text-zinc-400">
+                전략을 추가하면 자동매매를 시작할 수 있습니다
+              </p>
+            </div>
+            <button
+              onClick={() => router.push('/strategy')}
+              className="flex items-center gap-1.5 rounded-lg bg-[var(--color-oatmeal-brown)] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#6b5f42]"
+            >
+              <Plus className="h-4 w-4" />
+              전략 추가하기
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 lg:grid-cols-5">
+            {strategies.map((s) => {
+              const Icon = s.icon;
+              const isActive = s.id === activeStrategyId;
+              return (
+                <button
+                  key={s.id}
+                  onClick={() => onSelect(s.id)}
+                  className={cn(
+                    'group flex flex-col gap-2.5 rounded-xl border p-4 text-left transition-all',
+                    isActive
+                      ? 'border-[var(--color-oatmeal-brown)]/40 bg-[var(--color-oatmeal-green)]/30 shadow-sm'
+                      : 'border-zinc-200 hover:border-zinc-300 hover:bg-zinc-50',
+                  )}
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <Icon
+                        className={cn(
+                          'h-5 w-5 transition-transform group-hover:scale-110',
+                          s.color,
+                        )}
+                      />
+                      <span
+                        className={cn(
+                          'rounded-full border px-1.5 py-0.5 text-[9px] font-medium',
+                          STATUS_CONFIG[s.status].className,
+                        )}
+                      >
+                        {STATUS_CONFIG[s.status].label}
+                      </span>
+                    </div>
+                    {isActive && (
+                      <ChevronRight className="h-3 w-3 text-[var(--color-oatmeal-brown)]" />
+                    )}
+                  </div>
+                  <p className="truncate text-sm font-semibold text-zinc-800">{s.name}</p>
+                  <div className="flex items-center justify-between gap-1 border-t border-zinc-100 pt-1.5">
+                    <span className="font-mono text-xs text-zinc-500">₩{s.kpis.totalAsset}</span>
                     <span
-                      className={cn(
-                        'rounded-full border px-1.5 py-0.5 text-[9px] font-medium',
-                        STATUS_CONFIG[s.status].className,
-                      )}
+                      className="font-mono text-sm font-semibold"
+                      style={{ color: s.kpis.returnPositive ? PROFIT : LOSS }}
                     >
-                      {STATUS_CONFIG[s.status].label}
+                      {s.kpis.totalReturn}
                     </span>
                   </div>
-                  {isActive && (
-                    <ChevronRight className="h-3 w-3 text-[var(--color-oatmeal-brown)]" />
-                  )}
+                </button>
+              );
+            })}
+
+            {/* 전략 추가 버튼 (5개 미만일 때만 표시) */}
+            {canAddMore && (
+              <button
+                onClick={() => router.push('/strategy')}
+                className="group flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-zinc-300 p-4 text-zinc-400 transition-all hover:border-[var(--color-oatmeal-brown)]/50 hover:bg-[var(--color-oatmeal-green)]/20 hover:text-[var(--color-oatmeal-brown)]"
+              >
+                <div className="flex h-8 w-8 items-center justify-center rounded-full border border-dashed border-current transition-colors">
+                  <Plus className="h-4 w-4" />
                 </div>
-                <p className="truncate text-sm font-semibold text-zinc-800">{s.name}</p>
-                <div className="flex items-center justify-between gap-1 border-t border-zinc-100 pt-1.5">
-                  <span className="font-mono text-xs text-zinc-500">₩{s.kpis.totalAsset}</span>
-                  <span
-                    className="font-mono text-sm font-semibold"
-                    style={{ color: s.kpis.returnPositive ? PROFIT : LOSS }}
-                  >
-                    {s.kpis.totalReturn}
-                  </span>
-                </div>
+                <span className="text-[11px] font-medium">전략 추가</span>
               </button>
-            );
-          })}
-        </div>
+            )}
+          </div>
+        )}
       </div>
     </section>
   );

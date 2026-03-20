@@ -1,13 +1,12 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { STRATEGIES } from '../mock';
 import { ElapsedTime } from '../types';
 import { ChartTimeframe } from '../constants';
 import { useTradingControl } from './useTradingControl';
 
 export function useDashboard() {
-  const [activeStrategyId, setActiveStrategyId] = useState<string>('aggressive');
+  const [activeStrategyId, setActiveStrategyId] = useState<string>('');
   const [isConnected, setIsConnected] = useState(true);
   const [isLoading, setIsLoading] = useState(true);
   const [chartTimeframe, setChartTimeframe] = useState<ChartTimeframe>('All');
@@ -55,8 +54,6 @@ export function useDashboard() {
     return () => clearTimeout(t);
   }, []);
 
-  const strategy = STRATEGIES.find((s) => s.id === activeStrategyId) ?? null;
-
   const handleStop = useCallback(
     async (type: 'market' | 'sequential' = 'sequential') => {
       await trading.stop(type);
@@ -78,9 +75,6 @@ export function useDashboard() {
     isPaused: trading.isPaused,
     isActive: trading.isActive,
     tradingStatus: trading.status,
-    // 파생 데이터
-    strategy,
-    strategies: STRATEGIES,
     // 액션
     setActiveStrategyId,
     setIsConnected,

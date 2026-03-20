@@ -60,3 +60,46 @@ export const disconnectBrokerKey = async (tradingMode: 'PAPER' | 'LIVE') => {
   });
   return response.data;
 };
+
+// ── 보유종목 / 거래내역 ────────────────────────────────────────
+
+export interface BrokerHolding {
+  symbolCode: string; // 종목코드
+  symbolName: string; // 종목명
+  holdingQty: number; // 보유수량
+  avgBuyPrice: number; // 매입평균가격
+  currentPrice: number; // 현재가
+  pnlRate: number; // 평가손익율 (%)
+  evaluationAmount: number; // 평가금액 (원)
+}
+
+export interface BrokerTrade {
+  orderDate: string; // 주문일자 (YYYY-MM-DD)
+  orderTime: string; // 주문시각 (HH:MM:SS)
+  symbolCode: string; // 종목코드
+  symbolName: string; // 종목명
+  side: 'BUY' | 'SELL';
+  quantity: number; // 체결수량
+  price: number; // 체결평균가 (원)
+  amount: number; // 체결금액
+  pnlRate: number | null; // 손익율 % (매도 시)
+}
+
+/** 보유 종목 조회 (KIS inquire-balance output1) */
+export const getBrokerHoldings = async (tradingMode: 'PAPER' | 'LIVE') => {
+  const response = await apiClient.get<{ data: BrokerHolding[] }>('/api/broker/holdings', {
+    params: { tradingMode },
+  });
+  return response.data.data;
+};
+
+/** 최근 거래내역 조회 (KIS inquire-daily-ccld) */
+export const getBrokerTrades = async (
+  tradingMode: 'PAPER' | 'LIVE',
+  fromDate?: string, // YYYY-MM-DD
+) => {
+  const response = await apiClient.get<{ data: BrokerTrade[] }>('/api/broker/trades', {
+    params: { tradingMode, ...(fromDate ? { fromDate } : {}) },
+  });
+  return response.data.data;
+};

@@ -10,8 +10,8 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.util.Map;
 import java.util.Set;
+import com.atm.domain.broker.dto.response.BrokerBalanceSummaryResponse;
 
 /**
  * 대시보드 서비스
@@ -56,18 +56,14 @@ public class DashboardService {
 
         // KIS 미연동 상태이면 isLinked=false 응답 반환 (예외 아님)
         try {
-            Map<String, Object> output2 = brokerService.getKisBalanceSummary(userId, mode);
+            BrokerBalanceSummaryResponse summary = brokerService.getBalanceSummary(userId, mode);
 
-            if (output2.isEmpty()) {
-                log.info("[Dashboard] KIS 잔고 output2 비어있음 - userId={}, mode={}", userId, mode);
-                return DashboardAccountSummaryResponse.notLinked(mode);
-            }
-
-            BigDecimal totalAsset       = parseBigDecimal(output2, "tot_evlu_amt");
-            BigDecimal stockEvalAmount  = parseBigDecimal(output2, "scts_evlu_amt");
-            BigDecimal depositAmount    = parseBigDecimal(output2, "dnca_tot_amt");
-            BigDecimal todayPnl         = parseBigDecimal(output2, "evlu_pfls_smtl_amt");
-            BigDecimal todayPnlRateRaw  = parseBigDecimal(output2, "asst_icdc_erng_rt");
+            // "0" 이 들어오거나 비어있을 수 있지만, 예외가 발생하지 않으면 연결된 것으로 간주
+            BigDecimal totalAsset       = parseBigDecimal(summary.totalAsset());
+            BigDecimal stockEvalAmount  = parseBigDecimal(summary.stockValue());
+            BigDecimal depositAmount    = parseBigDecimal(summary.deposit());
+            BigDecimal todayPnl         = parseBigDecimal(summary.todayPnl());
+            BigDecimal todayPnlRateRaw  = parseBigDecimal(summary.todayPnlRate());
 
             // 수익률: KIS가 소수 형태(예: 2.35)로 줄 경우 그대로 사용
             BigDecimal todayPnlRate = todayPnlRateRaw != null
@@ -103,18 +99,16 @@ public class DashboardService {
     }
 
     // ─────────────────────────────────────────────────────
-    // 내부 유틸: KIS 응답 Map에서 BigDecimal 파싱
-    // KIS는 숫자를 String으로 반환함 (예: "15000000")
+    // 내부 유틸: KIS 응답 String에서 BigDecimal 파싱
     // ─────────────────────────────────────────────────────
-    private BigDecimal parseBigDecimal(Map<String, Object> map, String key) {
-        Object val = map.get(key);
+    private BigDecimal parseBigDecimal(String val) {
         if (val == null) return null;
-        String str = val.toString().trim();
+        String str = val.trim();
         if (str.isEmpty() || str.equals("-")) return null;
         try {
             return new BigDecimal(str);
         } catch (NumberFormatException e) {
-            log.warn("[Dashboard] BigDecimal 파싱 실패 - key={}, value={}", key, str);
+            log.warn("[Dashboard] BigDecimal 파싱 실패 - value={}", str);
             return null;
         }
     }

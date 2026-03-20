@@ -1,10 +1,12 @@
 'use client';
 
 import { AlertTriangle, CheckCircle, OctagonX, X } from 'lucide-react';
+import { StopType } from '../hooks/useTradingControl';
 
 interface StopModalProps {
   onClose: () => void;
-  onStop: () => void;
+  /** 중단 방식: 'market' = 시장가 즉시 전량 매도, 'sequential' = 전략 로직에 따라 순차 청산 */
+  onStop: (type: StopType) => void;
 }
 
 export function StopModal({ onClose, onStop }: StopModalProps) {
@@ -29,8 +31,9 @@ export function StopModal({ onClose, onStop }: StopModalProps) {
         <div className="px-5 py-4">
           <p className="mb-4 text-sm text-zinc-500">자동매매를 중단하는 방식을 선택해주세요.</p>
           <div className="flex flex-col gap-3">
+            {/* 시장가 즉시 매도 */}
             <button
-              onClick={onStop}
+              onClick={() => onStop('market')}
               className="flex flex-col gap-2 rounded-xl border-2 border-[#dc2626]/30 bg-[#dc2626]/5 p-4 text-left transition-all hover:border-[#dc2626]/50 hover:bg-[#dc2626]/10"
             >
               <div className="flex items-center gap-2">
@@ -39,11 +42,14 @@ export function StopModal({ onClose, onStop }: StopModalProps) {
                 </div>
                 <span className="font-semibold text-[#dc2626]">모든 종목 시장가 매도</span>
               </div>
-              <p className="pl-10 text-xs text-zinc-500">즉시 모든 종목을 매도하고 종료합니다.</p>
+              <p className="pl-10 text-xs text-zinc-500">
+                즉시 모든 종목을 시장가로 매도하고 종료합니다.
+              </p>
             </button>
 
+            {/* 순차 청산 */}
             <button
-              onClick={onStop}
+              onClick={() => onStop('sequential')}
               className="flex flex-col gap-2 rounded-xl border-2 border-[#16a34a]/30 bg-[#16a34a]/5 p-4 text-left transition-all hover:border-[#16a34a]/50 hover:bg-[#16a34a]/10"
             >
               <div className="flex items-center gap-2">
@@ -52,7 +58,9 @@ export function StopModal({ onClose, onStop }: StopModalProps) {
                 </div>
                 <span className="font-semibold text-[#16a34a]">순차적 청산</span>
               </div>
-              <p className="pl-10 text-xs text-zinc-500">매도 로직에 따라 안정적으로 종료합니다.</p>
+              <p className="pl-10 text-xs text-zinc-500">
+                전략 매도 로직에 따라 안정적으로 종료합니다.
+              </p>
             </button>
           </div>
         </div>

@@ -1,13 +1,19 @@
 package com.atm.domain.broker.controller;
 
 import com.atm.domain.broker.dto.request.BrokerKeyRegisterRequest;
+import com.atm.domain.broker.dto.response.BrokerHoldingResponse;
 import com.atm.domain.broker.dto.response.BrokerKeyStatusResponse;
+import com.atm.domain.broker.dto.response.BrokerTradeResponse;
 import com.atm.domain.broker.service.BrokerService;
 import com.atm.global.dto.ApiResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+
+import java.time.LocalDate;
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/broker")
@@ -71,6 +77,29 @@ public class BrokerController {
             @AuthenticationPrincipal Long userId,
             @RequestParam String tradingMode) {
         return ApiResponse.success(brokerService.getBalanceSummary(userId, tradingMode));
+    }
+
+    /**
+     * 보유 종목 조회 (KIS inquire-balance output1)
+     * GET /api/broker/holdings?tradingMode=PAPER
+     */
+    @GetMapping("/holdings")
+    public ApiResponse<List<BrokerHoldingResponse>> getHoldings(
+            @AuthenticationPrincipal Long userId,
+            @RequestParam String tradingMode) {
+        return ApiResponse.success(brokerService.getHoldings(userId, tradingMode));
+    }
+
+    /**
+     * 최근 거래내역 조회 (KIS inquire-daily-ccld)
+     * GET /api/broker/trades?tradingMode=PAPER&fromDate=2026-03-01
+     */
+    @GetMapping("/trades")
+    public ApiResponse<List<BrokerTradeResponse>> getTrades(
+            @AuthenticationPrincipal Long userId,
+            @RequestParam String tradingMode,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate) {
+        return ApiResponse.success(brokerService.getTrades(userId, tradingMode, fromDate));
     }
 
     @GetMapping("/debug/balance")

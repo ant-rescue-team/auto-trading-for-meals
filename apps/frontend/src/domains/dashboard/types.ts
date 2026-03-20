@@ -68,3 +68,24 @@ export interface ElapsedTime {
   minutes: number;
   seconds: number;
 }
+
+// ── 실행 로그 (터미널 뷰어용) ──────────────────────────────────
+export type LogLevel = 'INFO' | 'WARN' | 'ERROR';
+export type LogCategory =
+  | 'SIGNAL'
+  | 'FILTER'
+  | 'ORDER'
+  | 'EXEC'
+  | 'SCAN'
+  | 'RISK'
+  | 'REBAL'
+  | 'MARKET'
+  | 'INIT'
+  | 'SYS';
+
+export interface TerminalLog {
+  time: string;
+  level: LogLevel;
+  category: LogCategory;
+  msg: string;
+}

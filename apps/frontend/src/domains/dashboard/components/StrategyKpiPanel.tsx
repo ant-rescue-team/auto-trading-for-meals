@@ -15,25 +15,26 @@ interface StrategyKpiPanelProps {
 export function StrategyKpiPanel({ strategy, isLoading }: StrategyKpiPanelProps) {
   return (
     <section className="rounded-2xl border border-zinc-200 bg-white shadow-sm">
+      {/* 헤더: 전략 정보 */}
       <div className="border-b border-zinc-100 px-4 py-3 lg:px-5">
         {strategy ? (
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 items-center gap-3">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-zinc-100">
               <strategy.icon className={cn('h-5 w-5', strategy.color)} />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-base font-bold text-zinc-900">{strategy.name}</h3>
+            <div className="min-w-0">
+              <div className="flex min-w-0 items-center gap-2">
+                <h3 className="truncate text-base font-bold text-zinc-900">{strategy.name}</h3>
                 <span
                   className={cn(
-                    'rounded-full border px-1.5 py-0.5 text-[9px] font-medium',
+                    'shrink-0 rounded-full border px-1.5 py-0.5 text-[9px] font-medium',
                     STATUS_CONFIG[strategy.status].className,
                   )}
                 >
                   {STATUS_CONFIG[strategy.status].label}
                 </span>
               </div>
-              <p className="text-sm text-zinc-500">{strategy.description}</p>
+              <p className="truncate text-sm text-zinc-500">{strategy.description}</p>
             </div>
           </div>
         ) : (
@@ -50,40 +51,48 @@ export function StrategyKpiPanel({ strategy, isLoading }: StrategyKpiPanelProps)
           </div>
         )}
       </div>
-      <div className="p-4 lg:p-5">
+
+      {/* KPI 카드 그리드 */}
+      <div className="p-3 lg:p-4">
         {isLoading || !strategy ? (
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-5">
             {[...Array(5)].map((_, i) => (
               <KpiSkeleton key={i} />
             ))}
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-5">
+            {/* 총 자산 */}
             <KpiCard
-              icon={<Wallet className="h-4 w-4 text-[var(--color-oatmeal-brown)]" />}
+              icon={<Wallet className="h-3.5 w-3.5 text-[var(--color-oatmeal-brown)]" />}
               iconBg="bg-[var(--color-oatmeal-brown)]/10"
               label="총 자산"
               value={`₩${strategy.kpis.totalAsset}`}
             />
+
+            {/* 당일 수익: 금액과 퍼센트를 분리 */}
             <KpiCard
               icon={
                 strategy.kpis.dailyReturnPercent >= 0 ? (
-                  <TrendingUp className="h-4 w-4" style={{ color: PROFIT }} />
+                  <TrendingUp className="h-3.5 w-3.5" style={{ color: PROFIT }} />
                 ) : (
-                  <TrendingDown className="h-4 w-4" style={{ color: LOSS }} />
+                  <TrendingDown className="h-3.5 w-3.5" style={{ color: LOSS }} />
                 )
               }
               iconBg={strategy.kpis.dailyReturnPercent >= 0 ? 'bg-[#16a34a]/10' : 'bg-[#dc2626]/10'}
               label="당일 수익"
-              value={`${strategy.kpis.dailyReturn} (${strategy.kpis.dailyReturnPercent >= 0 ? '+' : ''}${strategy.kpis.dailyReturnPercent}%)`}
+              value={strategy.kpis.dailyReturn}
+              subValue={`${strategy.kpis.dailyReturnPercent >= 0 ? '+' : ''}${strategy.kpis.dailyReturnPercent}%`}
               valueColor={strategy.kpis.dailyReturnPercent >= 0 ? PROFIT : LOSS}
             />
+
+            {/* 누적 수익률 */}
             <KpiCard
               icon={
                 strategy.kpis.returnPositive ? (
-                  <TrendingUp className="h-4 w-4" style={{ color: PROFIT }} />
+                  <TrendingUp className="h-3.5 w-3.5" style={{ color: PROFIT }} />
                 ) : (
-                  <TrendingDown className="h-4 w-4" style={{ color: LOSS }} />
+                  <TrendingDown className="h-3.5 w-3.5" style={{ color: LOSS }} />
                 )
               }
               iconBg={strategy.kpis.returnPositive ? 'bg-[#16a34a]/10' : 'bg-[#dc2626]/10'}
@@ -91,15 +100,19 @@ export function StrategyKpiPanel({ strategy, isLoading }: StrategyKpiPanelProps)
               value={strategy.kpis.totalReturn}
               valueColor={strategy.kpis.returnPositive ? PROFIT : LOSS}
             />
+
+            {/* 최대낙폭 */}
             <KpiCard
-              icon={<TrendingDown className="h-4 w-4" style={{ color: LOSS }} />}
+              icon={<TrendingDown className="h-3.5 w-3.5" style={{ color: LOSS }} />}
               iconBg="bg-[#dc2626]/10"
               label="최대낙폭"
               value={strategy.kpis.mdd}
               valueColor={LOSS}
             />
+
+            {/* 승률 */}
             <KpiCard
-              icon={<Activity className="h-4 w-4 text-[var(--color-oatmeal-brown)]" />}
+              icon={<Activity className="h-3.5 w-3.5 text-[var(--color-oatmeal-brown)]" />}
               iconBg="bg-[var(--color-oatmeal-brown)]/10"
               label="승률"
               value={strategy.kpis.winRate}
