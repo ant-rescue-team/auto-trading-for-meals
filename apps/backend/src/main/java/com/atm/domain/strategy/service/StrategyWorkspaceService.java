@@ -62,6 +62,8 @@ public class StrategyWorkspaceService {
         validateWorkspacePayload(workspace);
 
         User user = resolveOrCreateUser(userId);
+        user = userRepository.findByIdForUpdate(user.getId())
+                .orElseThrow(() -> new BusinessException(StrategyErrorCode.STRATEGY_DRAFT_NOT_FOUND));
         upsertBacktestDefaults(user, workspace.getBacktestDefaults());
         saveDrafts(user, workspace.getStrategies());
         return getWorkspace(user.getId());

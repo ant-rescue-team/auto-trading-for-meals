@@ -1,6 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import { getSectorHierarchy, SymbolSectorHierarchy } from '@/domains/market-data/api/symbolApi';
+import {
+  getSectorHierarchyCached,
+  peekSectorHierarchyCache,
+  SymbolSectorHierarchy,
+} from '@/domains/market-data/api/symbolApi';
 import { DataBlock, StrategySectorSelection, UniverseMarket } from '@/domains/strategy/types';
 
 type DataScope = Pick<DataBlock, 'universeMarkets' | 'sectorScope'>;
@@ -43,11 +47,29 @@ export function StrategyScopeEditor({ block, onChangeScope }: StrategyScopeEdito
 
   useEffect(() => {
     let isMounted = true;
+    const cacheFilter = { universes: block.universeMarkets };
+    const cached = peekSectorHierarchyCache(cacheFilter);
+    if (cached && cached.length > 0) {
+      setHierarchy(cached);
+      setIsLoading(false);
+      setError(null);
+      setExpandedMajors((prev) => {
+        const next: Record<string, boolean> = { ...prev };
+        cached.forEach((item, index) => {
+          if (typeof next[item.sectorMajor] !== 'boolean') {
+            next[item.sectorMajor] = index < 3;
+          }
+        });
+        return next;
+      });
+    }
     const fetchHierarchy = async () => {
-      setIsLoading(true);
+      if (!cached) {
+        setIsLoading(true);
+      }
       setError(null);
       try {
-        const data = await getSectorHierarchy({ universes: block.universeMarkets });
+        const data = await getSectorHierarchyCached(cacheFilter);
         if (!isMounted) return;
         setHierarchy(data);
         setExpandedMajors((prev) => {
@@ -74,10 +96,6 @@ export function StrategyScopeEditor({ block, onChangeScope }: StrategyScopeEdito
     };
   }, [block.universeMarkets]);
 
-  const selectedSectorSet = useMemo(() => {
-    return new Set(block.sectorScope.sectors.map((item) => toSectorKey(item.sectorMajor, item.sector)));
-  }, [block.sectorScope.sectors]);
-
   const allSectorItems = useMemo(
     () =>
       hierarchy.flatMap((majorItem) =>
@@ -89,6 +107,23 @@ export function StrategyScopeEditor({ block, onChangeScope }: StrategyScopeEdito
     [hierarchy],
   );
 
+  const effectiveSelectedSectors = useMemo(() => {
+    if (block.sectorScope.sectors.length > 0) {
+      return block.sectorScope.sectors;
+    }
+    return allSectorItems;
+  }, [allSectorItems, block.sectorScope.sectors]);
+
+  const writableSelectedSectors = useMemo(() => {
+    return effectiveSelectedSectors.map((item) => ({ ...item }));
+  }, [effectiveSelectedSectors]);
+
+  const selectedSectorSet = useMemo(() => {
+    return new Set(
+      effectiveSelectedSectors.map((item) => toSectorKey(item.sectorMajor, item.sector)),
+    );
+  }, [effectiveSelectedSectors]);
+
   const totalStockCount = useMemo(
     () => hierarchy.reduce((sum, item) => sum + item.count, 0),
     [hierarchy],
@@ -98,11 +133,6 @@ export function StrategyScopeEditor({ block, onChangeScope }: StrategyScopeEdito
     if (hierarchy.length === 0) {
       return 0;
     }
-    const hasAnySelection = block.sectorScope.sectors.length > 0;
-    if (!hasAnySelection) {
-      return totalStockCount;
-    }
-
     let count = 0;
     for (const majorItem of hierarchy) {
       for (const minorItem of majorItem.minors) {
@@ -113,7 +143,7 @@ export function StrategyScopeEditor({ block, onChangeScope }: StrategyScopeEdito
       }
     }
     return count;
-  }, [hierarchy, block.sectorScope.sectors.length, selectedSectorSet, totalStockCount]);
+  }, [hierarchy, selectedSectorSet]);
 
   const isAllSectorSelected = useMemo(() => {
     if (allSectorItems.length === 0) {
@@ -123,8 +153,8 @@ export function StrategyScopeEditor({ block, onChangeScope }: StrategyScopeEdito
   }, [allSectorItems, selectedSectorSet]);
 
   const isPartialSectorSelected = useMemo(() => {
-    return block.sectorScope.sectors.length > 0 && !isAllSectorSelected;
-  }, [block.sectorScope.sectors.length, isAllSectorSelected]);
+    return selectedSectorSet.size > 0 && !isAllSectorSelected;
+  }, [isAllSectorSelected, selectedSectorSet.size]);
 
   const toggleUniverseMarket = (market: UniverseMarket) => {
     const hasMarket = block.universeMarkets.includes(market);
@@ -156,12 +186,12 @@ export function StrategyScopeEditor({ block, onChangeScope }: StrategyScopeEdito
     );
 
     const nextSectors = isAllChecked
-      ? block.sectorScope.sectors.filter((item) => item.sectorMajor !== sectorMajor)
+      ? writableSelectedSectors.filter((item) => item.sectorMajor !== sectorMajor)
       : [
-          ...block.sectorScope.sectors,
+          ...writableSelectedSectors,
           ...sectorTargets.filter(
             (target) =>
-              !block.sectorScope.sectors.some((item) => isSameSector(item, target)),
+              !writableSelectedSectors.some((item) => isSameSector(item, target)),
           ),
         ];
 
@@ -176,10 +206,10 @@ export function StrategyScopeEditor({ block, onChangeScope }: StrategyScopeEdito
 
   const toggleSector = (sectorMajor: string, sector: string) => {
     const target = { sectorMajor, sector };
-    const exists = block.sectorScope.sectors.some((item) => isSameSector(item, target));
+    const exists = writableSelectedSectors.some((item) => isSameSector(item, target));
     const nextSectors = exists
-      ? block.sectorScope.sectors.filter((item) => !isSameSector(item, target))
-      : [...block.sectorScope.sectors, target];
+      ? writableSelectedSectors.filter((item) => !isSameSector(item, target))
+      : [...writableSelectedSectors, target];
 
     onChangeScope({
       universeMarkets: [...block.universeMarkets],
@@ -201,10 +231,6 @@ export function StrategyScopeEditor({ block, onChangeScope }: StrategyScopeEdito
   };
 
   const toggleSelectAllSectors = () => {
-    if (isAllSectorSelected) {
-      clearSectorSelection();
-      return;
-    }
     onChangeScope({
       universeMarkets: [...block.universeMarkets],
       sectorScope: {

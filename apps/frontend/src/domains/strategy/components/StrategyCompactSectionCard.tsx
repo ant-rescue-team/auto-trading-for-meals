@@ -12,6 +12,9 @@ type StrategyCompactSectionCardProps = {
   section: Section;
   lines: string[];
   options?: FilterTemplateOption[];
+  selectedCount?: number;
+  minSelectable?: number;
+  maxSelectable?: number;
   isActive?: boolean;
   editable?: boolean;
   onActivate?: () => void;
@@ -21,11 +24,15 @@ export function StrategyCompactSectionCard({
   section,
   lines,
   options = [],
+  selectedCount = 0,
+  minSelectable = 0,
+  maxSelectable = 0,
   isActive = false,
   onActivate,
 }: StrategyCompactSectionCardProps) {
   const tone = sectionCardTone[section];
   const isEmpty = lines.length === 0;
+  const maxSelectableLabel = Number.isFinite(maxSelectable) ? String(maxSelectable) : '∞';
 
   return (
     <div
@@ -36,7 +43,7 @@ export function StrategyCompactSectionCard({
       } ${onActivate ? 'cursor-pointer hover:shadow-md' : ''}`}
     >
       <div
-        className={`flex items-center justify-between px-2.5 py-1.5 text-[11px] font-semibold tracking-wider ${tone.head}`}
+        className={`flex items-center justify-between px-2.5 py-2 text-[11px] font-semibold tracking-wider ${tone.head}`}
       >
         <div className="flex items-center gap-2">
           {(() => {
@@ -49,19 +56,27 @@ export function StrategyCompactSectionCard({
             }[section];
             return <SectionIcon size={12} />;
           })()}
-          {sectionMeta[section].code}
+          <span>{sectionMeta[section].code}</span>
+        </div>
+        <div className="flex items-center gap-1.5 text-[10px] font-medium tracking-normal">
+          <span className="rounded-full bg-white/20 px-2 py-0.5 text-white/90">
+            {selectedCount}개
+          </span>
+          <span className="text-white/50">·</span>
+          <span className="text-white/70">
+            {minSelectable}~{maxSelectableLabel}
+          </span>
         </div>
       </div>
       <div className={`px-2.5 py-2 ${tone.body}`}>
-        <div className="text-sm font-bold text-zinc-900">{tone.title}</div>
         {isEmpty ? (
-          <div className="mt-2">
-            <div className="text-xs text-zinc-500">
-              상단에서 {sectionMeta[section].label} 필터 1개를 선택하세요
+          <div className="py-1">
+            <div className="text-xs text-zinc-400 italic">
+              상단에서 {sectionMeta[section].label} 필터를 선택하세요
             </div>
           </div>
         ) : (
-          <div className="mt-2 space-y-1.5">
+          <div className="space-y-1.5">
             {lines
               .filter(
                 (line) =>

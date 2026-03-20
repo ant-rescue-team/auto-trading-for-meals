@@ -46,7 +46,7 @@ export function StrategyBuyPriorityModal({
 
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center bg-zinc-900/40 px-4">
-      <div className="w-full max-w-xl rounded-2xl border border-zinc-200 bg-white shadow-xl">
+      <div className="flex max-h-[80vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xl">
         <div className="flex items-center justify-between border-b border-zinc-200 px-4 py-3">
           <div>
             <div className="text-base font-semibold text-zinc-900">우선순위 선택</div>
@@ -62,7 +62,7 @@ export function StrategyBuyPriorityModal({
           </button>
         </div>
 
-        <div className="grid gap-4 p-4">
+        <div className="grid flex-1 gap-4 overflow-y-auto p-4">
           <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-3">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">현재 설정</div>
             <div className="mt-1 text-sm font-semibold text-zinc-900">
