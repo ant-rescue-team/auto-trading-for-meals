@@ -28,7 +28,7 @@ import java.util.Map;
 public class MarketDataAnnualFundamentalSyncService {
 
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
-    private static final int HISTORY_FROM_YEAR = 2021;
+    private static final int HISTORY_FROM_YEAR = 2013;
     private static final BigDecimal ONE_HUNDRED = BigDecimal.valueOf(100);
     private static final BigDecimal ONE_MILLION = BigDecimal.valueOf(1_000_000);
     private static final String SOURCE_NAME = "KIS-FINANCE";

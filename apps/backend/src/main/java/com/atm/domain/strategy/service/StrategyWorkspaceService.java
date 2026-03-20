@@ -25,7 +25,7 @@ public class StrategyWorkspaceService {
     private static final String DEFAULT_SOCIAL_ID = "dev-default-user";
     private static final List<String> SECTION_ORDER = List.of("universe", "entry", "regime", "sizing", "exit");
 
-    private static final String DEFAULT_START_DATE = "2025-03-01";
+    private static final String DEFAULT_START_DATE = "2015-01-01";
     private static final String DEFAULT_END_DATE = "2026-03-01";
     private static final String DEFAULT_FEE = "0.1%";
     private static final String DEFAULT_SLIPPAGE = "0.05%";

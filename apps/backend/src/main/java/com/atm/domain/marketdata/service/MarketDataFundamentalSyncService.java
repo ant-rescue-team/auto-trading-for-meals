@@ -36,7 +36,7 @@ import java.util.Map;
 public class MarketDataFundamentalSyncService {
 
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
-    private static final LocalDate HISTORY_FROM_DATE = LocalDate.of(2022, 9, 1);
+    private static final LocalDate HISTORY_FROM_DATE = LocalDate.of(2013, 1, 1);
     private static final BigDecimal HUNDRED_MILLION = BigDecimal.valueOf(100_000_000L);
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("yyyyMMdd");
 

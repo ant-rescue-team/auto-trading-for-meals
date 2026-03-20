@@ -3,7 +3,7 @@ import { StrategyWorkspaceJson } from '@/domains/strategy/contracts/strategyCont
 export const STRATEGY_WORKSPACE_MOCK: StrategyWorkspaceJson = {
   schemaVersion: 1,
   backtestDefaults: {
-    startDate: '2025-03-01',
+    startDate: '2015-01-01',
     endDate: '2026-03-01',
     fee: '0.1%',
     slippage: '0.00%',

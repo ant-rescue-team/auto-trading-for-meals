@@ -19,7 +19,7 @@ import java.util.List;
 public class MarketDataCollectionOrchestrationService {
 
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
-    private static final LocalDate DAILY_FETCH_FROM_DATE = LocalDate.of(2022, 9, 1);
+    private static final LocalDate DAILY_FETCH_FROM_DATE = LocalDate.of(2013, 1, 1);
 
     private final SymbolRepository symbolRepository;
     private final MarketDataCommonIndexService marketDataCommonIndexService;

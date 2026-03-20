@@ -25,7 +25,7 @@ public class MarketDataCollectionController {
 
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("yyyyMMdd");
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
-    private static final LocalDate DAILY_FETCH_FROM_DATE = LocalDate.of(2022, 9, 1);
+    private static final LocalDate DAILY_FETCH_FROM_DATE = LocalDate.of(2013, 1, 1);
 
     private final MarketDataFetchService marketDataFetchService;
     private final MarketDataAnnualFundamentalSyncService marketDataAnnualFundamentalSyncService;

@@ -18,10 +18,10 @@ const DEFAULT_BUY_PRIORITY: StrategyBuyPriorityJson = {
 
 const normalizeStartDate = (value: string): string => {
   const trimmed = value?.trim();
-  if (!trimmed) return '2025-03-01';
+  if (!trimmed) return '2015-01-01';
   if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
   if (/^\d{4}-\d{2}$/.test(trimmed)) return `${trimmed}-01`;
-  return '2025-03-01';
+  return '2015-01-01';
 };
 
 const normalizeRebalanceCycle = (value: string): BatchBacktestParams['rebalanceCycle'] => {
@@ -75,7 +75,7 @@ const normalizeSectionKey = (value: string): keyof StrategyMap => {
 export const DEFAULT_STRATEGY_WORKSPACE: StrategyWorkspaceJson = {
   schemaVersion: 1,
   backtestDefaults: {
-    startDate: '2025-03-01',
+    startDate: '2015-01-01',
     endDate: '2026-03-01',
     fee: '0.1%',
     slippage: '0.05%',
