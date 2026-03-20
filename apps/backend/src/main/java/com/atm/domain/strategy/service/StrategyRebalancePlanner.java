@@ -26,15 +26,40 @@ public class StrategyRebalancePlanner {
                 .toList();
     }
 
+    public List<StrategySelectionService.CandidateSelection> rankCandidatesForInitialRebalance(
+            StrategyDraft draft,
+            LocalDate date,
+            int maxHoldings,
+            Set<Long> excludedSymbolIds
+    ) {
+        return strategySelectionService.rankPrimaryCandidatesWithDiagnostics(draft, date, maxHoldings).stream()
+                .filter(candidate -> excludedSymbolIds == null || !excludedSymbolIds.contains(candidate.symbol().getId()))
+                .toList();
+    }
+
     public LocalDate nextRebalanceDate(LocalDate date, String rawCycle) {
         return switch (parseCycle(rawCycle)) {
+            case WEEKLY -> date.plusWeeks(1);
+            case BIWEEKLY, SEMI_MONTHLY -> date.plusWeeks(2);
             case MONTHLY -> date.plusMonths(1);
-            case BIMONTHLY -> date.plusMonths(2);
+            case EVERY_2_MONTHS, BIMONTHLY -> date.plusMonths(2);
             case QUARTERLY -> date.plusMonths(3);
         };
     }
 
     StrategyRebalanceCycle parseCycle(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return StrategyRebalanceCycle.MONTHLY;
+        }
+        if ("2주".equals(raw) || "BIWEEKLY".equalsIgnoreCase(raw)) {
+            return StrategyRebalanceCycle.BIWEEKLY;
+        }
+        if ("SEMI_MONTHLY".equalsIgnoreCase(raw)) {
+            return StrategyRebalanceCycle.SEMI_MONTHLY;
+        }
+        if ("2개월".equals(raw) || "BIMONTHLY".equalsIgnoreCase(raw)) {
+            return StrategyRebalanceCycle.EVERY_2_MONTHS;
+        }
         try {
             return StrategyRebalanceCycle.valueOf(raw);
         } catch (Exception ignored) {

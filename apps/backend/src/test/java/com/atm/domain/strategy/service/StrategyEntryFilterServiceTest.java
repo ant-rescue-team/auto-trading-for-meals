@@ -44,6 +44,27 @@ class StrategyEntryFilterServiceTest {
         assertEquals(List.of(pass), result);
     }
 
+    @Test
+    void keepsCandidatesWhenStrengthAndTriggerRulesAreScoreOnly() {
+        StrategyDraft draft = draftWithRules(
+                rule("entry", "ranking-momentum-score-min", param(1, "minScore", "70")),
+                rule("entry", "ranking-new-high-proximity", param(1, "window", "252"), param(2, "minRatio", "0.97")),
+                rule("entry", "ranking-relative-trade-value", param(1, "period", "20"), param(2, "minRatio", "1.5"))
+        );
+
+        Symbol first = symbol(1L, "AAA", "IT", "반도체");
+        Symbol second = symbol(2L, "BBB", "금융", "은행");
+        List<Symbol> candidates = List.of(first, second);
+
+        Map<Long, List<Candle>> history = new LinkedHashMap<>();
+        history.put(1L, trendingCandles(120, 100, 1, 1_000_000_000d));
+        history.put(2L, trendingCandles(120, 80, 0.2, 200_000_000d));
+
+        List<Symbol> result = service.apply(draft, candidates, history);
+
+        assertEquals(candidates, result);
+    }
+
     private StrategyDraft draftWithRules(StrategyRule... rules) {
         StrategyDraft draft = StrategyDraft.builder().clientId("entry-filter-service-test").build();
         ReflectionTestUtils.setField(draft, "rules", List.of(rules));

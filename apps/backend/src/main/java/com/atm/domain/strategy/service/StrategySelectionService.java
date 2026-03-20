@@ -38,7 +38,7 @@ import java.util.stream.Collectors;
 @Slf4j
 public class StrategySelectionService {
 
-    private static final String DEFAULT_PRIMARY_PRIORITY_CODE = "momentum-score";
+    private static final String DEFAULT_PRIMARY_PRIORITY_CODE = "new-high-proximity";
     private static final String DEFAULT_PRIORITY_DIRECTION = "DESC";
     private static final int LOOKBACK_DAYS = 500;
 
@@ -50,21 +50,50 @@ public class StrategySelectionService {
     private final StrategyRegimeFilterService strategyRegimeFilterService;
 
     public List<CandidateSelection> rankPrimaryCandidates(StrategyDraft draft, LocalDate asOfDate, int limit) {
+        return rankPrimaryCandidatesInternal(draft, asOfDate, limit, false);
+    }
+
+    public List<CandidateSelection> rankPrimaryCandidatesWithDiagnostics(StrategyDraft draft, LocalDate asOfDate, int limit) {
+        return rankPrimaryCandidatesInternal(draft, asOfDate, limit, true);
+    }
+
+    private List<CandidateSelection> rankPrimaryCandidatesInternal(
+            StrategyDraft draft,
+            LocalDate asOfDate,
+            int limit,
+            boolean enableRuleLogging
+    ) {
         List<Symbol> candidateSymbols = listCandidateSymbols(draft);
         if (candidateSymbols.isEmpty()) {
-            log.info("[StrategySelection] no scoped candidate symbols strategyId={} asOfDate={}",
-                    draft.getId(), asOfDate);
+            if (enableRuleLogging) {
+                log.info("[StrategySelection][INIT] no scoped candidate symbols strategyId={} asOfDate={}",
+                        draft.getId(), asOfDate);
+            }
             return List.of();
         }
 
         Map<Long, List<Candle>> candleHistoryMap = loadCandleHistory(candidateSymbols, asOfDate);
-        List<Symbol> universeFilteredSymbols = strategyUniverseFilterService.apply(draft, candidateSymbols, candleHistoryMap);
-        List<Symbol> entryFilteredSymbols = strategyEntryFilterService.apply(draft, universeFilteredSymbols, candleHistoryMap);
+        List<Symbol> universeFilteredSymbols = strategyUniverseFilterService.apply(
+                draft,
+                candidateSymbols,
+                candleHistoryMap,
+                asOfDate,
+                enableRuleLogging
+        );
+        List<Symbol> entryFilteredSymbols = strategyEntryFilterService.apply(
+                draft,
+                universeFilteredSymbols,
+                candleHistoryMap,
+                asOfDate,
+                enableRuleLogging
+        );
         List<Symbol> regimeFilteredSymbols = strategyRegimeFilterService.apply(
                 draft,
                 entryFilteredSymbols,
                 universeFilteredSymbols,
-                candleHistoryMap
+                candleHistoryMap,
+                asOfDate,
+                enableRuleLogging
         );
         String primaryPriorityCode = normalizePriorityCode(draft.getPrimaryBuyPriorityCode());
         String primaryDirection = normalizeDirection(draft.getPrimaryBuyPriorityDirection(), primaryPriorityCode);
@@ -102,22 +131,24 @@ public class StrategySelectionService {
                 .limit(limit)
                 .toList();
 
-        long candleReadyCount = candleHistoryMap.values().stream()
-                .filter(history -> history != null && !history.isEmpty())
-                .count();
-        log.info("[StrategySelection] candidate ranking strategyId={} asOfDate={} scoped={} universePassed={} entryPassed={} regimePassed={} candleReady={} ranked={} primaryPriority={} primaryDirection={} secondaryPriority={} secondaryDirection={}",
-                draft.getId(),
-                asOfDate,
-                candidateSymbols.size(),
-                universeFilteredSymbols.size(),
-                entryFilteredSymbols.size(),
-                regimeFilteredSymbols.size(),
-                candleReadyCount,
-                ranked.size(),
-                primaryPriorityCode,
-                primaryDirection,
-                secondaryPriorityCode,
-                secondaryPriorityCode != null ? secondaryDirection : null);
+        if (enableRuleLogging) {
+            long candleReadyCount = candleHistoryMap.values().stream()
+                    .filter(history -> history != null && !history.isEmpty())
+                    .count();
+            log.info("[StrategySelection][INIT] candidate ranking strategyId={} asOfDate={} scoped={} universePassed={} entryPassed={} regimePassed={} candleReady={} ranked={} primaryPriority={} primaryDirection={} secondaryPriority={} secondaryDirection={}",
+                    draft.getId(),
+                    asOfDate,
+                    candidateSymbols.size(),
+                    universeFilteredSymbols.size(),
+                    entryFilteredSymbols.size(),
+                    regimeFilteredSymbols.size(),
+                    candleReadyCount,
+                    ranked.size(),
+                    primaryPriorityCode,
+                    primaryDirection,
+                    secondaryPriorityCode,
+                    secondaryPriorityCode != null ? secondaryDirection : null);
+        }
         return ranked;
     }
 

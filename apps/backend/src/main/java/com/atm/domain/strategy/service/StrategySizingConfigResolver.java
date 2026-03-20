@@ -16,7 +16,7 @@ public class StrategySizingConfigResolver {
 
         Double riskPerTradeRatio = null;
         Double maxWeight = null;
-        Integer maxDailyBuys = null;
+        Integer maxNewEntriesPerRebalance = null;
         Integer liquidityLookbackDays = null;
         Double liquidityMaxRatio = null;
         Integer sectorMaxHoldings = null;
@@ -36,8 +36,8 @@ public class StrategySizingConfigResolver {
                     validateRatioRange(rule, "max-weight", maxWeight);
                 }
                 case "execution-max-daily-buys" -> {
-                    maxDailyBuys = parseRequiredIntegerByOrder(rule, 1);
-                    validatePositive(rule, "max-daily-buys", maxDailyBuys.doubleValue());
+                    maxNewEntriesPerRebalance = parseRequiredIntegerByOrder(rule, 1);
+                    validatePositive(rule, "max-new-entries-per-rebalance", maxNewEntriesPerRebalance.doubleValue());
                 }
                 case "execution-position-vs-liquidity" -> {
                     liquidityLookbackDays = parseRequiredIntegerByOrder(rule, 1);
@@ -57,7 +57,7 @@ public class StrategySizingConfigResolver {
         return new SizingConfigs(
                 riskPerTradeRatio,
                 maxWeight,
-                maxDailyBuys,
+                maxNewEntriesPerRebalance,
                 liquidityLookbackDays,
                 liquidityMaxRatio,
                 sectorMaxHoldings
@@ -118,7 +118,7 @@ public class StrategySizingConfigResolver {
     public record SizingConfigs(
             Double riskPerTradeRatio,
             Double maxWeight,
-            Integer maxDailyBuys,
+            Integer maxNewEntriesPerRebalance,
             Integer liquidityLookbackDays,
             Double liquidityMaxRatio,
             Integer sectorMaxHoldings

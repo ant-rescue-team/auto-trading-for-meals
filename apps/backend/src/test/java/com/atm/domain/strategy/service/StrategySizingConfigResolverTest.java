@@ -28,7 +28,7 @@ class StrategySizingConfigResolverTest {
 
         assertEquals(0.004d, configs.riskPerTradeRatio(), 1e-9);
         assertEquals(0.08d, configs.maxWeight(), 1e-9);
-        assertEquals(2, configs.maxDailyBuys());
+        assertEquals(2, configs.maxNewEntriesPerRebalance());
         assertEquals(20, configs.liquidityLookbackDays());
         assertEquals(0.03d, configs.liquidityMaxRatio(), 1e-9);
         assertEquals(2, configs.sectorMaxHoldings());

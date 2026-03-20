@@ -63,8 +63,12 @@ const DEFAULT_UNIVERSE_MARKETS: UniverseMarket[] = ['KOSPI'];
 const INITIAL_STRATEGY_STATE = fromStrategyWorkspaceJson(DEFAULT_STRATEGY_WORKSPACE);
 const INITIAL_SELECTED_DATA_ID = INITIAL_STRATEGY_STATE.dataBlocks[0]?.id ?? null;
 const REBALANCE_CYCLE_LABELS: Record<RebalanceCycle, string> = {
+  WEEKLY: '1주',
+  BIWEEKLY: '2주(BIWEEKLY)',
+  SEMI_MONTHLY: '반월(2주)',
   MONTHLY: '1개월',
-  BIMONTHLY: '2개월',
+  EVERY_2_MONTHS: '2개월(격월)',
+  BIMONTHLY: '2개월(격월)',
   QUARTERLY: '3개월',
 };
 
@@ -241,7 +245,9 @@ const applyCatalogDefaultsToStrategyMap = (
   source: StrategyMap,
   optionsBySection: Record<Section, FilterTemplateOption[]>,
   sectionsToMaterialize: Section[] = sections,
+  options?: { includeDefaultEnabled?: boolean },
 ): StrategyMap => {
+  const includeDefaultEnabled = options?.includeDefaultEnabled ?? false;
   const next = cloneStrategyMap(source);
 
   sectionsToMaterialize.forEach((section) => {
@@ -254,7 +260,7 @@ const applyCatalogDefaultsToStrategyMap = (
     );
 
     options
-      .filter((option) => option.defaultEnabled)
+      .filter((option) => option.locked || (includeDefaultEnabled && option.defaultEnabled))
       .forEach((option) => {
         if (!byTemplateCode.has(option.id)) {
           existing.push(createRuleFromTemplate(section, option));
@@ -330,7 +336,22 @@ const sanitizeBacktestOwnedLines = (source: StrategyMap): StrategyMap => ({
   entry: source.entry.filter((rule) => !isBacktestOwnedStrategyLine(rule)).map(cloneRule),
   regime: source.regime.filter((rule) => !isBacktestOwnedStrategyLine(rule)).map(cloneRule),
   sizing: source.sizing.filter((rule) => !isBacktestOwnedStrategyLine(rule)).map(cloneRule),
-  exit: source.exit.filter((rule) => !isBacktestOwnedStrategyLine(rule)).map(cloneRule),
+  exit: (() => {
+    const sanitizedEntry = source.entry
+      .filter((rule) => !isBacktestOwnedStrategyLine(rule))
+      .map(cloneRule);
+    const hasBreakoutEntry = sanitizedEntry.some(
+      (rule) => rule.templateCode === 'ranking-breakout-confirmation',
+    );
+    return source.exit
+      .filter((rule) => !isBacktestOwnedStrategyLine(rule))
+      .filter(
+        (rule) =>
+          hasBreakoutEntry ||
+          rule.templateCode !== 'exit-breakout-failure',
+      )
+      .map(cloneRule);
+  })(),
 });
 
 const isSectionSatisfied = (
@@ -643,7 +664,12 @@ export default function StrategyBuilderPage() {
     ]);
     setStrategies((prev) => ({
       ...prev,
-      [id]: emptyStrategy(),
+      [id]: applyCatalogDefaultsToStrategyMap(
+        emptyStrategy(),
+        filterTemplateOptionsBySection,
+        sections,
+        { includeDefaultEnabled: true },
+      ),
     }));
     setBacktestStateByBlock((prev) => ({ ...prev, [id]: 'none' }));
     window.requestAnimationFrame(() => {
@@ -1186,7 +1212,7 @@ export default function StrategyBuilderPage() {
   }, [selectedDataId, dataBlocks, effectiveStrategies]);
 
   return (
-    <div className="flex h-[calc(100vh-3.5rem)] flex-col bg-[#f4f6fb]">
+    <div className="flex h-[calc(100vh-3.5rem)] flex-col bg-[#f8f6f0]">
       <StrategyBuilderTopBar
         batchTargetCount={backtestTargets.length}
         strategyCount={dataBlocks.length}

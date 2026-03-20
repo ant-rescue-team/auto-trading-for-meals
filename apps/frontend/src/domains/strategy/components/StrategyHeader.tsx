@@ -51,7 +51,7 @@ export function StrategyHeader({
             title={canCreateDataBlock ? '' : `전략은 최대 ${maxStrategyCount}개까지 생성할 수 있습니다.`}
             className={`inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-sm font-medium ${
               canCreateDataBlock
-                ? 'bg-zinc-900 text-white'
+                ? 'bg-[var(--color-oatmeal-brown)] text-white hover:bg-[#6b5f42]'
                 : 'cursor-not-allowed bg-zinc-200 text-zinc-500'
             }`}
           >

@@ -80,14 +80,18 @@ public class StrategySizingPolicyEvaluator {
         return maxQuantityByRisk * close;
     }
 
-    public boolean canOpenNewPosition(long currentShares, int openedToday, Integer maxDailyBuys) {
+    public boolean canOpenNewPosition(
+            long currentShares,
+            int newEntriesThisRebalance,
+            Integer maxNewEntriesPerRebalance
+    ) {
         if (currentShares > 0) {
             return true;
         }
-        if (maxDailyBuys == null || maxDailyBuys <= 0) {
+        if (maxNewEntriesPerRebalance == null || maxNewEntriesPerRebalance <= 0) {
             return true;
         }
-        return openedToday < maxDailyBuys;
+        return newEntriesThisRebalance < maxNewEntriesPerRebalance;
     }
 
     private String sectorKey(Symbol symbol) {

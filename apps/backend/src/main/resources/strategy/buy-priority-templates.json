@@ -7,7 +7,7 @@
       "detailDescription": "가격 추세와 상대 강도를 반영한 점수를 기준으로 우선 매수합니다.",
       "metricSource": "candles",
       "defaultDirection": "DESC",
-      "defaultPrimary": true,
+      "defaultSecondary": true,
       "supportedDirections": ["DESC", "ASC"]
     },
     {
@@ -24,6 +24,7 @@
       "detailDescription": "신고가에 더 가까운 종목을 우선합니다.",
       "metricSource": "candles",
       "defaultDirection": "DESC",
+      "defaultPrimary": true,
       "supportedDirections": ["DESC", "ASC"]
     },
     {
@@ -32,7 +33,6 @@
       "detailDescription": "평소보다 거래대금이 더 강하게 실린 종목을 우선합니다.",
       "metricSource": "candles",
       "defaultDirection": "DESC",
-      "defaultSecondary": true,
       "supportedDirections": ["DESC", "ASC"]
     },
     {

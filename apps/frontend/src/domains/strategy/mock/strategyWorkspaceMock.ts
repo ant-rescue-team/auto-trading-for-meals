@@ -8,7 +8,7 @@ export const STRATEGY_WORKSPACE_MOCK: StrategyWorkspaceJson = {
     fee: '0.1%',
     slippage: '0.00%',
     capital: '50000000',
-    rebalanceCycle: 'MONTHLY',
+    rebalanceCycle: 'WEEKLY',
     maxHoldings: '10',
   },
   strategies: [

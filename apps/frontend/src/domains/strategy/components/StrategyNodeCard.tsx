@@ -87,13 +87,13 @@ export function StrategyNodeCard({
     <div
       onPointerDown={(e) => e.stopPropagation()}
       onClick={onActivate}
-      className={`w-full overflow-hidden rounded-xl border border-white/20 bg-black/20 text-left shadow-[0_0_0_1px_rgba(255,255,255,0.06)] transition ${tone.shell} ${
-        isActive ? 'ring-2 ring-white/60' : isSectionHighlighted ? 'ring-1 ring-white/30' : ''
+      className={`w-full overflow-hidden rounded-xl border bg-white text-left shadow-sm transition ${tone.shell} ${
+        isActive ? 'ring-2 ring-zinc-400' : isSectionHighlighted ? 'ring-1 ring-zinc-300' : ''
       }`}
     >
       <div className={`${compact ? 'px-2 py-1.5' : 'px-2 py-2'} ${tone.body}`}>
         <div className="flex items-start gap-1.5">
-          <div className={`min-w-0 flex-1 rounded-md px-1.5 py-1 ${tone.row} bg-black/35`}>
+          <div className={`min-w-0 flex-1 rounded-md px-1.5 py-1 ${tone.row}`}>
             {editable && initialNumbers.length > 0 ? (
               <div>
                 <div className={`text-xs font-semibold leading-snug whitespace-normal break-words ${tone.value}`}>
@@ -103,7 +103,7 @@ export function StrategyNodeCard({
                   {initialNumbers.map((value, numberIndex) => (
                     <label
                       key={`num-edit-${numberIndex}`}
-                      className="inline-flex items-center gap-1 rounded border border-white/20 bg-black/25 px-1 py-0.5 text-[10px] text-zinc-200"
+                      className="inline-flex items-center gap-1 rounded border border-zinc-200 bg-white px-1 py-0.5 text-[10px] text-zinc-700"
                     >
                       값{numberIndex + 1}
                       <input
@@ -117,7 +117,7 @@ export function StrategyNodeCard({
                             (e.target as HTMLInputElement).blur();
                           }
                         }}
-                        className="h-5 w-16 rounded border border-white/25 bg-black/35 px-1 text-[11px] font-semibold text-zinc-100 outline-none focus:border-white/45"
+                        className="h-5 w-16 rounded border border-zinc-200 bg-white px-1 text-[11px] font-semibold text-zinc-900 outline-none focus:border-zinc-400"
                       />
                     </label>
                   ))}
@@ -134,7 +134,7 @@ export function StrategyNodeCard({
                 e.stopPropagation();
                 onDelete();
               }}
-              className="h-6 shrink-0 rounded border border-white/20 bg-black/25 px-1.5 text-zinc-100 hover:bg-black/45"
+              className="h-6 shrink-0 rounded border border-zinc-200 bg-white px-1.5 text-zinc-500 hover:bg-zinc-50"
               aria-label="조건 삭제"
               title="필터 삭제"
             >

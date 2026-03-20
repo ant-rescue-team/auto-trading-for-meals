@@ -39,8 +39,16 @@ public class StrategySizingService {
         return strategySizingPolicyEvaluator.capByLiquidity(targetValue, avgTradeValue, maxRatio);
     }
 
-    public boolean canOpenNewPosition(long currentShares, int newBuysToday, Integer maxDailyBuys) {
-        return strategySizingPolicyEvaluator.canOpenNewPosition(currentShares, newBuysToday, maxDailyBuys);
+    public boolean canOpenNewPosition(
+            long currentShares,
+            int newEntriesThisRebalance,
+            Integer maxNewEntriesPerRebalance
+    ) {
+        return strategySizingPolicyEvaluator.canOpenNewPosition(
+                currentShares,
+                newEntriesThisRebalance,
+                maxNewEntriesPerRebalance
+        );
     }
 
     public Double resolveRiskCapValue(

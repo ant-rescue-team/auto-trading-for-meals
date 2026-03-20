@@ -28,9 +28,9 @@ public class StrategyWorkspaceService {
     private static final String DEFAULT_START_DATE = "2025-03-01";
     private static final String DEFAULT_END_DATE = "2026-03-01";
     private static final String DEFAULT_FEE = "0.1%";
-    private static final String DEFAULT_SLIPPAGE = "0.00%";
+    private static final String DEFAULT_SLIPPAGE = "0.05%";
     private static final String DEFAULT_CAPITAL = "50000000";
-    private static final String DEFAULT_REBALANCE_CYCLE = "MONTHLY";
+    private static final String DEFAULT_REBALANCE_CYCLE = "WEEKLY";
     private static final String DEFAULT_MAX_HOLDINGS = "10";
     private static final String IMPLICIT_TRADABLE_STATUS_TEMPLATE_CODE = "entry-tradable-status";
     private static final String IMPLICIT_TRADABLE_STATUS_EXPRESSION = "관리종목제외=1AND거래정지제외=1";

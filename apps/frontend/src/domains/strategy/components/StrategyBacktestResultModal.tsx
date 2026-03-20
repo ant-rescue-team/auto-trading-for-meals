@@ -153,20 +153,20 @@ export function StrategyBacktestResultModal({
     if (activeTab === 'overview') {
       if (overviewLoading) {
         return (
-          <div className="flex items-center gap-2 text-sm text-zinc-300">
+          <div className="flex items-center gap-2 text-sm text-zinc-500">
             <Loader2 size={16} className="animate-spin" />
             백테스트 개요를 불러오는 중...
           </div>
         );
       }
       if (overviewError) {
-        return <div className="text-sm text-rose-300">{overviewError}</div>;
+        return <div className="text-sm text-rose-600">{overviewError}</div>;
       }
       if (!overview) {
         return <div className="text-sm text-zinc-400">백테스트 개요 데이터가 없습니다.</div>;
       }
       return (
-        <pre className="hide-scrollbar max-h-[50vh] overflow-auto rounded-lg border border-zinc-700 bg-zinc-950/80 p-4 text-xs leading-6 text-zinc-200">
+        <pre className="hide-scrollbar max-h-[50vh] overflow-auto rounded-lg border border-zinc-200 bg-zinc-50 p-4 text-xs leading-6 text-zinc-700">
           {JSON.stringify(overview, null, 2)}
         </pre>
       );
@@ -175,20 +175,20 @@ export function StrategyBacktestResultModal({
     if (activeTab === 'returns') {
       if (returnsLoading) {
         return (
-          <div className="flex items-center gap-2 text-sm text-zinc-300">
+          <div className="flex items-center gap-2 text-sm text-zinc-500">
             <Loader2 size={16} className="animate-spin" />
             수익률 시계열을 불러오는 중...
           </div>
         );
       }
       if (returnsError) {
-        return <div className="text-sm text-rose-300">{returnsError}</div>;
+        return <div className="text-sm text-rose-600">{returnsError}</div>;
       }
       if (!returnsData) {
         return <div className="text-sm text-zinc-400">수익률 시계열 데이터가 없습니다.</div>;
       }
       return (
-        <pre className="hide-scrollbar max-h-[50vh] overflow-auto rounded-lg border border-zinc-700 bg-zinc-950/80 p-4 text-xs leading-6 text-zinc-200">
+        <pre className="hide-scrollbar max-h-[50vh] overflow-auto rounded-lg border border-zinc-200 bg-zinc-50 p-4 text-xs leading-6 text-zinc-700">
           {JSON.stringify(returnsData, null, 2)}
         </pre>
       );
@@ -196,56 +196,56 @@ export function StrategyBacktestResultModal({
 
     if (eventsLoading) {
       return (
-          <div className="flex items-center gap-2 text-sm text-zinc-300">
+          <div className="flex items-center gap-2 text-sm text-zinc-500">
             <Loader2 size={16} className="animate-spin" />
           이벤트별 보유 종목을 불러오는 중...
           </div>
       );
     }
     if (eventsError) {
-      return <div className="text-sm text-rose-300">{eventsError}</div>;
+      return <div className="text-sm text-rose-600">{eventsError}</div>;
     }
     if (!eventsData) {
       return <div className="text-sm text-zinc-400">이벤트별 보유 종목 데이터가 없습니다.</div>;
     }
     return (
-      <pre className="hide-scrollbar max-h-[50vh] overflow-auto rounded-lg border border-zinc-700 bg-zinc-950/80 p-4 text-xs leading-6 text-zinc-200">
+      <pre className="hide-scrollbar max-h-[50vh] overflow-auto rounded-lg border border-zinc-200 bg-zinc-50 p-4 text-xs leading-6 text-zinc-700">
         {JSON.stringify(eventsData, null, 2)}
       </pre>
     );
   };
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 px-4">
-      <div className="w-full max-w-4xl rounded-2xl border border-zinc-700 bg-[#060b14] shadow-2xl">
-        <div className="flex items-center justify-between border-b border-zinc-700 px-4 py-3">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-zinc-900/40 px-4">
+      <div className="w-full max-w-4xl rounded-2xl border border-zinc-200 bg-white shadow-xl">
+        <div className="flex items-center justify-between border-b border-zinc-200 px-4 py-3">
           <div>
-            <div className="text-base font-semibold text-zinc-100">백테스트 결과</div>
-            <div className="text-xs text-zinc-400">
+            <div className="text-base font-semibold text-zinc-900">백테스트 결과</div>
+            <div className="text-xs text-zinc-500">
               {strategyLabel ? `${strategyLabel} · ` : ''}
               요청ID {backtestId}
             </div>
-            <div className="mt-1 text-[11px] text-zinc-500">
+            <div className="mt-1 text-[11px] text-zinc-400">
               시작 {formatDateTime(timing?.startedAt)} · 종료 {formatDateTime(timing?.finishedAt)} · 소요 {formatElapsed(timing?.elapsedMs)}
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-md border border-zinc-600 bg-zinc-900 p-1.5 text-zinc-200 hover:bg-zinc-800"
+            className="rounded-md border border-zinc-200 bg-white p-1.5 text-zinc-500 hover:bg-zinc-50"
           >
             <X size={14} />
           </button>
         </div>
 
-        <div className="flex items-center gap-2 border-b border-zinc-800 px-4 py-3">
+        <div className="flex items-center gap-2 border-b border-zinc-200 px-4 py-3">
           <button
             type="button"
             onClick={() => setActiveTab('overview')}
             className={`rounded-md px-3 py-1.5 text-sm font-semibold ${
               activeTab === 'overview'
-                ? 'bg-emerald-500/20 text-emerald-100'
-                : 'bg-zinc-900 text-zinc-300 hover:bg-zinc-800'
+                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                : 'bg-zinc-50 text-zinc-600 border border-zinc-200 hover:bg-zinc-100'
             }`}
           >
             개요
@@ -255,8 +255,8 @@ export function StrategyBacktestResultModal({
             onClick={() => setActiveTab('returns')}
             className={`rounded-md px-3 py-1.5 text-sm font-semibold ${
               activeTab === 'returns'
-                ? 'bg-sky-500/20 text-sky-100'
-                : 'bg-zinc-900 text-zinc-300 hover:bg-zinc-800'
+                ? 'bg-sky-50 text-sky-700 border border-sky-200'
+                : 'bg-zinc-50 text-zinc-600 border border-zinc-200 hover:bg-zinc-100'
             }`}
           >
             수익률 시계열
@@ -266,8 +266,8 @@ export function StrategyBacktestResultModal({
             onClick={() => setActiveTab('events')}
             className={`rounded-md px-3 py-1.5 text-sm font-semibold ${
               activeTab === 'events'
-                ? 'bg-amber-500/20 text-amber-100'
-                : 'bg-zinc-900 text-zinc-300 hover:bg-zinc-800'
+                ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                : 'bg-zinc-50 text-zinc-600 border border-zinc-200 hover:bg-zinc-100'
             }`}
           >
             이벤트별 보유 종목

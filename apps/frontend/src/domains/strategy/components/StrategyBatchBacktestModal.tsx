@@ -11,9 +11,9 @@ const CAPITAL_OPTIONS = [
 const DEFAULT_CAPITAL = CAPITAL_OPTIONS[0].value;
 const MAX_HOLDINGS_LIMIT = 10;
 const REBALANCE_OPTIONS: Array<{ value: RebalanceCycle; label: string }> = [
+  { value: 'WEEKLY', label: '1주' },
+  { value: 'BIWEEKLY', label: '2주(BIWEEKLY)' },
   { value: 'MONTHLY', label: '1개월' },
-  { value: 'BIMONTHLY', label: '2개월' },
-  { value: 'QUARTERLY', label: '3개월' },
 ];
 
 const normalizeCapital = (value: string): string =>
@@ -29,18 +29,20 @@ const normalizeStartDate = (value: string): string => {
 
 const normalizeRebalanceCycle = (value: string): RebalanceCycle => {
   switch (value?.trim()) {
-    case 'BIMONTHLY':
-    case '2개월':
-      return 'BIMONTHLY';
-    case 'QUARTERLY':
-    case '3개월':
-      return 'QUARTERLY';
     case 'WEEKLY':
     case '1주':
-      return 'MONTHLY';
+      return 'WEEKLY';
+    case 'SEMI_MONTHLY':
     case 'BIWEEKLY':
     case '2주':
-      return 'BIMONTHLY';
+      return 'BIWEEKLY';
+    case 'EVERY_2_MONTHS':
+    case 'BIMONTHLY':
+    case '2개월':
+      return 'MONTHLY';
+    case 'QUARTERLY':
+    case '3개월':
+      return 'MONTHLY';
     case 'MONTHLY':
     case '1개월':
     default:
@@ -108,12 +110,12 @@ export function StrategyBatchBacktestModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
-      <div className="w-full max-w-xl rounded-2xl border border-zinc-700 bg-[#060b14] shadow-2xl">
-        <div className="flex items-center justify-between border-b border-zinc-700 px-4 py-3">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-900/40 px-4">
+      <div className="w-full max-w-xl rounded-2xl border border-zinc-200 bg-white shadow-xl">
+        <div className="flex items-center justify-between border-b border-zinc-200 px-4 py-3">
           <div>
-            <div className="text-base font-semibold text-zinc-100">백테스트</div>
-            <div className="text-xs text-zinc-400">실행할 전략을 체크해서 선택할 수 있습니다.</div>
+            <div className="text-base font-semibold text-zinc-900">백테스트</div>
+            <div className="text-xs text-zinc-500">실행할 전략을 체크해서 선택할 수 있습니다.</div>
           </div>
           <button
             type="button"
@@ -123,23 +125,23 @@ export function StrategyBatchBacktestModal({
               onClose();
             }}
             disabled={isSubmitting}
-            className="rounded-md border border-zinc-600 bg-zinc-900 p-1.5 text-zinc-200 hover:bg-zinc-800"
+            className="rounded-md border border-zinc-200 bg-white p-1.5 text-zinc-500 hover:bg-zinc-50"
           >
             <X size={14} />
           </button>
         </div>
 
         <div className="grid gap-2 p-4">
-          <div className="rounded-md border border-zinc-700 bg-zinc-900/60 p-2">
-            <div className="mb-1 text-xs font-semibold text-zinc-300">대상 전략 선택</div>
+          <div className="rounded-md border border-zinc-200 bg-zinc-50 p-2">
+            <div className="mb-1 text-xs font-semibold text-zinc-700">대상 전략 선택</div>
             <div className="hide-scrollbar max-h-36 space-y-1 overflow-y-auto pr-1">
               {targets.length === 0 && (
-                <div className="text-xs text-zinc-500">실행 가능한 전략이 없습니다.</div>
+                <div className="text-xs text-zinc-400">실행 가능한 전략이 없습니다.</div>
               )}
               {targets.map((item) => {
                 const checked = resolvedSelectedId === item.strategyId;
                 return (
-                  <label key={item.strategyId} className="flex cursor-pointer items-center gap-2 rounded-md border border-zinc-700 bg-zinc-950/70 px-2 py-1.5">
+                  <label key={item.strategyId} className="flex cursor-pointer items-center gap-2 rounded-md border border-zinc-200 bg-white px-2 py-1.5">
                     <input
                       type="radio"
                       name="backtest-target"
@@ -148,28 +150,28 @@ export function StrategyBatchBacktestModal({
                       onChange={() => setSelectedId(item.strategyId)}
                     />
                     <div className="min-w-0">
-                      <div className="truncate text-xs font-semibold text-zinc-200">{item.label}</div>
-                      <div className="truncate text-[11px] text-zinc-500">{item.detail}</div>
+                      <div className="truncate text-xs font-semibold text-zinc-700">{item.label}</div>
+                      <div className="truncate text-[11px] text-zinc-400">{item.detail}</div>
                     </div>
                   </label>
                 );
               })}
             </div>
           </div>
-          <label className="text-xs text-zinc-400">
+          <label className="text-xs text-zinc-500">
             투자 시작일
             <input
               type="date"
               value={startDate}
               disabled={isSubmitting}
               onChange={(e) => setStartDate(e.target.value)}
-              className="mt-1 h-9 w-full rounded-md border border-zinc-600 bg-zinc-950/70 px-3 text-sm text-zinc-100 outline-none focus:border-zinc-400"
+              className="mt-1 h-9 w-full rounded-md border border-zinc-200 bg-white px-3 text-sm text-zinc-900 outline-none focus:border-zinc-400"
             />
-            <div className="mt-1 text-[11px] leading-snug text-zinc-500">
+            <div className="mt-1 text-[11px] leading-snug text-zinc-400">
               투자 종료일은 투자 시작일 기준 1년입니다.
             </div>
           </label>
-          <div className="text-xs text-zinc-400">
+          <div className="text-xs text-zinc-500">
             투자 금액
             <div className="mt-1 grid grid-cols-3 gap-2">
               {CAPITAL_OPTIONS.map((option) => {
@@ -182,8 +184,8 @@ export function StrategyBatchBacktestModal({
                     onClick={() => setCapital(option.value)}
                     className={`h-9 rounded-md border text-sm font-semibold transition ${
                       isSelected
-                        ? 'border-emerald-300/50 bg-emerald-500/20 text-emerald-100'
-                        : 'border-zinc-600 bg-zinc-950/70 text-zinc-200 hover:bg-zinc-900'
+                        ? 'border-[var(--color-oatmeal-brown)] bg-[var(--color-oatmeal-brown)]/10 text-[var(--color-oatmeal-brown)]'
+                        : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
                     }`}
                   >
                     {option.label}
@@ -192,13 +194,13 @@ export function StrategyBatchBacktestModal({
               })}
             </div>
           </div>
-          <label className="text-xs text-zinc-400">
+          <label className="text-xs text-zinc-500">
             리밸런싱 주기
             <select
               value={rebalanceCycle}
               disabled={isSubmitting}
               onChange={(e) => setRebalanceCycle(e.target.value as RebalanceCycle)}
-              className="mt-1 h-9 w-full rounded-md border border-zinc-600 bg-zinc-950/70 px-3 text-sm text-zinc-100 outline-none focus:border-zinc-400"
+              className="mt-1 h-9 w-full rounded-md border border-zinc-200 bg-white px-3 text-sm text-zinc-900 outline-none focus:border-zinc-400"
             >
               {REBALANCE_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>
@@ -206,11 +208,11 @@ export function StrategyBatchBacktestModal({
                 </option>
               ))}
             </select>
-            <div className="mt-1 text-[11px] leading-snug text-zinc-500">
+            <div className="mt-1 text-[11px] leading-snug text-zinc-400">
               설정한 기간마다 포트폴리오 비중을 전략 기준으로 재조정합니다.
             </div>
           </label>
-          <label className="text-xs text-zinc-400">
+          <label className="text-xs text-zinc-500">
             최대 보유 종목 수
             <input
               type="number"
@@ -219,35 +221,35 @@ export function StrategyBatchBacktestModal({
               value={maxHoldings}
               disabled={isSubmitting}
               onChange={(e) => setMaxHoldings(normalizeMaxHoldings(e.target.value))}
-              className="mt-1 h-9 w-full rounded-md border border-zinc-600 bg-zinc-950/70 px-3 text-sm text-zinc-100 outline-none focus:border-zinc-400"
+              className="mt-1 h-9 w-full rounded-md border border-zinc-200 bg-white px-3 text-sm text-zinc-900 outline-none focus:border-zinc-400"
             />
-            <div className="mt-1 text-[11px] leading-snug text-zinc-500">
+            <div className="mt-1 text-[11px] leading-snug text-zinc-400">
               포트폴리오가 동시에 보유할 종목의 최대 개수입니다. 현재 MVP에서는 최대 10개까지 지원합니다.
             </div>
           </label>
           <div className="grid gap-2 sm:grid-cols-2">
-            <label className="text-xs text-zinc-400">
+            <label className="text-xs text-zinc-500">
               수수료율
               <input
                 value={fee}
                 disabled={isSubmitting}
                 onChange={(e) => setFee(e.target.value)}
-                className="mt-1 h-9 w-full rounded-md border border-zinc-600 bg-zinc-950/70 px-3 text-sm text-zinc-100 outline-none focus:border-zinc-400"
+                className="mt-1 h-9 w-full rounded-md border border-zinc-200 bg-white px-3 text-sm text-zinc-900 outline-none focus:border-zinc-400"
               />
             </label>
-            <label className="text-xs text-zinc-400">
+            <label className="text-xs text-zinc-500">
               슬리피지
               <input
                 value={slippage}
                 disabled={isSubmitting}
                 onChange={(e) => setSlippage(e.target.value)}
-                className="mt-1 h-9 w-full rounded-md border border-zinc-600 bg-zinc-950/70 px-3 text-sm text-zinc-100 outline-none focus:border-zinc-400"
+                className="mt-1 h-9 w-full rounded-md border border-zinc-200 bg-white px-3 text-sm text-zinc-900 outline-none focus:border-zinc-400"
               />
             </label>
           </div>
         </div>
 
-        <div className="flex items-center justify-end gap-2 border-t border-zinc-700 px-4 py-3">
+        <div className="flex items-center justify-end gap-2 border-t border-zinc-200 px-4 py-3">
           <button
             type="button"
             onClick={() => {
@@ -256,7 +258,7 @@ export function StrategyBatchBacktestModal({
               onClose();
             }}
             disabled={isSubmitting}
-            className="rounded-md border border-zinc-600 bg-zinc-900 px-3 py-1.5 text-sm font-medium text-zinc-200 hover:bg-zinc-800"
+            className="rounded-md border border-zinc-200 bg-white px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50"
           >
             취소
           </button>
@@ -274,7 +276,7 @@ export function StrategyBatchBacktestModal({
                 maxHoldings: Number(normalizeMaxHoldings(maxHoldings)),
               })
             }
-            className="inline-flex items-center gap-1 rounded-md bg-emerald-500 px-3 py-1.5 text-sm font-semibold text-emerald-50 hover:bg-emerald-400"
+            className="inline-flex items-center gap-1 rounded-md bg-[var(--color-oatmeal-brown)] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#6b5f42]"
           >
             {isSubmitting ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
             {isSubmitting ? '실행 중...' : '실행'}

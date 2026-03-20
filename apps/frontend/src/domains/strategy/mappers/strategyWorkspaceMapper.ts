@@ -26,18 +26,20 @@ const normalizeStartDate = (value: string): string => {
 
 const normalizeRebalanceCycle = (value: string): BatchBacktestParams['rebalanceCycle'] => {
   switch (value?.trim()) {
-    case 'BIMONTHLY':
-    case '2개월':
-      return 'BIMONTHLY';
-    case 'QUARTERLY':
-    case '3개월':
-      return 'QUARTERLY';
     case 'WEEKLY':
     case '1주':
-      return 'MONTHLY';
+      return 'WEEKLY';
+    case 'SEMI_MONTHLY':
     case 'BIWEEKLY':
     case '2주':
-      return 'BIMONTHLY';
+      return 'BIWEEKLY';
+    case 'EVERY_2_MONTHS':
+    case 'BIMONTHLY':
+    case '2개월':
+      return 'MONTHLY';
+    case 'QUARTERLY':
+    case '3개월':
+      return 'MONTHLY';
     case 'MONTHLY':
     case '1개월':
     default:
@@ -76,9 +78,9 @@ export const DEFAULT_STRATEGY_WORKSPACE: StrategyWorkspaceJson = {
     startDate: '2025-03-01',
     endDate: '2026-03-01',
     fee: '0.1%',
-    slippage: '0.00%',
+    slippage: '0.05%',
     capital: '50000000',
-    rebalanceCycle: 'MONTHLY',
+    rebalanceCycle: 'WEEKLY',
     maxHoldings: '10',
   },
   strategies: [],

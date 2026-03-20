@@ -26,14 +26,14 @@ class StrategySizingServiceTest {
     void resolvesSizingConfigsFromDraftRules() {
         StrategyDraft draft = draftWithRules(
                 rule("sizing", "execution-max-weight", param(1, "maxWeight", "0.08")),
-                rule("sizing", "execution-max-daily-buys", param(1, "maxDailyBuys", "2"))
+                rule("sizing", "execution-max-daily-buys", param(1, "maxNewEntriesPerRebalance", "2"))
         );
 
         StrategySizingConfigResolver.SizingConfigs configs = service.resolveConfigs(draft);
 
         assertNotNull(configs);
         assertEquals(0.08d, configs.maxWeight());
-        assertEquals(2, configs.maxDailyBuys());
+        assertEquals(2, configs.maxNewEntriesPerRebalance());
     }
 
     @Test

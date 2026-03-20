@@ -64,14 +64,170 @@ const extractNumbers = (line: string): string[] => {
   return matches ? [...matches] : [];
 };
 
-const replaceNumbers = (line: string, numbers: string[]): string => {
-  NUMBER_REGEX.lastIndex = 0;
-  let index = 0;
-  return line.replace(NUMBER_REGEX, (matched) => {
-    const next = numbers[index];
-    index += 1;
-    return next ?? matched;
+const fallbackTemplateNumbers = (option: FilterTemplateOption): string[] => {
+  const parameterCount = Math.max(0, option.parameterCount ?? 0);
+  return Array.from({ length: parameterCount }, (_, index) => option.presets?.[index]?.[0] ?? '0');
+};
+
+const toNumericComparable = (raw: string): number | null => {
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : null;
+};
+
+const equalsNumericToken = (left: string, right: string): boolean => {
+  const l = toNumericComparable(left);
+  const r = toNumericComparable(right);
+  if (l != null && r != null) {
+    return Math.abs(l - r) < 1e-9;
+  }
+  return left.trim() === right.trim();
+};
+
+const resolveTemplateParamIndices = (line: string, option: FilterTemplateOption): number[] => {
+  const parameterCount = Math.max(0, option.parameterCount ?? 0);
+  if (parameterCount === 0) return [];
+  const numbers = extractNumbers(line);
+  if (
+    parameterCount === 1 &&
+    (option.id === 'risk-market-breadth-ma60' || option.id === 'risk-market-breadth-ma20')
+  ) {
+    return numbers.length > 0 ? [numbers.length - 1] : [-1];
+  }
+  const usedIndexes = new Set<number>();
+  const pickedIndexes: Array<number | null> = Array.from({ length: parameterCount }, () => null);
+
+  for (let slotIndex = 0; slotIndex < parameterCount; slotIndex += 1) {
+    const presets = option.presets?.[slotIndex] ?? [];
+    if (presets.length === 0) continue;
+    for (let numberIndex = 0; numberIndex < numbers.length; numberIndex += 1) {
+      if (usedIndexes.has(numberIndex)) continue;
+      const candidate = numbers[numberIndex];
+      const matched = presets.some((preset) => equalsNumericToken(candidate, preset));
+      if (!matched) continue;
+      pickedIndexes[slotIndex] = numberIndex;
+      usedIndexes.add(numberIndex);
+      break;
+    }
+  }
+
+  for (let slotIndex = 0; slotIndex < parameterCount; slotIndex += 1) {
+    if (pickedIndexes[slotIndex] != null) continue;
+    const fallback = numbers.findIndex((_, index) => !usedIndexes.has(index));
+    if (fallback >= 0) {
+      pickedIndexes[slotIndex] = fallback;
+      usedIndexes.add(fallback);
+    }
+  }
+
+  return pickedIndexes.map((index) => (index == null ? -1 : index));
+};
+
+type TemplateParseResult = {
+  numbers: string[];
+  error: string | null;
+};
+
+const parseTemplateNumbersStrict = (
+  expression: string,
+  option: FilterTemplateOption,
+): TemplateParseResult => {
+  const parameterCount = Math.max(0, option.parameterCount ?? 0);
+  if (parameterCount === 0) {
+    return { numbers: [], error: null };
+  }
+
+  const templateNumbers = extractNumbers(option.line);
+  const expressionNumbers = extractNumbers(expression);
+  const templateParamIndices = resolveTemplateParamIndices(option.line, option);
+
+  if (
+    templateParamIndices.length !== parameterCount ||
+    templateParamIndices.some((value) => value < 0)
+  ) {
+    return {
+      numbers: fallbackTemplateNumbers(option),
+      error: '템플릿 파라미터 매핑을 해석할 수 없습니다.',
+    };
+  }
+
+  if (templateNumbers.length !== expressionNumbers.length) {
+    return {
+      numbers: fallbackTemplateNumbers(option),
+      error: '숫자 형식이 템플릿과 다릅니다.',
+    };
+  }
+
+  const paramSlotByTokenIndex = new Map<number, number>();
+  templateParamIndices.forEach((tokenIndex, slotIndex) => {
+    paramSlotByTokenIndex.set(tokenIndex, slotIndex);
   });
+
+  for (let tokenIndex = 0; tokenIndex < templateNumbers.length; tokenIndex += 1) {
+    const slotIndex = paramSlotByTokenIndex.get(tokenIndex);
+    if (slotIndex == null) {
+      if (!equalsNumericToken(expressionNumbers[tokenIndex], templateNumbers[tokenIndex])) {
+        return {
+          numbers: fallbackTemplateNumbers(option),
+          error: '고정 값이 템플릿과 다릅니다.',
+        };
+      }
+      continue;
+    }
+    const allowedPresets = option.presets?.[slotIndex] ?? [];
+    if (allowedPresets.length === 0) continue;
+    const isPresetValue = allowedPresets.some((preset) =>
+      equalsNumericToken(expressionNumbers[tokenIndex], preset),
+    );
+    if (!isPresetValue) {
+      return {
+        numbers: fallbackTemplateNumbers(option),
+        error: '파라미터 값이 허용 범위를 벗어났습니다.',
+      };
+    }
+  }
+
+  return {
+    numbers: templateParamIndices.map((tokenIndex) => expressionNumbers[tokenIndex]),
+    error: null,
+  };
+};
+
+const extractTemplateNumbers = (line: string, option: FilterTemplateOption): string[] => {
+  return parseTemplateNumbersStrict(line, option).numbers;
+};
+
+const replaceTemplateNumbers = (
+  line: string,
+  option: FilterTemplateOption,
+  numbers: string[],
+): string => {
+  NUMBER_REGEX.lastIndex = 0;
+  const matches = Array.from(line.matchAll(NUMBER_REGEX));
+  if (matches.length === 0 || numbers.length === 0) {
+    return line;
+  }
+  const indices = resolveTemplateParamIndices(line, option);
+  const replacementByMatchIndex = new Map<number, string>();
+  indices.forEach((matchIndex, slotIndex) => {
+    if (matchIndex < 0) return;
+    replacementByMatchIndex.set(matchIndex, numbers[slotIndex] ?? '');
+  });
+  let result = '';
+  let cursor = 0;
+
+  matches.forEach((match, matchIndex) => {
+    const matchedText = match[0];
+    const start = match.index ?? -1;
+    if (start < 0) return;
+    const end = start + matchedText.length;
+
+    result += line.slice(cursor, start);
+    result += replacementByMatchIndex.get(matchIndex) ?? matchedText;
+    cursor = end;
+  });
+
+  result += line.slice(cursor);
+  return result;
 };
 
 const splitLineByNumbers = (line: string): LinePart[] => {
@@ -100,8 +256,11 @@ const toReadableLineParts = (
   option: FilterTemplateOption,
   expression: string,
 ): ReadableLinePart[] => {
-  const allNumbers = extractNumbers(expression);
-  const numbers = allNumbers.slice(-option.parameterCount);
+  const parsed = parseTemplateNumbersStrict(expression, option);
+  if (parsed.error) {
+    return splitLineByNumbers(expression.replace(/\s*=\s*1\s*$/, ''));
+  }
+  const numbers = parsed.numbers;
   const formatted = numbers.map(formatDisplayNumber);
   const numberPart = (index: number): ReadableLinePart => ({
     kind: 'number',
@@ -117,7 +276,7 @@ const toReadableLineParts = (
     case 'entry-listed-days-min':
       return [textPart('상장 후 '), numberPart(0), textPart('거래일 이상')];
     case 'entry-min-price':
-      return [textPart('조정종가 '), numberPart(0), textPart('원 이상')];
+      return [textPart('종가 '), numberPart(0), textPart('원 이상')];
     case 'ranking-price-over-ma':
       return [textPart('종가가 MA'), numberPart(0), textPart(' 위')];
     case 'ranking-ma-bullish':
@@ -162,7 +321,7 @@ const toReadableLineParts = (
     case 'execution-max-weight':
       return [textPart('최대 보유 비중 '), numberPart(0)];
     case 'execution-max-daily-buys':
-      return [textPart('일일 신규 매수 최대 '), numberPart(0), textPart('종목')];
+      return [textPart('리밸런싱 회차당 신규 진입 최대 '), numberPart(0), textPart('종목')];
     case 'execution-position-vs-liquidity':
       return [
         textPart('포지션 가치 / '),
@@ -207,7 +366,7 @@ const findOptionForRule = (rule: StrategyRuleValue, options: FilterTemplateOptio
 };
 
 const getOptionDisplayGroupKind = (option: FilterTemplateOption): OptionDisplayGroupKind => {
-  if ((option.locked ?? false) || (option.defaultEnabled ?? false)) return 'required';
+  if (option.locked ?? false) return 'required';
   if (option.exclusiveGroup) return 'exclusive';
   return 'optional';
 };
@@ -398,7 +557,7 @@ export function StrategyBoard({
                 ref={(el) => {
                   blockContainerRefMap.current[block.id] = el;
                 }}
-                className={`rounded-xl border p-3 transition ${isOtherEditing ? 'pointer-events-none border-zinc-800 bg-zinc-950/30 opacity-40' : 'cursor-pointer border-zinc-700 bg-zinc-900/40 hover:border-zinc-500'}`}
+                className={`rounded-xl border p-3 transition shadow-sm ${isOtherEditing ? 'pointer-events-none border-zinc-200 bg-zinc-100 opacity-40' : 'cursor-pointer border-zinc-200 bg-white hover:border-zinc-300 hover:shadow-md'}`}
                 onClick={() => {
                   if (!isOtherEditing) {
                     onEnterEditMode(block.id);
@@ -408,7 +567,7 @@ export function StrategyBoard({
                 <div className="mb-2.5 flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <div>
-                      <div className="text-[13px] font-semibold text-zinc-100">
+                      <div className="text-[13px] font-semibold text-zinc-900">
                         {block.strategyName}
                       </div>
                       <div className="mt-0.5 text-[10px] text-zinc-400">
@@ -416,7 +575,7 @@ export function StrategyBoard({
                       </div>
                     </div>
                   </div>
-                  <button type="button" className="text-[10px] text-zinc-400 hover:text-zinc-200">
+                  <button type="button" className="text-[10px] text-zinc-500 hover:text-zinc-700">
                     상세 보기
                   </button>
                 </div>
@@ -449,11 +608,11 @@ export function StrategyBoard({
                     return (
                       <React.Fragment key={`${block.id}-pipe-${s}`}>
                         {idx > 0 && (
-                          <span className="flex-shrink-0 self-center font-bold text-zinc-400">
+                          <span className="flex-shrink-0 self-center font-bold text-zinc-300">
                             →
                           </span>
                         )}
-                        <div className="flex min-h-[132px] w-[210px] flex-shrink-0 flex-col gap-1 self-stretch rounded border border-white/5 bg-black/20 px-2 py-1.5">
+                        <div className="flex min-h-[132px] w-[210px] flex-shrink-0 flex-col gap-1 self-stretch rounded border border-zinc-200 bg-zinc-50 px-2 py-1.5">
                           <div
                             className={`flex items-center gap-1 text-[9.5px] font-bold tracking-tight ${tone.head}`}
                           >
@@ -464,7 +623,7 @@ export function StrategyBoard({
                             {summaries.map((summary, summaryIndex) => (
                               <div
                                 key={`${block.id}-pipe-${s}-${summaryIndex}`}
-                                className="rounded border border-white/8 bg-black/20 px-1.5 py-1 text-[10px] leading-snug font-medium break-words whitespace-normal text-zinc-300"
+                                className="rounded border border-zinc-200 bg-white px-1.5 py-1 text-[10px] leading-snug font-medium break-words whitespace-normal text-zinc-700"
                               >
                                 {summary}
                               </div>
@@ -526,7 +685,7 @@ export function StrategyBoard({
               className="relative flex w-full items-start justify-center"
             >
               <div
-                className={`w-full min-w-0 rounded-xl border ${isCompact ? 'p-2.5' : 'p-3'} ${selectedDataId === block.id ? 'border-zinc-300 bg-zinc-900/45' : 'border-zinc-700 bg-zinc-900/35'}`}
+                className={`w-full min-w-0 rounded-xl border ${isCompact ? 'p-2.5' : 'p-3'} ${selectedDataId === block.id ? 'border-[var(--color-oatmeal-brown)]/40 bg-white ring-1 ring-[var(--color-oatmeal-brown)]/20' : 'border-zinc-200 bg-white'}`}
                 onClick={() => setSelectedDataId(block.id)}
               >
                 <div className={isCompact ? 'mb-2' : 'mb-3'}>
@@ -537,19 +696,19 @@ export function StrategyBoard({
                           type="text"
                           value={block.strategyName}
                           onChange={(e) => updateStrategyName(block.id, e.target.value)}
-                          className="w-[240px] border-b border-transparent bg-transparent text-base font-semibold text-zinc-100 transition-colors outline-none placeholder:text-zinc-600 hover:border-zinc-700 focus:border-emerald-500"
+                          className="w-[240px] border-b border-transparent bg-transparent text-base font-semibold text-zinc-900 transition-colors outline-none placeholder:text-zinc-400 hover:border-zinc-300 focus:border-[var(--color-oatmeal-brown)]"
                           placeholder="전략 이름"
                           onClick={(e) => e.stopPropagation()}
                         />
                       ) : (
                         <div
-                          className={`${isCompact ? 'text-sm' : 'text-base'} font-semibold text-zinc-100`}
+                          className={`${isCompact ? 'text-sm' : 'text-base'} font-semibold text-zinc-900`}
                         >
                           {block.strategyName}
                         </div>
                       )}
                       {block.isCompleted && (
-                        <span className="rounded-md border border-emerald-300/40 bg-emerald-500/20 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-200">
+                        <span className="rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700">
                           완료
                         </span>
                       )}
@@ -564,7 +723,7 @@ export function StrategyBoard({
                               prev === block.id ? null : block.id,
                             );
                           }}
-                          className="rounded-md border border-zinc-600 bg-zinc-900/70 px-2 py-1 text-xs text-zinc-100 hover:bg-zinc-800"
+                          className="rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs text-zinc-700 hover:bg-zinc-50"
                         >
                           전략 교체
                         </button>
@@ -581,7 +740,7 @@ export function StrategyBoard({
                               setScopeOpenDataId((prev) => (prev === block.id ? null : prev));
                               setBuyPriorityOpenDataId((prev) => (prev === block.id ? null : prev));
                             }}
-                            className="rounded-md border border-zinc-600 bg-zinc-900/70 px-2 py-1 text-xs text-zinc-100 hover:bg-zinc-800"
+                            className="rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs text-zinc-700 hover:bg-zinc-50"
                           >
                             정보 수정
                           </button>
@@ -596,7 +755,7 @@ export function StrategyBoard({
                               setInfoOpenDataId((prev) => (prev === block.id ? null : prev));
                               setScopeOpenDataId((prev) => (prev === block.id ? null : prev));
                             }}
-                            className="rounded-md border border-zinc-600 bg-zinc-900/70 px-2 py-1 text-xs text-zinc-100 hover:bg-zinc-800"
+                            className="rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs text-zinc-700 hover:bg-zinc-50"
                           >
                             우선순위 선택
                           </button>
@@ -609,7 +768,7 @@ export function StrategyBoard({
                               setInfoOpenDataId((prev) => (prev === block.id ? null : prev));
                               setBuyPriorityOpenDataId((prev) => (prev === block.id ? null : prev));
                             }}
-                            className="rounded-md border border-zinc-600 bg-zinc-900/70 px-2 py-1 text-xs text-zinc-100 hover:bg-zinc-800"
+                            className="rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs text-zinc-700 hover:bg-zinc-50"
                           >
                             종목/업종 선택
                           </button>
@@ -624,7 +783,7 @@ export function StrategyBoard({
                             if (confirm('정말로 이 전략을 삭제하시겠습니까?'))
                               onDeleteStrategy?.(block.id);
                           }}
-                          className="flex items-center justify-center rounded-md border border-red-500/30 bg-red-500/10 px-2 py-1 text-xs text-red-400 hover:bg-red-500/20"
+                          className="flex items-center justify-center rounded-md border border-rose-200 bg-rose-50 px-2 py-1 text-xs text-rose-600 hover:bg-rose-100"
                         >
                           <Trash2 size={12} className="mr-1" />
                           삭제
@@ -638,7 +797,7 @@ export function StrategyBoard({
                             e.stopPropagation();
                             onCancelStrategy?.(block.id);
                           }}
-                          className="rounded-md border border-zinc-600 bg-zinc-900/70 px-3 py-1.5 text-xs font-bold text-zinc-100 hover:bg-zinc-800"
+                          className="rounded-md border border-zinc-200 bg-white px-3 py-1.5 text-xs font-bold text-zinc-700 hover:bg-zinc-50"
                         >
                           취소
                         </button>
@@ -661,13 +820,13 @@ export function StrategyBoard({
 
                   <div className="mt-2 text-[11px] text-zinc-400">
                     우선순위:{' '}
-                    <span className="font-medium text-zinc-200">
+                    <span className="font-medium text-zinc-700">
                       {formatBuyPrioritySummary(block.buyPriority, buyPriorityOptions)}
                     </span>
                   </div>
 
                   {replaceDropdownDataId === block.id && !canEditInBoard && (
-                    <div className="mt-2 max-h-40 overflow-y-auto rounded-md border border-zinc-700 bg-zinc-950/80 p-1">
+                    <div className="mt-2 max-h-40 overflow-y-auto rounded-md border border-zinc-200 bg-zinc-50 p-1 shadow-lg">
                       {selectableStrategies.length === 0 ? (
                         <div className="px-2 py-1 text-xs text-zinc-400">
                           교체 가능한 전략이 없습니다.
@@ -681,9 +840,9 @@ export function StrategyBoard({
                               applySavedStrategy(block.id, item.id);
                               setReplaceDropdownDataId(null);
                             }}
-                            className="mb-1 w-full rounded border border-zinc-700 bg-zinc-900/70 px-2 py-1.5 text-left hover:bg-zinc-800"
+                            className="mb-1 w-full rounded border border-zinc-200 bg-white px-2 py-1.5 text-left hover:bg-zinc-100"
                           >
-                            <div className="text-xs font-semibold text-zinc-100">{item.name}</div>
+                            <div className="text-xs font-semibold text-zinc-900">{item.name}</div>
                             <div className="text-[11px] text-zinc-400">{item.updatedAt}</div>
                           </button>
                         ))
@@ -694,7 +853,7 @@ export function StrategyBoard({
 
                 <div
                   ref={(el) => setViewportRef(block.id, el)}
-                  className={`rounded-lg border border-zinc-700/80 bg-zinc-950/50 p-2 ${isCompact ? 'overflow-hidden' : 'overflow-visible'}`}
+                  className={`rounded-lg border border-zinc-200 bg-zinc-50/80 p-2 ${isCompact ? 'overflow-hidden' : 'overflow-visible'}`}
                 >
                   <div className="grid w-full grid-cols-1 gap-2 xl:grid-cols-5">
                     {sections.map((section) => {
@@ -724,6 +883,14 @@ export function StrategyBoard({
                       const tone = sectionCardTone[section];
                       const pickerKey = `${block.id}:${section}`;
                       const options = filterTemplateOptionsBySection[section] ?? [];
+                      const entryOptions = filterTemplateOptionsBySection.entry ?? [];
+                      const hasBreakoutEntrySelected = rowStrategy.entry.some((rule) => {
+                        const matchedEntryOption = findOptionForRule(rule, entryOptions);
+                        return (
+                          (matchedEntryOption?.id ?? rule.templateCode) ===
+                          'ranking-breakout-confirmation'
+                        );
+                      });
                       const optionGroups = createOptionDisplayGroups(options);
                       const policy = sectionPolicies[section];
                       const maxFilters = policy?.maxSelectable ?? options.length;
@@ -737,23 +904,43 @@ export function StrategyBoard({
 
                       const openTemplatePicker = (seedRule?: StrategyRuleValue) => {
                         const targetRule = seedRule ?? rules[0];
-                        setOpenAdvancedEditorBySection((prev) => ({ ...prev, [pickerKey]: false }));
-                        setTemplateDraftBySection((prev) => {
-                          if (!targetRule || !targetRule.templateCode) {
+                        setOpenAdvancedEditorBySection((prev) => ({
+                          ...prev,
+                          [pickerKey]: false,
+                        }));
+
+                        if (!targetRule || !targetRule.templateCode) {
+                          setTemplateDraftBySection((prev) => {
                             const next = { ...prev };
                             delete next[pickerKey];
                             return next;
-                          }
-                          return {
-                            ...prev,
-                            [pickerKey]: {
-                              templateId: targetRule.templateCode,
-                              optionLine: targetRule.expression,
-                              numbers: extractNumbers(targetRule.expression),
-                              activeNumberIndex: null,
-                            },
-                          };
-                        });
+                          });
+                          return;
+                        }
+
+                        const targetOption = options.find(
+                          (option) => option.id === targetRule.templateCode,
+                        );
+                        if (!targetOption) return;
+                        const parsed = parseTemplateNumbersStrict(
+                          targetRule.expression,
+                          targetOption,
+                        );
+                        if (parsed.error) {
+                          window.alert(
+                            `[${targetOption.summaryName}] 필터 표현식 오류: ${parsed.error}\n현재 값: ${targetRule.expression}`,
+                          );
+                          return;
+                        }
+                        setTemplateDraftBySection((prev) => ({
+                          ...prev,
+                          [pickerKey]: {
+                            templateId: targetRule.templateCode as string,
+                            optionLine: targetRule.expression,
+                            numbers: parsed.numbers,
+                            activeNumberIndex: null,
+                          },
+                        }));
                       };
 
                       const goToNextSection = () => {
@@ -805,7 +992,7 @@ export function StrategyBoard({
                                 <span>{sectionMeta[section].code}</span>
                               </div>
                               <span
-                                className={`rounded-md border border-white/30 bg-black/20 px-1.5 py-0.5 text-[9px] text-zinc-100 ${isSectionFull ? 'border-emerald-300/40' : ''}`}
+                                className={`rounded-md border border-zinc-200 bg-white px-1.5 py-0.5 text-[9px] text-zinc-700 ${isSectionFull ? 'border-emerald-200' : ''}`}
                               >
                                 {rules.length}/{maxFilters}
                               </span>
@@ -818,7 +1005,7 @@ export function StrategyBoard({
                                 onClick={(e) => e.stopPropagation()}
                               >
                                 {isFutureSection ? (
-                                  <div className="flex h-full items-center justify-center rounded-md border border-dashed border-white/25 bg-black/20 px-2 text-[11px] font-medium text-zinc-300">
+                                  <div className="flex h-full items-center justify-center rounded-md border border-dashed border-zinc-300 bg-zinc-50 px-2 text-[11px] font-medium text-zinc-500">
                                     이전 단계 선택 후 진행
                                   </div>
                                 ) : (
@@ -832,10 +1019,10 @@ export function StrategyBoard({
                                         const shouldShowGroupShell = group.kind !== 'optional';
                                         const groupBadgeClass =
                                           group.kind === 'required'
-                                            ? 'border-amber-300/30 bg-amber-500/15 text-amber-100'
+                                            ? 'border-amber-200 bg-amber-50 text-amber-700'
                                             : group.kind === 'exclusive'
-                                              ? 'border-sky-300/30 bg-sky-500/15 text-sky-100'
-                                              : 'border-white/20 bg-black/20 text-zinc-200';
+                                              ? 'border-sky-200 bg-sky-50 text-sky-700'
+                                              : 'border-zinc-200 bg-zinc-50 text-zinc-600';
                                         const groupBadgeLabel =
                                           group.kind === 'required'
                                             ? '필수'
@@ -848,7 +1035,7 @@ export function StrategyBoard({
                                             key={`${pickerKey}-group-${group.id}`}
                                             className={
                                               shouldShowGroupShell
-                                                ? 'rounded-lg border border-white/10 bg-black/15 p-2'
+                                                ? 'rounded-lg border border-zinc-200 bg-zinc-50/80 p-2'
                                                 : ''
                                             }
                                           >
@@ -878,6 +1065,7 @@ export function StrategyBoard({
                                                   return matchedOption?.id === option.id;
                                                 });
                                                 const isOptionSelected = Boolean(selectedRule);
+                                                const isRequiredOption = option.locked ?? false;
                                                 const displayedExpression =
                                                   selectedRule?.expression ?? option.line;
                                                 const conflictingExclusiveRule =
@@ -899,16 +1087,41 @@ export function StrategyBoard({
                                                   !isOptionSelected &&
                                                   !conflictingExclusiveRule &&
                                                   isSectionFull;
+                                                const isBlockedByDependency =
+                                                  section === 'exit' &&
+                                                  option.id === 'exit-breakout-failure' &&
+                                                  !hasBreakoutEntrySelected &&
+                                                  !isOptionSelected;
                                                 const isBlockedOption =
-                                                  isDisabledByLimit && !isOptionSelected;
+                                                  (isDisabledByLimit || isBlockedByDependency) &&
+                                                  !isOptionSelected;
+                                                const parseResult =
+                                                  isOptionSelected
+                                                    ? parseTemplateNumbersStrict(
+                                                        displayedExpression,
+                                                        option,
+                                                      )
+                                                    : null;
+                                                const parseError = parseResult?.error ?? null;
                                                 const canAdjust =
                                                   option.parameterCount > 0 &&
-                                                  (option.isAdjustable ?? true);
+                                                  (option.isAdjustable ?? true) &&
+                                                  !parseError;
                                                 const activeDraft =
                                                   templateDraftBySection[pickerKey];
                                                 const isEditing =
                                                   isAdvancedOpen &&
                                                   activeDraft?.templateId === option.id;
+                                                const optionStateLabel = isRequiredOption
+                                                  ? '필수'
+                                                  : isOptionSelected
+                                                    ? 'ON'
+                                                    : 'OFF';
+                                                const optionStateClass = isRequiredOption
+                                                  ? 'border-amber-200 bg-amber-50 text-amber-700'
+                                                  : isOptionSelected
+                                                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                                    : 'border-zinc-200 bg-zinc-50 text-zinc-500';
                                                 const readableParts = toReadableLineParts(
                                                   option,
                                                   displayedExpression,
@@ -917,7 +1130,11 @@ export function StrategyBoard({
                                                   <div
                                                     key={`${section}-${group.id}-${option.id}`}
                                                     onClick={() => {
-                                                      if (!isOptionSelected && !isDisabledByLimit) {
+                                                      if (
+                                                        !isOptionSelected &&
+                                                        !isDisabledByLimit &&
+                                                        !isBlockedByDependency
+                                                      ) {
                                                         onApplyTemplateLine(
                                                           block.id,
                                                           section,
@@ -926,15 +1143,22 @@ export function StrategyBoard({
                                                       }
                                                     }}
                                                     aria-disabled={isBlockedOption}
-                                                    className={`w-full rounded-md border px-2 py-1 text-left transition ${isOptionSelected ? 'border-emerald-300/45 bg-emerald-500/10' : isDisabledByLimit ? 'cursor-not-allowed border-white/10 bg-black/30 opacity-50' : 'cursor-pointer border-white/20 bg-black/25 hover:bg-white/10'}`}
+                                                    className={`w-full rounded-md border px-2 py-1 text-left transition ${isOptionSelected ? isRequiredOption ? 'border-amber-300 bg-amber-50' : 'border-emerald-200 bg-emerald-50' : isDisabledByLimit ? 'cursor-not-allowed border-zinc-200 bg-zinc-100 opacity-50' : 'cursor-pointer border-zinc-200 bg-white hover:bg-zinc-50'}`}
                                                   >
                                                     <div className="flex items-center justify-between gap-1">
-                                                      <div className="min-w-0 truncate text-[10px] font-semibold text-zinc-100">
-                                                        {option.summaryName}
+                                                      <div className="flex min-w-0 items-center gap-1">
+                                                        <div className="min-w-0 truncate text-[10px] font-semibold text-zinc-900">
+                                                          {option.summaryName}
+                                                        </div>
+                                                        <span
+                                                          className={`shrink-0 rounded border px-1 py-0.5 text-[9px] font-semibold ${optionStateClass}`}
+                                                        >
+                                                          {optionStateLabel}
+                                                        </span>
                                                       </div>
                                                       <div className="flex items-center gap-1">
                                                         {isOptionSelected &&
-                                                          !(option.locked ?? false) && (
+                                                          !isRequiredOption && (
                                                             <button
                                                               type="button"
                                                               onClick={(e) => {
@@ -958,7 +1182,7 @@ export function StrategyBoard({
                                                                   },
                                                                 );
                                                               }}
-                                                              className="rounded border border-rose-300/30 bg-rose-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-rose-100 hover:bg-rose-500/25"
+                                                              className="rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[9px] font-semibold text-rose-600 hover:bg-rose-100"
                                                             >
                                                               취소
                                                             </button>
@@ -977,7 +1201,7 @@ export function StrategyBoard({
                                                             type="button"
                                                             disabled={isBlockedOption}
                                                             aria-label={`${option.summaryName} 상세 설명`}
-                                                            className="rounded border border-white/20 bg-black/25 p-0.5 text-zinc-300 hover:bg-white/10 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
+                                                            className="rounded border border-zinc-200 bg-white p-0.5 text-zinc-500 hover:bg-zinc-50 hover:text-zinc-700 disabled:cursor-not-allowed disabled:opacity-40"
                                                           >
                                                             <Info className="h-3 w-3" />
                                                           </button>
@@ -987,7 +1211,15 @@ export function StrategyBoard({
                                                     <div className="mt-0.5 text-[9px] font-medium text-zinc-400">
                                                       [{option.kind}] {option.filterName}
                                                     </div>
-                                                    <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] text-zinc-200">
+                                                    {section === 'exit' &&
+                                                      option.id === 'exit-breakout-failure' &&
+                                                      !hasBreakoutEntrySelected &&
+                                                      !isOptionSelected && (
+                                                        <div className="mt-1 rounded border border-sky-200 bg-sky-50 px-2 py-1 text-[10px] font-medium text-sky-700">
+                                                          진입조건에서 `신고가 돌파`를 선택하면 사용할 수 있습니다.
+                                                        </div>
+                                                      )}
+                                                    <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] text-zinc-700">
                                                       {readableParts.map((part, partIndex) => {
                                                         if (part.kind === 'text') {
                                                           return (
@@ -1003,15 +1235,30 @@ export function StrategyBoard({
                                                           <button
                                                             key={`${section}-${group.id}-${option.id}-param-${partIndex}`}
                                                             type="button"
-                                                            disabled={isBlockedOption}
+                                                            disabled={isBlockedOption || Boolean(parseError)}
                                                             onClick={(e) => {
                                                               if (isBlockedOption) return;
+                                                              if (parseError) {
+                                                                window.alert(
+                                                                  `[${option.summaryName}] 필터 표현식 오류: ${parseError}\n현재 값: ${displayedExpression}`,
+                                                                );
+                                                                return;
+                                                              }
                                                               e.stopPropagation();
                                                               const draftExpression =
                                                                 selectedRule?.expression ??
                                                                 option.line;
-                                                              const draftNumbers =
-                                                                extractNumbers(draftExpression);
+                                                              const parsed = parseTemplateNumbersStrict(
+                                                                draftExpression,
+                                                                option,
+                                                              );
+                                                              if (parsed.error) {
+                                                                window.alert(
+                                                                  `[${option.summaryName}] 필터 표현식 오류: ${parsed.error}\n현재 값: ${draftExpression}`,
+                                                                );
+                                                                return;
+                                                              }
+                                                              const draftNumbers = parsed.numbers;
                                                               const partsUntilCurrent =
                                                                 readableParts.slice(
                                                                   0,
@@ -1038,20 +1285,25 @@ export function StrategyBoard({
                                                                 },
                                                               }));
                                                             }}
-                                                            className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold disabled:cursor-not-allowed disabled:opacity-40 ${isEditing && activeDraft?.activeNumberIndex === readableParts.slice(0, partIndex + 1).filter((value) => value.kind === 'number').length - 1 ? 'border-emerald-300/50 bg-emerald-500/25 text-emerald-100' : 'border-white/20 bg-black/25 text-zinc-100 hover:bg-white/10'}`}
+                                                            className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold disabled:cursor-not-allowed disabled:opacity-40 ${isEditing && activeDraft?.activeNumberIndex === readableParts.slice(0, partIndex + 1).filter((value) => value.kind === 'number').length - 1 ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'}`}
                                                           >
                                                             {part.value}
                                                           </button>
                                                         );
                                                       })}
                                                     </div>
+                                                    {isOptionSelected && parseError && (
+                                                      <div className="mt-1 rounded border border-rose-200 bg-rose-50 px-2 py-1 text-[10px] font-semibold text-rose-700">
+                                                        필터 표현식 오류: {parseError}
+                                                      </div>
+                                                    )}
                                                     {/* 인라인 파라미터 프리셋 선택 */}
                                                     {canAdjust &&
                                                       isEditing &&
                                                       activeDraft &&
                                                       activeDraft.activeNumberIndex !== null && (
                                                         <div
-                                                          className="mt-1.5 rounded border border-white/20 bg-black/25 px-2 py-1.5"
+                                                          className="mt-1.5 rounded border border-zinc-200 bg-zinc-50 px-2 py-1.5"
                                                           onClick={(e) => e.stopPropagation()}
                                                         >
                                                           <div className="mb-1.5 text-[9px] font-medium text-zinc-400">
@@ -1074,8 +1326,9 @@ export function StrategyBoard({
                                                                     activeDraft.activeNumberIndex as number
                                                                   ] = preset;
                                                                   const replacedLine =
-                                                                    replaceNumbers(
+                                                                    replaceTemplateNumbers(
                                                                       activeDraft.optionLine,
+                                                                      option,
                                                                       nextNumbers,
                                                                     ).trim();
                                                                   if (!replacedLine) return;
@@ -1110,7 +1363,7 @@ export function StrategyBoard({
                                                                     },
                                                                   );
                                                                 }}
-                                                                className={`rounded-md border px-1.5 py-0.5 text-[10px] font-semibold transition ${(activeDraft.numbers[activeDraft.activeNumberIndex as number] ?? '') === preset ? 'border-emerald-300/50 bg-emerald-500/25 text-emerald-100' : 'border-white/20 bg-black/20 text-zinc-300 hover:bg-white/10 hover:text-zinc-100'}`}
+                                                                className={`rounded-md border px-1.5 py-0.5 text-[10px] font-semibold transition ${(activeDraft.numbers[activeDraft.activeNumberIndex as number] ?? '') === preset ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900'}`}
                                                               >
                                                                 {Number(preset).toLocaleString()}
                                                               </button>
@@ -1132,7 +1385,7 @@ export function StrategyBoard({
                                                                   },
                                                                 );
                                                               }}
-                                                              className="rounded border border-white/20 bg-black/25 px-2 py-0.5 text-[10px] font-semibold text-zinc-200 hover:bg-white/10"
+                                                              className="rounded border border-zinc-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-zinc-600 hover:bg-zinc-50"
                                                             >
                                                               닫기
                                                             </button>
@@ -1154,7 +1407,7 @@ export function StrategyBoard({
                                       <button
                                         type="button"
                                         onClick={goToNextSection}
-                                        className="mt-1 flex w-full items-center justify-center gap-1 rounded-lg border border-white/25 bg-white/10 px-2 py-1.5 text-[11px] font-semibold text-zinc-100 transition hover:bg-white/20"
+                                        className="mt-1 flex w-full items-center justify-center gap-1 rounded-lg border border-zinc-300 bg-zinc-50 px-2 py-1.5 text-[11px] font-semibold text-zinc-700 transition hover:bg-zinc-100"
                                       >
                                         다음 단계 <ChevronRight className="h-3.5 w-3.5" />
                                       </button>
@@ -1169,7 +1422,7 @@ export function StrategyBoard({
                                           setScopeOpenDataId(null);
                                         }}
                                         disabled={!canCompleteStrategy}
-                                        className={`mt-1 flex w-full items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition ${canCompleteStrategy ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30' : 'cursor-not-allowed border-zinc-600 bg-zinc-800/50 text-zinc-500'}`}
+                                        className={`mt-1 flex w-full items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition ${canCompleteStrategy ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : 'cursor-not-allowed border-zinc-200 bg-zinc-100 text-zinc-400'}`}
                                       >
                                         다음
                                       </button>
@@ -1179,7 +1432,7 @@ export function StrategyBoard({
                                       <button
                                         type="button"
                                         onClick={() => onReopenEditMode(block.id)}
-                                        className="mt-1 flex w-full items-center justify-center gap-1 rounded-lg border border-emerald-400/50 bg-emerald-500/20 px-2 py-1.5 text-[11px] font-semibold text-emerald-100 transition hover:bg-emerald-500/30"
+                                        className="mt-1 flex w-full items-center justify-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-[11px] font-semibold text-emerald-700 transition hover:bg-emerald-100"
                                       >
                                         저장
                                       </button>
@@ -1195,7 +1448,7 @@ export function StrategyBoard({
                                     !rule.expression.includes('거래정지') &&
                                     !rule.expression.includes('관심종목'),
                                 ).length === 0 ? (
-                                  <div className="rounded-md border border-dashed border-white/20 bg-black/15 px-2 py-2 text-[11px] text-zinc-300">
+                                  <div className="rounded-md border border-dashed border-zinc-300 bg-zinc-50 px-2 py-2 text-[11px] text-zinc-500">
                                     아직 선택된 필터가 없습니다.
                                   </div>
                                 ) : (
@@ -1241,7 +1494,7 @@ export function StrategyBoard({
                                                     rule.templateCode as string,
                                                   );
                                                 }}
-                                                className="absolute top-2 right-2 rounded border border-rose-300/30 bg-rose-500/15 p-1 text-rose-100 hover:bg-rose-500/25"
+                                                className="absolute top-2 right-2 rounded border border-rose-200 bg-rose-50 p-1 text-rose-600 hover:bg-rose-100"
                                                 title="전략 취소"
                                                 aria-label="전략 취소"
                                               >
@@ -1262,7 +1515,7 @@ export function StrategyBoard({
                   </div>
 
                   {rowCount === 0 && !isSidebarOpen && (
-                    <div className="mt-2 rounded-md border border-dashed border-zinc-700 bg-zinc-950/30 px-3 py-2 text-sm text-zinc-500">
+                    <div className="mt-2 rounded-md border border-dashed border-zinc-300 bg-zinc-50 px-3 py-2 text-sm text-zinc-500">
                       각 섹션에서 필터를 1개씩 선택해 전략을 구성해 주세요.
                     </div>
                   )}
@@ -1271,25 +1524,25 @@ export function StrategyBoard({
 
               {canEditInBoard && infoOpenDataId === block.id && (
                 <div
-                  className="absolute inset-0 z-[70] rounded-xl bg-black/60 p-3"
+                  className="fixed inset-0 z-[70] flex items-center justify-center bg-zinc-900/40 px-4"
                   onClick={() => {
                     setInfoOpenDataId(null);
                     setCompletionFlowDataId(null);
                   }}
                 >
                   <div
-                    className="mx-auto mt-4 w-full max-w-xl rounded-xl border border-zinc-700 bg-zinc-950 p-4 shadow-2xl"
+                    className="w-full max-w-xl rounded-2xl border border-zinc-200 bg-white p-4 shadow-xl"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <div className="mb-3 flex items-center justify-between">
-                      <div className="text-sm font-semibold text-zinc-100">정보 수정</div>
+                      <div className="text-sm font-semibold text-zinc-900">정보 수정</div>
                       <button
                         type="button"
                         onClick={() => {
                           setInfoOpenDataId(null);
                           setCompletionFlowDataId(null);
                         }}
-                        className="rounded border border-zinc-600 bg-zinc-900/70 p-1 text-zinc-200 hover:bg-zinc-800"
+                        className="rounded border border-zinc-200 bg-white p-1 text-zinc-500 hover:bg-zinc-50"
                         aria-label="닫기"
                       >
                         <X size={14} />
@@ -1300,14 +1553,14 @@ export function StrategyBoard({
                         value={block.strategyName}
                         onChange={(e) => updateStrategyName(block.id, e.target.value)}
                         onFocus={() => setSelectedDataId(block.id)}
-                        className="h-9 w-full rounded-md border border-zinc-600 bg-zinc-950/70 px-3 text-sm text-zinc-100 outline-none focus:border-zinc-400"
+                        className="h-9 w-full rounded-md border border-zinc-200 bg-white px-3 text-sm text-zinc-900 outline-none focus:border-zinc-400"
                         placeholder="전략 이름"
                       />
                       <input
                         value={block.summary}
                         onChange={(e) => updateDataSummary(block.id, e.target.value)}
                         onFocus={() => setSelectedDataId(block.id)}
-                        className="h-9 w-full rounded-md border border-zinc-600 bg-zinc-950/70 px-3 text-sm text-zinc-100 outline-none focus:border-zinc-400"
+                        className="h-9 w-full rounded-md border border-zinc-200 bg-white px-3 text-sm text-zinc-900 outline-none focus:border-zinc-400"
                         placeholder="기본 정보 요약"
                       />
                     </div>
@@ -1317,31 +1570,31 @@ export function StrategyBoard({
 
               {canEditInBoard && scopeOpenDataId === block.id && (
                 <div
-                  className="absolute inset-0 z-[70] rounded-xl bg-black/60 p-3"
+                  className="fixed inset-0 z-[70] flex items-center justify-center bg-zinc-900/40 px-4"
                   onClick={() => {
                     setScopeOpenDataId(null);
                     setCompletionFlowDataId(null);
                   }}
                 >
                   <div
-                    className="mx-auto mt-2 h-[calc(100%-0.5rem)] w-full max-w-5xl rounded-xl border border-zinc-700 bg-zinc-950 p-4 shadow-2xl"
+                    className="w-full max-w-5xl max-h-[80vh] rounded-2xl border border-zinc-200 bg-white p-4 shadow-xl overflow-hidden flex flex-col"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <div className="mb-3 flex items-center justify-between">
-                      <div className="text-sm font-semibold text-zinc-100">종목/업종 선택</div>
+                      <div className="text-sm font-semibold text-zinc-900">종목/업종 선택</div>
                       <button
                         type="button"
                         onClick={() => {
                           setScopeOpenDataId(null);
                           setCompletionFlowDataId(null);
                         }}
-                        className="rounded border border-zinc-600 bg-zinc-900/70 p-1 text-zinc-200 hover:bg-zinc-800"
+                        className="rounded border border-zinc-200 bg-white p-1 text-zinc-500 hover:bg-zinc-50"
                         aria-label="닫기"
                       >
                         <X size={14} />
                       </button>
                     </div>
-                    <div className="h-[calc(100%-5rem)] overflow-y-auto pr-1">
+                    <div className="flex-1 min-h-0 overflow-y-auto pr-1">
                       <StrategyScopeEditor
                         block={block}
                         onChangeScope={(scope) => {
@@ -1350,14 +1603,14 @@ export function StrategyBoard({
                       />
                     </div>
                     {isCompletionFlowActive && (
-                      <div className="mt-3 flex items-center justify-end gap-2 border-t border-zinc-700 pt-3">
+                      <div className="mt-3 flex items-center justify-end gap-2 border-t border-zinc-200 pt-3">
                         <button
                           type="button"
                           onClick={() => {
                             setScopeOpenDataId(null);
                             setCompletionFlowDataId(null);
                           }}
-                          className="rounded-md border border-zinc-600 bg-zinc-900 px-3 py-1.5 text-sm font-medium text-zinc-200 hover:bg-zinc-800"
+                          className="rounded-md border border-zinc-200 bg-white px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50"
                         >
                           취소
                         </button>
@@ -1368,7 +1621,7 @@ export function StrategyBoard({
                             setScopeOpenDataId(null);
                             setCompletionFlowDataId(null);
                           }}
-                          className="rounded-md border border-emerald-400/40 bg-emerald-500/20 px-3 py-1.5 text-sm font-semibold text-emerald-100 hover:bg-emerald-500/30"
+                          className="rounded-md border border-[var(--color-oatmeal-brown)]/40 bg-[var(--color-oatmeal-brown)] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#6b5f42]"
                         >
                           완료
                         </button>
@@ -1404,7 +1657,7 @@ export function StrategyBoard({
         })}
 
         {visibleBlocks.length === 0 && (
-          <div className="rounded-lg border border-dashed border-zinc-700 bg-zinc-900/40 px-5 py-6 text-sm text-zinc-500">
+          <div className="rounded-lg border border-dashed border-zinc-300 bg-white px-5 py-6 text-sm text-zinc-500">
             오른쪽 `전략 생성`으로 전략을 추가해 주세요.
           </div>
         )}

@@ -8,7 +8,14 @@ import {
 } from '@/domains/strategy/types';
 
 export type BacktestState = 'none' | 'done' | 'stale';
-export type RebalanceCycle = 'MONTHLY' | 'BIMONTHLY' | 'QUARTERLY';
+export type RebalanceCycle =
+  | 'WEEKLY'
+  | 'BIWEEKLY'
+  | 'SEMI_MONTHLY'
+  | 'MONTHLY'
+  | 'EVERY_2_MONTHS'
+  | 'BIMONTHLY'
+  | 'QUARTERLY';
 
 export type BatchBacktestParams = {
   startDate: string;

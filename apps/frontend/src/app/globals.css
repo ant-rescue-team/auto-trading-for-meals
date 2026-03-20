@@ -1,7 +1,7 @@
 @import 'tailwindcss';
 
 @theme {
-  --color-strategy-surface: #050912;
+  --color-strategy-surface: #f8f6f0;
   --color-oatmeal-green: #ece6cc;
   --color-oatmeal-green-dark: #d8cfad;
   --color-oatmeal-brown: #7a6e4d;

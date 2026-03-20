@@ -103,7 +103,7 @@ export const sectionMeta: Record<Section, SectionMeta> = {
   universe: { code: 'UNIVERSE', label: '유니버스 필터', step: 1 },
   entry: { code: 'ENTRY', label: '진입 조건', step: 2 },
   regime: { code: 'REGIME', label: '시장 필터(레짐)', step: 3 },
-  sizing: { code: 'SIZING', label: '리스크 관리(사이징)', step: 4 },
+  sizing: { code: 'SIZING', label: '리스크 관리', step: 4 },
   exit: { code: 'EXIT', label: '청산 조건', step: 5 },
 };
 
@@ -118,49 +118,54 @@ export const sectionMaxFilters: Record<Section, number> = {
 };
 
 export const sectionCardTone: Record<Section, SectionCardTone> = {
+  // Universe: 탁한 블루 (muted slate-blue)
   universe: {
-    shell: 'border-cyan-400/80',
-    head: 'bg-cyan-500/90 text-cyan-100',
-    body: 'bg-cyan-950/70',
-    row: 'bg-cyan-900/50',
-    value: 'text-cyan-200',
+    shell: 'border-[#9CAAB8]',
+    head: 'bg-[#7A8FA3] text-white',
+    body: 'bg-[#F0F2F5]',
+    row: 'bg-[#E4E8ED]',
+    value: 'text-[#4A5D6F]',
     title: '유니버스 필터',
     keyLabel: '필터',
   },
+  // Entry: 세이지 그린 (sage green)
   entry: {
-    shell: 'border-emerald-400/80',
-    head: 'bg-emerald-500/90 text-emerald-100',
-    body: 'bg-emerald-950/70',
-    row: 'bg-emerald-900/50',
-    value: 'text-emerald-200',
+    shell: 'border-[#A3B5A0]',
+    head: 'bg-[#7D9478] text-white',
+    body: 'bg-[#F0F4EF]',
+    row: 'bg-[#E2EAE0]',
+    value: 'text-[#4A5E47]',
     title: '진입 조건',
     keyLabel: '엔트리',
   },
+  // Exit: 테라코타 (terracotta)
   exit: {
-    shell: 'border-rose-400/80',
-    head: 'bg-rose-500/90 text-rose-100',
-    body: 'bg-rose-950/70',
-    row: 'bg-rose-900/50',
-    value: 'text-rose-200',
+    shell: 'border-[#C4A08C]',
+    head: 'bg-[#B07D66] text-white',
+    body: 'bg-[#F6F0EC]',
+    row: 'bg-[#ECE0D8]',
+    value: 'text-[#7A5140]',
     title: '청산 조건',
     keyLabel: '청산',
   },
+  // Regime: 더스티 블루 (dusty blue)
   regime: {
-    shell: 'border-sky-400/80',
-    head: 'bg-sky-500/90 text-sky-100',
-    body: 'bg-sky-950/70',
-    row: 'bg-sky-900/50',
-    value: 'text-sky-200',
+    shell: 'border-[#9FB4C4]',
+    head: 'bg-[#7A98AD] text-white',
+    body: 'bg-[#EFF3F6]',
+    row: 'bg-[#E1E9EF]',
+    value: 'text-[#4B6678]',
     title: '시장 필터(레짐)',
     keyLabel: '레짐',
   },
+  // Sizing: 카멜/머스타드 (camel/mustard)
   sizing: {
-    shell: 'border-amber-400/80',
-    head: 'bg-amber-500/90 text-amber-100',
-    body: 'bg-amber-950/70',
-    row: 'bg-amber-900/50',
-    value: 'text-amber-200',
-    title: '리스크 관리(사이징)',
+    shell: 'border-[#C4AD82]',
+    head: 'bg-[#A89060] text-white',
+    body: 'bg-[#F6F2EA]',
+    row: 'bg-[#EDE6D8]',
+    value: 'text-[#6B5C3A]',
+    title: '리스크 관리',
     keyLabel: '사이징',
   },
 };
@@ -194,9 +199,9 @@ export const createEmptyFilterTemplateOptionsBySection = (): Record<Section, Fil
 });
 
 export const createDefaultSectionPolicies = (): Record<Section, FilterSectionPolicyJson> => ({
-  universe: { section: 'universe', selectionMode: 'choose', minSelectable: 1, maxSelectable: 4 },
+  universe: { section: 'universe', selectionMode: 'choose', minSelectable: 2, maxSelectable: 4 },
   entry: { section: 'entry', selectionMode: 'choose', minSelectable: 1, maxSelectable: 3 },
-  regime: { section: 'regime', selectionMode: 'choose', minSelectable: 1, maxSelectable: 2 },
+  regime: { section: 'regime', selectionMode: 'choose', minSelectable: 0, maxSelectable: 2 },
   sizing: { section: 'sizing', selectionMode: 'required_all', minSelectable: 5, maxSelectable: 5 },
   exit: { section: 'exit', selectionMode: 'base_plus_optional', minSelectable: 2, maxSelectable: 3 },
 });

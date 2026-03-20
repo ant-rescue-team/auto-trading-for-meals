@@ -4,7 +4,7 @@
     {
       "section": "universe",
       "selectionMode": "choose",
-      "minSelectable": 1,
+      "minSelectable": 2,
       "maxSelectable": 4
     },
     {
@@ -16,7 +16,7 @@
     {
       "section": "regime",
       "selectionMode": "choose",
-      "minSelectable": 1,
+      "minSelectable": 0,
       "maxSelectable": 2
     },
     {
@@ -39,10 +39,11 @@
       "kind": "유니버스",
       "filterName": "중앙값 거래대금",
       "summaryName": "중앙값 거래대금 하한",
-      "detailDescription": "하루만 거래대금이 튄 종목을 줄이기 위해 최근 기간의 중앙값 거래대금을 기준으로 유동성을 확인합니다.",
+      "detailDescription": "하루만 거래대금이 튄 종목을 줄이기 위해 최근 기간의 중앙값 거래대금을 기준으로 유동성을 확인합니다. 권장 점검식: 최소 거래대금 ≈ 계좌자산 × 종목당최대비중 / 포지션유동성상한",
       "parameterCount": 2,
-      "expression": "20일중앙값거래대금 >= 2000000000",
-      "presets": [["10", "20", "60"], ["500000000", "1000000000", "2000000000", "3000000000"]]
+      "expression": "20일중앙값거래대금 >= 1000000000",
+      "presets": [["20", "60"], ["1000000000", "1500000000", "2000000000"]],
+      "defaultEnabled": true
     },
     {
       "id": "entry-recent-min-trade-value",
@@ -52,8 +53,9 @@
       "summaryName": "최근 최소 거래대금 하한",
       "detailDescription": "최근 며칠 중 가장 약한 날의 거래대금도 기준 이상인 종목만 남겨 유동성 함정을 줄입니다.",
       "parameterCount": 2,
-      "expression": "최근5일최소거래대금 >= 1000000000",
-      "presets": [["3", "5", "10"], ["300000000", "500000000", "1000000000", "1500000000"]]
+      "expression": "최근5일최소거래대금 >= 500000000",
+      "presets": [["5", "10"], ["500000000", "700000000", "1000000000"]],
+      "defaultEnabled": true
     },
     {
       "id": "entry-listed-days-min",
@@ -63,19 +65,20 @@
       "summaryName": "상장 후 거래일 하한",
       "detailDescription": "신규상장 직후의 잡음을 줄이기 위해 일정 거래일 이상 지난 종목만 허용합니다.",
       "parameterCount": 1,
-      "expression": "상장후거래일수 >= 300",
-      "presets": [["120", "180", "252", "300"]]
+      "expression": "상장후거래일수 >= 252",
+      "presets": [["180", "252", "300"]],
+      "defaultEnabled": true
     },
     {
       "id": "entry-min-price",
       "section": "universe",
       "kind": "유니버스",
-      "filterName": "저가주 제외",
-      "summaryName": "조정종가 하한",
-      "detailDescription": "틱 사이즈와 슬리피지 영향을 줄이기 위해 일정 가격 이상 종목만 남깁니다.",
+      "filterName": "종가 하한",
+      "summaryName": "종가 하한",
+      "detailDescription": "저가주로 인한 틱 사이즈/체결 품질 문제를 줄이기 위해 일정 종가 이상 종목만 남깁니다. (엔진은 수정종가 우선 사용)",
       "parameterCount": 1,
-      "expression": "조정종가 >= 5000",
-      "presets": [["1000", "2000", "5000", "10000"]]
+      "expression": "종가 >= 3000",
+      "presets": [["2000", "3000", "5000"]]
     },
     {
       "id": "ranking-price-over-ma",
@@ -86,7 +89,12 @@
       "detailDescription": "현재 가격이 이동평균보다 위에 있는 종목만 진입 후보로 봅니다.",
       "parameterCount": 1,
       "expression": "종가 > MA60",
-      "presets": [["20", "60", "120", "200"]]
+      "presets": [["60", "120"]],
+      "exclusiveGroup": "entry-trend",
+      "displayGroupId": "entry-trend",
+      "displayGroupLabel": "하드 필터(게이트)",
+      "displayGroupDescription": "통과/탈락을 결정하는 필터입니다. 이 그룹에서는 1개만 선택합니다.",
+      "defaultEnabled": true
     },
     {
       "id": "ranking-ma-bullish",
@@ -97,7 +105,11 @@
       "detailDescription": "단기선이 중기선 위에 있을 때만 선택해 기본적인 상승 추세를 확인합니다.",
       "parameterCount": 2,
       "expression": "MA20 > MA60",
-      "presets": [["5", "10", "20"], ["20", "60", "120", "200"]]
+      "presets": [["10", "20"], ["60", "120"]],
+      "exclusiveGroup": "entry-trend",
+      "displayGroupId": "entry-trend",
+      "displayGroupLabel": "하드 필터(게이트)",
+      "displayGroupDescription": "통과/탈락을 결정하는 필터입니다. 이 그룹에서는 1개만 선택합니다."
     },
     {
       "id": "ranking-momentum-score-min",
@@ -105,10 +117,13 @@
       "kind": "진입조건",
       "filterName": "모멘텀 점수",
       "summaryName": "모멘텀 점수 하한",
-      "detailDescription": "모멘텀 상위 구간의 종목만 진입 후보로 제한합니다.",
+      "detailDescription": "모멘텀 상위 구간의 종목만 진입 후보로 제한합니다. 점수 정의: (20일 수익률×0.5) + (60일 수익률×0.3) + (120일 수익률×0.2)",
       "parameterCount": 1,
-      "expression": "모멘텀점수 >= 65",
-      "presets": [["50", "60", "65", "70", "80"]]
+      "expression": "모멘텀점수 >= 60",
+      "presets": [["55", "60", "65", "70"]],
+      "displayGroupId": "entry-rank",
+      "displayGroupLabel": "랭킹 신호",
+      "displayGroupDescription": "통과한 종목의 점수 계산에 사용합니다."
     },
     {
       "id": "ranking-new-high-proximity",
@@ -118,12 +133,12 @@
       "summaryName": "신고가 근접도",
       "detailDescription": "장기 신고가에 가까운 종목만 선택해 강한 추세를 우선합니다.",
       "parameterCount": 2,
-      "expression": "252일신고가근접도 >= 0.95",
-      "presets": [["60", "120", "252"], ["0.90", "0.95", "0.97", "0.99"]],
-      "exclusiveGroup": "ranking-new-high",
-      "displayGroupId": "ranking-new-high",
-      "displayGroupLabel": "신고가 계열",
-      "displayGroupDescription": "이 그룹에서는 신고가 근접도와 신고가 돌파 중 1개만 선택합니다."
+      "expression": "120일신고가근접도 >= 0.95",
+      "presets": [["120", "252"], ["0.95", "0.97"]],
+      "displayGroupId": "entry-rank",
+      "displayGroupLabel": "랭킹 신호",
+      "displayGroupDescription": "통과한 종목의 점수 계산에 사용합니다.",
+      "defaultEnabled": true
     },
     {
       "id": "ranking-breakout-confirmation",
@@ -134,11 +149,10 @@
       "detailDescription": "최근 기준기간 신고가를 돌파한 종목만 진입 대상으로 제한합니다.",
       "parameterCount": 1,
       "expression": "60일신고가돌파 = 1",
-      "presets": [["20", "60", "120", "252"]],
-      "exclusiveGroup": "ranking-new-high",
-      "displayGroupId": "ranking-new-high",
-      "displayGroupLabel": "신고가 계열",
-      "displayGroupDescription": "이 그룹에서는 신고가 근접도와 신고가 돌파 중 1개만 선택합니다."
+      "presets": [["60", "120"]],
+      "displayGroupId": "entry-rank",
+      "displayGroupLabel": "랭킹 신호",
+      "displayGroupDescription": "통과한 종목의 점수 계산에 사용합니다."
     },
     {
       "id": "ranking-relative-trade-value",
@@ -148,8 +162,11 @@
       "summaryName": "상대 거래대금 하한",
       "detailDescription": "평소보다 거래대금이 붙는 종목만 선택해 힘 없는 돌파를 줄입니다.",
       "parameterCount": 2,
-      "expression": "상대거래대금20 >= 1.5",
-      "presets": [["5", "10", "20", "60"], ["1.2", "1.5", "2.0", "3.0"]]
+      "expression": "상대거래대금20 >= 1.2",
+      "presets": [["10", "20"], ["1.2", "1.3", "1.5"]],
+      "displayGroupId": "entry-rank",
+      "displayGroupLabel": "랭킹 신호",
+      "displayGroupDescription": "통과한 종목의 점수 계산에 사용합니다."
     },
     {
       "id": "risk-market-breadth-ma60",
@@ -160,7 +177,7 @@
       "detailDescription": "유니버스 내 MA60 상회 비율이 일정 수준 이상일 때만 신규 매수를 허용합니다.",
       "parameterCount": 1,
       "expression": "유니버스MA60상회비율 >= 0.55",
-      "presets": [["0.45", "0.50", "0.55", "0.60", "0.65"]],
+      "presets": [["0.50", "0.55", "0.60"]],
       "exclusiveGroup": "risk-market-breadth",
       "displayGroupId": "risk-market-breadth",
       "displayGroupLabel": "시장 breadth",
@@ -175,7 +192,7 @@
       "detailDescription": "단기 시장 참여 폭이 충분할 때만 진입해 약한 장세의 신규 매수를 줄입니다.",
       "parameterCount": 1,
       "expression": "유니버스MA20상회비율 >= 0.60",
-      "presets": [["0.50", "0.55", "0.60", "0.65", "0.70"]],
+      "presets": [["0.55", "0.60", "0.65"]],
       "exclusiveGroup": "risk-market-breadth",
       "displayGroupId": "risk-market-breadth",
       "displayGroupLabel": "시장 breadth",
@@ -190,7 +207,7 @@
       "detailDescription": "시장 전체에서 신고가 종목 우위가 확인될 때만 신규 진입을 허용합니다.",
       "parameterCount": 2,
       "expression": "20일신고가신고저가비율 >= 1.30",
-      "presets": [["10", "20", "60"], ["1.0", "1.2", "1.3", "1.5", "2.0"]]
+      "presets": [["20", "60"], ["1.2", "1.3", "1.5"]]
     },
     {
       "id": "risk-sector-breadth",
@@ -201,7 +218,7 @@
       "detailDescription": "속한 업종 내부의 상승 종목 비율이 높을 때만 진입합니다.",
       "parameterCount": 2,
       "expression": "업종MA20상회비율 >= 0.55",
-      "presets": [["5", "10", "20", "60"], ["0.45", "0.50", "0.55", "0.60", "0.65"]],
+      "presets": [["20", "60"], ["0.50", "0.55", "0.60"]],
       "exclusiveGroup": "risk-sector-regime",
       "displayGroupId": "risk-sector-regime",
       "displayGroupLabel": "업종 레짐",
@@ -216,7 +233,7 @@
       "detailDescription": "속한 업종의 평균 수익률이 강한 구간의 종목만 우선합니다.",
       "parameterCount": 2,
       "expression": "업종평균60일수익률 >= 0.05",
-      "presets": [["20", "60", "120"], ["0.02", "0.03", "0.05", "0.08", "0.10"]],
+      "presets": [["60", "120"], ["0.03", "0.05", "0.08"]],
       "exclusiveGroup": "risk-sector-regime",
       "displayGroupId": "risk-sector-regime",
       "displayGroupLabel": "업종 레짐",
@@ -230,8 +247,8 @@
       "summaryName": "1회 손실 한도",
       "detailDescription": "한 종목에서 허용할 손실 한도를 계좌 대비 비율로 지정합니다.",
       "parameterCount": 1,
-      "expression": "1회리스크비중 = 0.004",
-      "presets": [["0.002", "0.003", "0.004", "0.005", "0.01"]],
+      "expression": "1회리스크비중 = 0.005",
+      "presets": [["0.003", "0.004", "0.005", "0.006"]],
       "locked": true,
       "defaultEnabled": true,
       "displayGroupId": "execution-required",
@@ -246,8 +263,8 @@
       "summaryName": "보유 비중 상한",
       "detailDescription": "한 종목에 과도하게 쏠리지 않도록 상한 비중을 둡니다.",
       "parameterCount": 1,
-      "expression": "최대보유비중 = 0.08",
-      "presets": [["0.05", "0.08", "0.10", "0.12", "0.15"]],
+      "expression": "최대보유비중 = 0.10",
+      "presets": [["0.08", "0.10", "0.12"]],
       "locked": true,
       "defaultEnabled": true,
       "displayGroupId": "execution-required",
@@ -258,12 +275,12 @@
       "id": "execution-max-daily-buys",
       "section": "sizing",
       "kind": "리스크관리",
-      "filterName": "일일 신규 매수 제한",
-      "summaryName": "일일 신규 매수 수",
-      "detailDescription": "하루 진입 수를 제한해 포지션 확대 속도를 제어합니다.",
+      "filterName": "리밸런싱 회차당 신규 진입 제한",
+      "summaryName": "회차당 신규 진입 수",
+      "detailDescription": "리밸런싱 한 번에 신규 진입 가능한 종목 수를 제한합니다.",
       "parameterCount": 1,
-      "expression": "일일신규매수최대 = 2",
-      "presets": [["1", "2", "3", "5"]],
+      "expression": "회차당신규진입최대 = 3",
+      "presets": [["2", "3", "4"]],
       "locked": true,
       "defaultEnabled": true,
       "displayGroupId": "execution-required",
@@ -276,10 +293,10 @@
       "kind": "리스크관리",
       "filterName": "유동성 대비 포지션",
       "summaryName": "포지션 유동성 상한",
-      "detailDescription": "개별 포지션 규모가 평균 거래대금 대비 너무 커지지 않도록 제한합니다.",
+      "detailDescription": "개별 포지션 규모가 평균 거래대금 대비 너무 커지지 않도록 제한합니다. 계좌 규모가 커질수록 유니버스 거래대금 하한도 함께 상향하는 것을 권장합니다.",
       "parameterCount": 2,
-      "expression": "포지션가치/20일평균거래대금 <= 0.03",
-      "presets": [["5", "10", "20", "60"], ["0.01", "0.02", "0.03", "0.05"]],
+      "expression": "포지션가치/20일평균거래대금 <= 0.02",
+      "presets": [["20", "60"], ["0.01", "0.02", "0.03"]],
       "locked": true,
       "defaultEnabled": true,
       "displayGroupId": "execution-required",
@@ -295,7 +312,7 @@
       "detailDescription": "같은 업종에 포지션이 몰리지 않도록 업종별 보유 종목 수를 제한합니다.",
       "parameterCount": 1,
       "expression": "업종당최대보유종목수 = 2",
-      "presets": [["1", "2", "3", "5"]],
+      "presets": [["1", "2", "3"]],
       "locked": true,
       "defaultEnabled": true,
       "displayGroupId": "execution-required",
@@ -311,7 +328,7 @@
       "detailDescription": "변동성에 비례한 손절폭을 사용해 종목별 노이즈를 반영합니다.",
       "parameterCount": 2,
       "expression": "손절폭 = 2.2 * ATR14",
-      "presets": [["1.5", "2.0", "2.2", "2.5", "3.0"], ["7", "14", "20"]],
+      "presets": [["2.0", "2.2", "2.5"], ["14"]],
       "locked": true,
       "defaultEnabled": true,
       "displayGroupId": "exit-required",
@@ -327,7 +344,7 @@
       "detailDescription": "단기 추세 이탈이 확인되면 기계적으로 청산합니다.",
       "parameterCount": 2,
       "expression": "종가 < MA20 (2일연속)",
-      "presets": [["5", "10", "20", "60"], ["1", "2", "3"]],
+      "presets": [["10", "20"], ["1", "2"]],
       "locked": true,
       "defaultEnabled": true,
       "displayGroupId": "exit-required",
@@ -343,7 +360,7 @@
       "detailDescription": "장기 정체 포지션을 정리해 자금 회전율을 유지합니다.",
       "parameterCount": 1,
       "expression": "최대보유일수 = 30",
-      "presets": [["10", "20", "30", "40", "60"]],
+      "presets": [["20", "30", "40", "60"]],
       "exclusiveGroup": "exit-optional",
       "displayGroupId": "exit-optional",
       "displayGroupLabel": "옵션 청산 항목",
@@ -357,8 +374,8 @@
       "summaryName": "돌파 실패 청산",
       "detailDescription": "진입 후 기준 기간 안에 종가가 진입가 아래로 내려가면 빠르게 청산합니다.",
       "parameterCount": 1,
-      "expression": "진입후5일내종가 < 진입가",
-      "presets": [["3", "5", "7", "10"]],
+      "expression": "진입후7일내종가 < 진입가",
+      "presets": [["5", "7", "10"]],
       "exclusiveGroup": "exit-optional",
       "displayGroupId": "exit-optional",
       "displayGroupLabel": "옵션 청산 항목",
@@ -372,8 +389,8 @@
       "summaryName": "진행 없음 청산",
       "detailDescription": "진입 후 일정 기간 동안 종가가 진입가를 넘지 못하면 자금 회전을 위해 청산합니다.",
       "parameterCount": 1,
-      "expression": "진입후10일내종가가진입가상회없음",
-      "presets": [["5", "10", "15", "20"]],
+      "expression": "진입후15일내종가가진입가상회없음",
+      "presets": [["10", "15", "20"]],
       "exclusiveGroup": "exit-optional",
       "displayGroupId": "exit-optional",
       "displayGroupLabel": "옵션 청산 항목",
