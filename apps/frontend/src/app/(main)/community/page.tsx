@@ -1,19 +1,40 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
 import CommunityTabs from '@/domains/community/components/CommunityTabs';
 import PostCard from '@/domains/community/components/PostCard';
 import NewPostModal from '@/domains/community/components/NewPostModal';
-import { Search, Plus, MessageCircle } from 'lucide-react';
-import { useCommunityStore } from '@/domains/community/store/communityStore';
+import { Search, Plus, MessageCircle, Loader2 } from 'lucide-react';
+import { usePosts } from '@/domains/community/hooks/useCommunity';
+import { toApiCategory } from '@/domains/community/types/community';
 
 export default function CommunityPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('전체');
-  const posts = useCommunityStore((state) => state.posts);
 
-  const filteredPosts =
-    activeTab === '전체' ? posts : posts.filter((post) => post.category === activeTab);
+  const apiCategory = activeTab === '전체' ? undefined : toApiCategory(activeTab);
+
+  // 전체 탭일 때는 undefined 전달 (모든 카테고리 조회)
+  const postsQuery = usePosts(apiCategory);
+  const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading } = postsQuery;
+
+  // 무한 스크롤 Observer
+  const observerRef = useRef<IntersectionObserver | null>(null);
+  const bottomRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (isFetchingNextPage) return;
+      if (observerRef.current) observerRef.current.disconnect();
+      observerRef.current = new IntersectionObserver((entries) => {
+        if (entries[0].isIntersecting && hasNextPage) {
+          fetchNextPage();
+        }
+      });
+      if (node) observerRef.current.observe(node);
+    },
+    [isFetchingNextPage, hasNextPage, fetchNextPage],
+  );
+
+  const allPosts = data?.pages.flatMap((page) => page.content) ?? [];
 
   return (
     <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 p-8">
@@ -51,9 +72,27 @@ export default function CommunityPage() {
 
       {/* Post List */}
       <div className="mt-2 flex flex-col gap-4">
-        {filteredPosts.map((post) => (
-          <PostCard key={post.id} post={post} />
-        ))}
+        {isLoading ? (
+          <div className="flex items-center justify-center py-16">
+            <Loader2 className="text-oatmeal-brown h-8 w-8 animate-spin" />
+          </div>
+        ) : allPosts.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-16 text-zinc-400">
+            <MessageCircle size={48} className="mb-4 opacity-30" />
+            <p className="text-lg font-medium">아직 게시글이 없습니다</p>
+            <p className="text-sm">첫 번째 글을 작성해 보세요!</p>
+          </div>
+        ) : (
+          allPosts.map((post) => <PostCard key={post.id} post={post} />)
+        )}
+
+        {/* Infinite scroll trigger */}
+        <div ref={bottomRef} className="h-4" />
+        {isFetchingNextPage && (
+          <div className="flex justify-center py-4">
+            <Loader2 className="text-oatmeal-brown h-6 w-6 animate-spin" />
+          </div>
+        )}
       </div>
 
       <NewPostModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} />

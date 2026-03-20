@@ -1,25 +1,25 @@
 import React from 'react';
+import { TrendingUp, TrendingDown, Zap } from 'lucide-react';
+import type { PortfolioCertification } from '../types/community';
 
-export default function PerformanceMetricsCards() {
+interface Props {
+  certification?: PortfolioCertification | null;
+}
+
+export default function PerformanceMetricsCards({ certification }: Props) {
+  if (!certification) return null;
+
   return (
-    <div className="my-6 grid grid-cols-3 gap-4">
-      {/* ROI */}
-      <div className="flex flex-col gap-2 rounded-xl border border-[#fee2e2] bg-[#fee2e2]/40 p-4">
-        <span className="text-[13px] font-bold text-zinc-500">수익률</span>
-        <span className="text-xl font-bold text-[#ef4444]">+18.5%</span>
-      </div>
-
-      {/* MDD */}
-      <div className="flex flex-col gap-2 rounded-xl border border-[#e0f2fe] bg-[#e0f2fe]/40 p-4">
-        <span className="text-[13px] font-bold text-zinc-500">최대낙폭</span>
-        <span className="text-xl font-bold text-[#0284c7]">-5.2%</span>
-      </div>
-
-      {/* Win Rate */}
-      <div className="flex flex-col gap-2 rounded-xl border border-[#dcfce7] bg-[#dcfce7]/40 p-4">
-        <span className="text-[13px] font-bold text-zinc-500">승률</span>
-        <span className="text-xl font-bold text-[#16a34a]">65%</span>
-      </div>
+    <div className="mt-1 flex items-center gap-2">
+      <span className="flex items-center gap-1 rounded-lg bg-[#fee2e2] px-3 py-1.5 text-sm font-semibold text-[#ef4444]">
+        <TrendingUp size={16} strokeWidth={2.5} /> {certification.roi}
+      </span>
+      <span className="flex items-center gap-1 rounded-lg bg-[#e0f2fe] px-3 py-1.5 text-sm font-semibold text-[#0284c7]">
+        <TrendingDown size={16} strokeWidth={2.5} /> {certification.mdd}
+      </span>
+      <span className="flex items-center gap-1 rounded-lg bg-[#dcfce7] px-3 py-1.5 text-sm font-semibold text-[#16a34a]">
+        <Zap size={16} strokeWidth={2.5} fill="currentColor" /> {certification.winRate}
+      </span>
     </div>
   );
 }

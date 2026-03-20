@@ -3,38 +3,100 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { ArrowLeft, Share2, Clock, Eye, Heart, MessageSquare, Pencil, Trash2 } from 'lucide-react';
+import {
+  ArrowLeft,
+  Share2,
+  Clock,
+  Eye,
+  Heart,
+  MessageSquare,
+  Pencil,
+  Trash2,
+  Loader2,
+} from 'lucide-react';
 import PerformanceMetricsCards from '@/domains/community/components/PerformanceMetricsCards';
 import CommentList from '@/domains/community/components/CommentList';
 import ConfirmModal from '@/components/common/ConfirmModal';
 import EditPostModal from '@/domains/community/components/EditPostModal';
-import { useCommunityStore } from '@/domains/community/store/communityStore';
+import {
+  usePostDetail,
+  useDeletePost,
+  useToggleLike,
+} from '@/domains/community/hooks/useCommunity';
+import { API_TO_CATEGORY } from '@/domains/community/constants/community';
+
+function formatTime(isoStr: string) {
+  const d = new Date(isoStr);
+  const now = new Date();
+  const diff = Math.floor((now.getTime() - d.getTime()) / 1000);
+  if (diff < 60) return '방금 전';
+  if (diff < 3600) return `${Math.floor(diff / 60)}분 전`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}시간 전`;
+  return `${Math.floor(diff / 86400)}일 전`;
+}
 
 export default function PostDetailPage() {
   const params = useParams();
   const router = useRouter();
-  const postId = params.postId as string;
-  const { posts, deletePost } = useCommunityStore();
-  const post = posts.find((p) => p.id === Number(postId));
+  const postId = Number(params.postId);
 
-  const isOwner = true; // Use this to toggle ownership condition
-  const [isLiked, setIsLiked] = useState(false);
-  const [likeCount, setLikeCount] = useState(post?.likes || 0);
+  const { data: post, isLoading } = usePostDetail(postId);
+  const deletePostMutation = useDeletePost();
+  const likeMutation = useToggleLike(postId);
+
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [showToast, setShowToast] = useState(false);
+  const [toastMessage, setToastMessage] = useState('');
 
-  const handleShare = () => {
-    navigator.clipboard.writeText(window.location.href);
+  const showToastMsg = (msg: string) => {
+    setToastMessage(msg);
     setShowToast(true);
     setTimeout(() => setShowToast(false), 3000);
   };
 
-  const handleDeletePost = () => {
-    deletePost(Number(postId));
-    setIsDeleteModalOpen(false);
-    router.push('/community');
+  const handleShare = () => {
+    navigator.clipboard.writeText(window.location.href);
+    showToastMsg('링크가 복사되었습니다.');
   };
+
+  // 수정/삭제: 내 글이 아니면 토스트
+  const handleEditClick = () => {
+    if (!post?.isOwner) {
+      showToastMsg('본인의 게시글만 수정할 수 있습니다.');
+      return;
+    }
+    setIsEditModalOpen(true);
+  };
+
+  const handleDeleteClick = () => {
+    if (!post?.isOwner) {
+      showToastMsg('본인의 게시글만 삭제할 수 있습니다.');
+      return;
+    }
+    setIsDeleteModalOpen(true);
+  };
+
+  const handleDeletePost = () => {
+    deletePostMutation.mutate(postId, {
+      onSuccess: () => {
+        setIsDeleteModalOpen(false);
+        router.push('/community');
+      },
+    });
+  };
+
+  const handleLikeToggle = () => {
+    likeMutation.mutate();
+  };
+
+  if (isLoading) {
+    return (
+      <div className="flex h-[50vh] flex-1 items-center justify-center">
+        <Loader2 className="text-oatmeal-brown h-10 w-10 animate-spin" />
+      </div>
+    );
+  }
 
   if (!post) {
     return (
@@ -50,6 +112,8 @@ export default function PostDetailPage() {
     );
   }
 
+  const korean = API_TO_CATEGORY[post.category] || post.category;
+
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-4 p-8">
       {/* Top Header */}
@@ -63,9 +127,9 @@ export default function PostDetailPage() {
             커뮤니티
           </Link>
           <span
-            className={`rounded-full border px-3.5 py-1 text-sm font-bold ${post.category === '전략' ? 'border-[#fee2e2] bg-[#fee2e2] text-[#ef4444]' : post.category === '종목토론' ? 'border-blue-100 bg-blue-100 text-blue-700' : 'border-purple-100 bg-purple-100 text-purple-700'}`}
+            className={`rounded-full border px-3.5 py-1 text-sm font-bold ${korean === '전략' ? 'border-[#fee2e2] bg-[#fee2e2] text-[#ef4444]' : korean === '종목토론' ? 'border-blue-100 bg-blue-100 text-blue-700' : 'border-purple-100 bg-purple-100 text-purple-700'}`}
           >
-            {post.category}
+            {korean}
           </span>
         </div>
         <div className="flex items-center gap-2 text-zinc-500">
@@ -77,24 +141,22 @@ export default function PostDetailPage() {
             <Share2 size={20} strokeWidth={2.5} />
           </button>
 
-          {isOwner && (
-            <div className="flex items-center gap-1">
-              <button
-                onClick={() => setIsEditModalOpen(true)}
-                className="rounded-full p-2 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-600"
-                title="수정"
-              >
-                <Pencil size={18} />
-              </button>
-              <button
-                onClick={() => setIsDeleteModalOpen(true)}
-                className="rounded-full p-2 text-zinc-400 transition-colors hover:bg-[#fee2e2] hover:text-[#ef4444]"
-                title="삭제"
-              >
-                <Trash2 size={18} />
-              </button>
-            </div>
-          )}
+          <div className="flex items-center gap-1">
+            <button
+              onClick={handleEditClick}
+              className="rounded-full p-2 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-600"
+              title="수정"
+            >
+              <Pencil size={18} />
+            </button>
+            <button
+              onClick={handleDeleteClick}
+              className="rounded-full p-2 text-zinc-400 transition-colors hover:bg-[#fee2e2] hover:text-[#ef4444]"
+              title="삭제"
+            >
+              <Trash2 size={18} />
+            </button>
+          </div>
         </div>
       </div>
 
@@ -107,7 +169,7 @@ export default function PostDetailPage() {
               <span className="text-[17px] font-bold text-zinc-900">{post.author}</span>
               <div className="flex items-center gap-2.5 text-[13px] font-medium text-zinc-400">
                 <span className="flex items-center gap-1">
-                  <Clock size={14} /> {post.time}
+                  <Clock size={14} /> {formatTime(post.time)}
                 </span>
                 <span className="flex items-center gap-1">
                   <Eye size={14} /> {post.views}
@@ -121,7 +183,7 @@ export default function PostDetailPage() {
         <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-zinc-900">{post.title}</h1>
 
         {/* Strategy Metrics */}
-        {post.category === '전략' && <PerformanceMetricsCards />}
+        {post.certification && <PerformanceMetricsCards certification={post.certification} />}
 
         {/* Content Body */}
         <div className="min-h-[60px] text-[17px] leading-relaxed whitespace-pre-wrap text-zinc-800">
@@ -131,18 +193,18 @@ export default function PostDetailPage() {
         {/* Interaction Buttons */}
         <div className="mt-2 flex items-center gap-3 border-t border-zinc-100/80 pt-6">
           <button
-            onClick={() => {
-              setIsLiked(!isLiked);
-              setLikeCount((prev: number) => (isLiked ? prev - 1 : prev + 1));
-            }}
-            className={`flex items-center gap-2 rounded-xl border px-4 py-2.5 text-[14px] font-bold shadow-sm transition-colors ${
-              isLiked
-                ? 'border-red-200 bg-red-50 text-red-500'
+            onClick={handleLikeToggle}
+            className={`flex items-center gap-2 rounded-xl border px-4 py-2.5 text-[14px] font-bold shadow-sm transition-all ${
+              post.isLiked
+                ? 'border-red-300 bg-red-50 text-red-500'
                 : 'border-zinc-200/80 bg-zinc-50 text-zinc-600 hover:bg-zinc-100'
             }`}
           >
-            <Heart size={18} className={isLiked ? 'fill-current text-red-500' : 'text-zinc-400'} />{' '}
-            {likeCount} 좋아요
+            <Heart
+              size={18}
+              className={post.isLiked ? 'fill-red-500 text-red-500' : 'text-zinc-400'}
+            />{' '}
+            {post.likes} 좋아요
           </button>
           <button className="flex items-center gap-2 rounded-xl border border-zinc-200/80 bg-zinc-50 px-4 py-2.5 text-[14px] font-bold text-zinc-600 shadow-sm transition-colors hover:bg-zinc-100">
             <MessageSquare size={18} className="text-zinc-400" /> {post.comments} 댓글
@@ -152,7 +214,7 @@ export default function PostDetailPage() {
 
       {/* Comments Section */}
       <div className="mt-6">
-        <CommentList />
+        <CommentList postId={postId} comments={post.commentsList || []} postAuthor={post.author} />
       </div>
 
       <ConfirmModal
@@ -175,7 +237,7 @@ export default function PostDetailPage() {
       {/* Toast Notification */}
       {showToast && (
         <div className="animate-in slide-in-from-bottom-5 fade-in fixed right-8 bottom-8 z-[100] rounded-xl bg-zinc-800 px-6 py-3 text-[15px] font-medium text-white shadow-lg duration-300">
-          링크가 복사되었습니다.
+          {toastMessage}
         </div>
       )}
     </div>
