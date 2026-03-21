@@ -5,7 +5,8 @@ export type ChatPurpose = 'START' | 'TALK';
 
 export interface ChatbotRule {
   section: string;
-  expression: string;
+  id: string;
+  parameters?: string[];
   enabled: boolean;
 }
 
@@ -14,10 +15,6 @@ export interface RecommendedStrategy {
   description: string;
   scope: {
     universeMarkets: UniverseMarket[];
-    sectorScope: {
-      majors: string[];
-      minors: { sectorMajor: string; sectorMinor: string }[];
-    };
   };
   buyPriority: {
     primaryCode: string | null;

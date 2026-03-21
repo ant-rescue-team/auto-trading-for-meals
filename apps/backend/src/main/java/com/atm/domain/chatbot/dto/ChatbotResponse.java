@@ -60,42 +60,10 @@ public class ChatbotResponse {
         @JsonInclude(JsonInclude.Include.NON_NULL)
         public static class ScopeInfo {
             private List<String> universeMarkets;
-            private SectorScopeInfo sectorScope;
 
             @Builder
-            public ScopeInfo(List<String> universeMarkets, SectorScopeInfo sectorScope) {
+            public ScopeInfo(List<String> universeMarkets) {
                 this.universeMarkets = universeMarkets;
-                this.sectorScope = sectorScope;
-            }
-
-            @Getter
-            @NoArgsConstructor
-            @JsonIgnoreProperties(ignoreUnknown = true)
-            @JsonInclude(JsonInclude.Include.NON_NULL)
-            public static class SectorScopeInfo {
-                private List<String> majors;
-                private List<MinorSectorInfo> minors;
-
-                @Builder
-                public SectorScopeInfo(List<String> majors, List<MinorSectorInfo> minors) {
-                    this.majors = majors;
-                    this.minors = minors;
-                }
-
-                @Getter
-                @NoArgsConstructor
-                @JsonIgnoreProperties(ignoreUnknown = true)
-                @JsonInclude(JsonInclude.Include.NON_NULL)
-                public static class MinorSectorInfo {
-                    private String sectorMajor;
-                    private String sectorMinor;
-
-                    @Builder
-                    public MinorSectorInfo(String sectorMajor, String sectorMinor) {
-                        this.sectorMajor = sectorMajor;
-                        this.sectorMinor = sectorMinor;
-                    }
-                }
             }
         }
 
@@ -124,13 +92,15 @@ public class ChatbotResponse {
         @JsonInclude(JsonInclude.Include.NON_NULL)
         public static class RuleInfo {
             private String section;
-            private String expression;
+            private String id;
+            private List<String> parameters;
             private boolean enabled;
 
             @Builder
-            public RuleInfo(String section, String expression, boolean enabled) {
+            public RuleInfo(String section, String id, List<String> parameters, boolean enabled) {
                 this.section = section;
-                this.expression = expression;
+                this.id = id;
+                this.parameters = parameters;
                 this.enabled = enabled;
             }
         }

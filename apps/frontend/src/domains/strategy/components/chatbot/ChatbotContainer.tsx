@@ -16,12 +16,14 @@ interface ChatbotContainerProps {
     action: 'overwrite' | 'new',
     targetId?: string,
   ) => void;
+  templateOptions?: Record<string, import('@/domains/strategy/types').FilterTemplateOption[]>;
 }
 
 export const ChatbotContainer: React.FC<ChatbotContainerProps> = ({
   strategyId,
   strategyContext,
   onApplyStrategy,
+  templateOptions,
 }) => {
   const {
     messages,
@@ -50,39 +52,42 @@ export const ChatbotContainer: React.FC<ChatbotContainerProps> = ({
   } | null>(null);
   const startRequestRef = useRef(false);
 
-  const handleStart = async (targetId?: string) => {
-    const idToUse = targetId || strategyId || 'NONE';
-    if (startRequestRef.current) return;
+  const handleStart = React.useCallback(
+    async (targetId?: string) => {
+      const idToUse = targetId || strategyId || 'NONE';
+      if (startRequestRef.current) return;
 
-    startRequestRef.current = true;
-    setIsPending(true);
-    setLastStrategyId(idToUse);
+      startRequestRef.current = true;
+      setIsPending(true);
+      setLastStrategyId(idToUse);
 
-    try {
-      const response = await chatbotApi.sendMessage({
-        purpose: 'START',
-        strategyId: idToUse,
-        strategyContext,
-      });
+      try {
+        const response = await chatbotApi.sendMessage({
+          purpose: 'START',
+          strategyId: idToUse,
+          strategyContext,
+        });
 
-      if (response.success) {
+        if (response.success) {
+          addMessage({
+            role: 'assistant',
+            content: response.data.aiMessage,
+            recommendedStrategy: response.data.recommendedStrategy || undefined,
+          });
+        }
+      } catch (error) {
+        console.error('Chatbot Start Error:', error);
         addMessage({
           role: 'assistant',
-          content: response.data.aiMessage,
-          recommendedStrategy: response.data.recommendedStrategy || undefined,
+          content: '안녕하세요! 통신 연결에 문제가 발생했습니다. 나중에 다시 시도해 주세요.',
         });
+      } finally {
+        setIsPending(false);
+        startRequestRef.current = false;
       }
-    } catch (error) {
-      console.error('Chatbot Start Error:', error);
-      addMessage({
-        role: 'assistant',
-        content: '안녕하세요! 통신 연결에 문제가 발생했습니다. 나중에 다시 시도해 주세요.',
-      });
-    } finally {
-      setIsPending(false);
-      startRequestRef.current = false;
-    }
-  };
+    },
+    [strategyId, strategyContext, addMessage, setIsPending, setLastStrategyId],
+  );
 
   const handleSend = async () => {
     if (!input.trim() || isPending) return;
@@ -238,9 +243,9 @@ export const ChatbotContainer: React.FC<ChatbotContainerProps> = ({
             }
             setIsOpen(!isOpen);
           }}
-          className={`flex h-16 w-16 items-center justify-center rounded-full border-2 border-white/50 bg-[#ece6cc] shadow-2xl transition-all duration-300 ${
+          className={`flex h-16 w-16 cursor-pointer items-center justify-center rounded-full border border-black bg-[#f5f6fc] transition-all duration-300 hover:shadow-lg ${
             isOpen ? 'rotate-90' : 'hover:scale-105'
-          } ${isDragging ? 'scale-110 shadow-none' : ''}`}
+          } ${isDragging ? 'scale-110' : ''}`}
         >
           {isOpen ? (
             <X className="h-6 w-6 text-slate-700" />
@@ -306,6 +311,7 @@ export const ChatbotContainer: React.FC<ChatbotContainerProps> = ({
                 {msg.recommendedStrategy && (
                   <StrategyPreviewCard
                     strategy={msg.recommendedStrategy}
+                    templateOptions={templateOptions}
                     onApply={() => {
                       onApplyStrategy?.(msg.recommendedStrategy!, 'new');
                     }}

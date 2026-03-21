@@ -2,14 +2,93 @@ import React from 'react';
 import { RecommendedStrategy } from '../../api/chatbotApi';
 import { ArrowRight } from 'lucide-react';
 import { formatKoreanLine, sectionMeta } from '@/domains/strategy/constants';
-import { Section } from '@/domains/strategy/types';
+import { Section, FilterTemplateOption } from '@/domains/strategy/types';
+
+const NUMBER_REGEX = /-?\d+(?:\.\d+)?/g;
+const extractNumbers = (line: string): string[] => {
+  NUMBER_REGEX.lastIndex = 0;
+  const matches = line.match(NUMBER_REGEX);
+  return matches ? [...matches] : [];
+};
+const toNumericComparable = (raw: string): number | null => {
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : null;
+};
+const equalsNumericToken = (left: string, right: string): boolean => {
+  const l = toNumericComparable(left);
+  const r = toNumericComparable(right);
+  if (l != null && r != null) {
+    return Math.abs(l - r) < 1e-9;
+  }
+  return left.trim() === right.trim();
+};
+const resolveTemplateParamIndices = (line: string, option: FilterTemplateOption): number[] => {
+  const parameterCount = Math.max(0, option.parameterCount ?? 0);
+  if (parameterCount === 0) return [];
+  const numbers = extractNumbers(line);
+  if (
+    parameterCount === 1 &&
+    (option.id === 'risk-market-breadth-ma60' || option.id === 'risk-market-breadth-ma20')
+  ) {
+    return numbers.length > 0 ? [numbers.length - 1] : [-1];
+  }
+  const usedIndexes = new Set<number>();
+  const pickedIndexes: Array<number | null> = Array.from({ length: parameterCount }, () => null);
+
+  for (let slotIndex = 0; slotIndex < parameterCount; slotIndex += 1) {
+    const presets = option.presets?.[slotIndex] ?? [];
+    if (presets.length === 0) continue;
+    for (let numberIndex = 0; numberIndex < numbers.length; numberIndex += 1) {
+      if (usedIndexes.has(numberIndex)) continue;
+      const candidate = numbers[numberIndex];
+      const matched = presets.some((preset: string) => equalsNumericToken(candidate, preset));
+      if (!matched) continue;
+      pickedIndexes[slotIndex] = numberIndex;
+      usedIndexes.add(numberIndex);
+      break;
+    }
+  }
+
+  for (let slotIndex = 0; slotIndex < parameterCount; slotIndex += 1) {
+    if (pickedIndexes[slotIndex] != null) continue;
+    const fallback = numbers.findIndex((_, index) => !usedIndexes.has(index));
+    if (fallback >= 0) {
+      pickedIndexes[slotIndex] = fallback;
+      usedIndexes.add(fallback);
+    }
+  }
+
+  return pickedIndexes.map((index) => (index == null ? -1 : index));
+};
+
+const injectTemplateParameters = (
+  line: string,
+  option: FilterTemplateOption,
+  parameters: string[],
+): string => {
+  const paramIndices = resolveTemplateParamIndices(line, option);
+  let matchIndex = 0;
+  return line.replace(/-?\d+(?:\.\d+)?/g, (match) => {
+    const slotIndex = paramIndices.indexOf(matchIndex);
+    matchIndex += 1;
+    if (slotIndex >= 0 && slotIndex < parameters.length) {
+      return parameters[slotIndex];
+    }
+    return match;
+  });
+};
 
 interface StrategyPreviewCardProps {
   strategy: RecommendedStrategy;
+  templateOptions?: Record<string, FilterTemplateOption[]>;
   onApply: () => void;
 }
 
-export const StrategyPreviewCard: React.FC<StrategyPreviewCardProps> = ({ strategy, onApply }) => {
+export const StrategyPreviewCard: React.FC<StrategyPreviewCardProps> = ({
+  strategy,
+  templateOptions,
+  onApply,
+}) => {
   return (
     <div className="mr-4 ml-11 overflow-hidden rounded-xl border border-indigo-100 bg-white shadow-lg shadow-indigo-50/50">
       <div className="flex items-center justify-between border-b border-indigo-100 bg-indigo-50/50 px-4 py-3">
@@ -29,18 +108,21 @@ export const StrategyPreviewCard: React.FC<StrategyPreviewCardProps> = ({ strate
             <span className="text-[9px] opacity-60">시장</span>
             {strategy.scope.universeMarkets.join(', ')}
           </div>
-          {strategy.scope.sectorScope?.majors?.length > 0 && (
-            <div className="flex items-center gap-1.5 rounded-md border border-emerald-100 bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-700">
-              <span className="text-[9px] opacity-60">업종</span>
-              {strategy.scope.sectorScope.majors.length}개 분야
-            </div>
-          )}
+
           {strategy.buyPriority?.primaryCode && (
             <div className="flex items-center gap-1.5 rounded-md border border-amber-100 bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-700">
               <span className="text-[9px] opacity-60">1순위</span>
               {strategy.buyPriority.primaryCode
                 .split('-')
-                .map((s) => s.charAt(0).toUpperCase() + s.slice(1))
+                .map((s) => {
+                  const upper = s.toUpperCase();
+                  if (
+                    ['PBR', 'PER', 'PSR', 'PCR', 'ROE', 'ROA', 'EPS', 'BPS', 'TTM'].includes(upper)
+                  ) {
+                    return upper;
+                  }
+                  return s.charAt(0).toUpperCase() + s.slice(1);
+                })
                 .join(' ')}
               <span className="font-medium opacity-50">
                 ({strategy.buyPriority.primaryDirection === 'DESC' ? '높은 순' : '낮은 순'})
@@ -52,7 +134,15 @@ export const StrategyPreviewCard: React.FC<StrategyPreviewCardProps> = ({ strate
               <span className="text-[9px] opacity-60">2순위</span>
               {strategy.buyPriority.secondaryCode
                 .split('-')
-                .map((s) => s.charAt(0).toUpperCase() + s.slice(1))
+                .map((s) => {
+                  const upper = s.toUpperCase();
+                  if (
+                    ['PBR', 'PER', 'PSR', 'PCR', 'ROE', 'ROA', 'EPS', 'BPS', 'TTM'].includes(upper)
+                  ) {
+                    return upper;
+                  }
+                  return s.charAt(0).toUpperCase() + s.slice(1);
+                })
                 .join(' ')}
               <span className="font-medium opacity-50">
                 ({strategy.buyPriority.secondaryDirection === 'DESC' ? '높은 순' : '낮은 순'})
@@ -70,12 +160,7 @@ export const StrategyPreviewCard: React.FC<StrategyPreviewCardProps> = ({ strate
           </div>
           <div className="flex flex-col gap-3 border-l-2 border-slate-100/80 pl-3">
             {Object.entries(strategy.rulesBySection).map(([section, rules]) => {
-              const displayRules = rules.filter(
-                (rule) =>
-                  !rule.expression.includes('관리종목') &&
-                  !rule.expression.includes('거래정지') &&
-                  !rule.expression.includes('관심종목'),
-              );
+              const displayRules = rules;
               if (displayRules.length === 0) return null;
 
               const sectionType = section as Section;
@@ -89,14 +174,32 @@ export const StrategyPreviewCard: React.FC<StrategyPreviewCardProps> = ({ strate
                     {sectionLabel}
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    {displayRules.map((rule, idx) => (
-                      <div
-                        key={`${section}-${idx}`}
-                        className="rounded border border-slate-200 bg-slate-100 px-2 py-1 text-[10px] font-medium text-slate-600"
-                      >
-                        {formatKoreanLine(rule.expression)}
-                      </div>
-                    ))}
+                    {displayRules.map((rule, idx) => {
+                      const options = templateOptions?.[sectionType] || [];
+                      const template = options.find((o: FilterTemplateOption) => o.id === rule.id);
+                      let displayText = rule.id;
+
+                      if (template) {
+                        let formatted = template.line;
+                        if (rule.parameters && rule.parameters.length > 0) {
+                          formatted = injectTemplateParameters(
+                            formatted,
+                            template,
+                            rule.parameters,
+                          );
+                        }
+                        displayText = formatKoreanLine(formatted);
+                      }
+
+                      return (
+                        <div
+                          key={`${section}-${idx}`}
+                          className="rounded border border-slate-200 bg-slate-100 px-2 py-1 text-[10px] font-medium text-slate-600"
+                        >
+                          {displayText}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               );

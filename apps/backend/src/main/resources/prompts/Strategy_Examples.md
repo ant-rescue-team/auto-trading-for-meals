@@ -51,26 +51,26 @@ AI는 유저의 **투자 목적**(단기/장기 등)에 맞춰 필터의 **수�
   "scope": { "universeMarkets": ["KOSPI", "KOSDAQ"] },
   "rulesBySection": {
     "universe": [
-      { "section": "universe", "expression": "20일중앙값거래대금 >= 2000000000", "enabled": true }
+      { "section": "universe", "id": "entry-median-trade-value-min", "parameters": ["20", "2000000000"], "enabled": true }
     ],
     "entry": [
-      { "section": "entry", "expression": "20일신고가돌파 = 1", "enabled": true },
-      { "section": "entry", "expression": "상대거래대금10 >= 2.0", "enabled": true }
+      { "section": "entry", "id": "ranking-breakout-confirmation", "parameters": ["20"], "enabled": true },
+      { "section": "entry", "id": "ranking-relative-trade-value", "parameters": ["10", "2.0"], "enabled": true }
     ],
     "regime": [
-      { "section": "regime", "expression": "유니버스MA20상회비율 >= 0.60", "enabled": true }
+      { "section": "regime", "id": "risk-market-breadth-ma20", "parameters": ["0.60"], "enabled": true }
     ],
     "sizing": [
-      { "section": "sizing", "expression": "1회리스크비중 = 0.01", "enabled": true },
-      { "section": "sizing", "expression": "최대보유비중 = 0.15", "enabled": true },
-      { "section": "sizing", "expression": "일일신규매수최대 = 5", "enabled": true },
-      { "section": "sizing", "expression": "포지션가치/5일평균거래대금 <= 0.03", "enabled": true },
-      { "section": "sizing", "expression": "업종당최대보유종목수 = 3", "enabled": true }
+      { "section": "sizing", "id": "execution-risk-per-trade", "parameters": ["0.01"], "enabled": true },
+      { "section": "sizing", "id": "execution-max-weight", "parameters": ["0.15"], "enabled": true },
+      { "section": "sizing", "id": "execution-max-daily-buys", "parameters": ["5"], "enabled": true },
+      { "section": "sizing", "id": "execution-position-vs-liquidity", "parameters": ["5", "0.03"], "enabled": true },
+      { "section": "sizing", "id": "execution-sector-max-holdings", "parameters": ["3"], "enabled": true }
     ],
     "exit": [
-      { "section": "exit", "expression": "손절폭 = 1.5 * ATR14", "enabled": true },
-      { "section": "exit", "expression": "종가 < MA10 (1일연속)", "enabled": true },
-      { "section": "exit", "expression": "최대보유일수 = 10", "enabled": true }
+      { "section": "exit", "id": "exit-atr-stop", "parameters": ["1.5", "14"], "enabled": true },
+      { "section": "exit", "id": "exit-trend-break", "parameters": ["10", "1"], "enabled": true },
+      { "section": "exit", "id": "exit-max-hold-days", "parameters": ["10"], "enabled": true }
     ]
   },
   "buyPriority": {
@@ -102,35 +102,31 @@ AI는 유저의 **투자 목적**(단기/장기 등)에 맞춰 필터의 **수�
   "name": "대형주 방어 전략",
   "description": "시총 1조 이상 우량주 위주 안정적 운용",
   "scope": { 
-    "universeMarkets": ["KOSPI"],
-    "sectorScope": {
-      "majors": ["FINANCE", "MANUFACTURING"],
-      "sectors": []
-    }
+    "universeMarkets": ["KOSPI"]
   },
   "rulesBySection": {
     "universe": [
-      { "section": "universe", "expression": "조정종가 >= 10000", "enabled": true }
+      { "section": "universe", "id": "entry-min-price", "parameters": ["10000"], "enabled": true }
     ],
     "entry": [
-      { "section": "entry", "expression": "종가 > MA120", "enabled": true },
-      { "section": "entry", "expression": "MA20 > MA60", "enabled": true }
+      { "section": "entry", "id": "ranking-price-over-ma", "parameters": ["120"], "enabled": true },
+      { "section": "entry", "id": "ranking-ma-bullish", "parameters": ["20", "60"], "enabled": true }
     ],
     "regime": [
-      { "section": "regime", "expression": "유니버스MA60상회비율 >= 0.55", "enabled": true },
-      { "section": "regime", "expression": "업종평균60일수익률 >= 0.05", "enabled": true }
+      { "section": "regime", "id": "risk-market-breadth-ma60", "parameters": ["0.55"], "enabled": true },
+      { "section": "regime", "id": "risk-sector-strength", "parameters": ["60", "0.05"], "enabled": true }
     ],
     "sizing": [
-      { "section": "sizing", "expression": "1회리스크비중 = 0.005", "enabled": true },
-      { "section": "sizing", "expression": "최대보유비중 = 0.05", "enabled": true },
-      { "section": "sizing", "expression": "일일신규매수최대 = 2", "enabled": true },
-      { "section": "sizing", "expression": "포지션가치/60일평균거래대금 <= 0.01", "enabled": true },
-      { "section": "sizing", "expression": "업종당최대보유종목수 = 2", "enabled": true }
+      { "section": "sizing", "id": "execution-risk-per-trade", "parameters": ["0.005"], "enabled": true },
+      { "section": "sizing", "id": "execution-max-weight", "parameters": ["0.05"], "enabled": true },
+      { "section": "sizing", "id": "execution-max-daily-buys", "parameters": ["2"], "enabled": true },
+      { "section": "sizing", "id": "execution-position-vs-liquidity", "parameters": ["60", "0.01"], "enabled": true },
+      { "section": "sizing", "id": "execution-sector-max-holdings", "parameters": ["2"], "enabled": true }
     ],
     "exit": [
-      { "section": "exit", "expression": "손절폭 = 2 * ATR20", "enabled": true },
-      { "section": "exit", "expression": "종가 < MA60 (3일연속)", "enabled": true },
-      { "section": "exit", "expression": "최대보유일수 = 60", "enabled": true }
+      { "section": "exit", "id": "exit-atr-stop", "parameters": ["2.0", "20"], "enabled": true },
+      { "section": "exit", "id": "exit-trend-break", "parameters": ["60", "3"], "enabled": true },
+      { "section": "exit", "id": "exit-max-hold-days", "parameters": ["60"], "enabled": true }
     ]
   },
   "buyPriority": {

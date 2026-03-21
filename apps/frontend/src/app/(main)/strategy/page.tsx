@@ -113,18 +113,6 @@ const cloneSectorScope = (scope: DataBlock['sectorScope']): DataBlock['sectorSco
   sectors: scope.sectors.map((item) => ({ ...item })),
 });
 
-const convertApiSectorScope = (
-  apiScope:
-    | { majors: string[]; minors: { sectorMajor: string; sectorMinor: string }[] }
-    | undefined,
-): DataBlock['sectorScope'] => ({
-  majors: apiScope?.majors ?? [],
-  sectors: (apiScope?.minors ?? []).map(({ sectorMajor, sectorMinor }) => ({
-    sectorMajor,
-    sector: sectorMinor,
-  })),
-});
-
 const normalizeDataBlockBuyPriority = (
   block: DataBlock,
   options: BuyPriorityTemplateOption[],
@@ -154,6 +142,62 @@ const equalsNumericToken = (left: string, right: string): boolean => {
     return Math.abs(l - r) < 1e-9;
   }
   return left.trim() === right.trim();
+};
+
+const resolveTemplateParamIndices = (line: string, option: FilterTemplateOption): number[] => {
+  const parameterCount = Math.max(0, option.parameterCount ?? 0);
+  if (parameterCount === 0) return [];
+  const numbers = extractNumbers(line);
+  if (
+    parameterCount === 1 &&
+    (option.id === 'risk-market-breadth-ma60' || option.id === 'risk-market-breadth-ma20')
+  ) {
+    return numbers.length > 0 ? [numbers.length - 1] : [-1];
+  }
+  const usedIndexes = new Set<number>();
+  const pickedIndexes: Array<number | null> = Array.from({ length: parameterCount }, () => null);
+
+  for (let slotIndex = 0; slotIndex < parameterCount; slotIndex += 1) {
+    const presets = option.presets?.[slotIndex] ?? [];
+    if (presets.length === 0) continue;
+    for (let numberIndex = 0; numberIndex < numbers.length; numberIndex += 1) {
+      if (usedIndexes.has(numberIndex)) continue;
+      const candidate = numbers[numberIndex];
+      const matched = presets.some((preset) => equalsNumericToken(candidate, preset));
+      if (!matched) continue;
+      pickedIndexes[slotIndex] = numberIndex;
+      usedIndexes.add(numberIndex);
+      break;
+    }
+  }
+
+  for (let slotIndex = 0; slotIndex < parameterCount; slotIndex += 1) {
+    if (pickedIndexes[slotIndex] != null) continue;
+    const fallback = numbers.findIndex((_, index) => !usedIndexes.has(index));
+    if (fallback >= 0) {
+      pickedIndexes[slotIndex] = fallback;
+      usedIndexes.add(fallback);
+    }
+  }
+
+  return pickedIndexes.map((index) => (index == null ? -1 : index));
+};
+
+const injectTemplateParameters = (
+  line: string,
+  option: FilterTemplateOption,
+  parameters: string[],
+): string => {
+  const paramIndices = resolveTemplateParamIndices(line, option);
+  let matchIndex = 0;
+  return line.replace(/-?\d+(?:\.\d+)?/g, (match) => {
+    const slotIndex = paramIndices.indexOf(matchIndex);
+    matchIndex += 1;
+    if (slotIndex >= 0 && slotIndex < parameters.length) {
+      return parameters[slotIndex];
+    }
+    return match;
+  });
 };
 
 const extractTemplateParamTokens = (
@@ -371,11 +415,7 @@ const sanitizeBacktestOwnedLines = (source: StrategyMap): StrategyMap => ({
     );
     return source.exit
       .filter((rule) => !isBacktestOwnedStrategyLine(rule))
-      .filter(
-        (rule) =>
-          hasBreakoutEntry ||
-          rule.templateCode !== 'exit-breakout-failure',
-      )
+      .filter((rule) => hasBreakoutEntry || rule.templateCode !== 'exit-breakout-failure')
       .map(cloneRule);
   })(),
 });
@@ -783,9 +823,6 @@ export default function StrategyBuilderPage() {
       (option) => option.id === templateCode,
     );
 
-    const matched = (filterTemplateOptionsBySection[section] ?? []).find(
-      (o) => o.id === currentRules[targetIndex].templateCode,
-    );
     currentRules[targetIndex] = {
       ...currentRules[targetIndex],
       expression: trimmed,
@@ -1106,7 +1143,7 @@ export default function StrategyBuilderPage() {
             recommended.scope?.universeMarkets?.length > 0
               ? recommended.scope.universeMarkets
               : [...DEFAULT_UNIVERSE_MARKETS],
-          sectorScope: convertApiSectorScope(recommended.scope?.sectorScope),
+          sectorScope: { majors: [], sectors: [] },
         };
 
         setDataBlocks((prev) => [
@@ -1156,9 +1193,7 @@ export default function StrategyBuilderPage() {
                     (recommended.scope?.universeMarkets?.length ?? 0) > 0
                       ? recommended.scope?.universeMarkets || []
                       : block.universeMarkets,
-                  sectorScope: recommended.scope?.sectorScope
-                    ? convertApiSectorScope(recommended.scope.sectorScope)
-                    : block.sectorScope,
+                  sectorScope: block.sectorScope,
                   buyPriority: recommended.buyPriority
                     ? normalizeBuyPriorityConfig(
                         {
@@ -1175,9 +1210,7 @@ export default function StrategyBuilderPage() {
                       (recommended.scope?.universeMarkets?.length ?? 0) > 0
                         ? recommended.scope?.universeMarkets || []
                         : block.universeMarkets,
-                    sectorScope: recommended.scope?.sectorScope
-                      ? convertApiSectorScope(recommended.scope.sectorScope)
-                      : block.sectorScope,
+                    sectorScope: block.sectorScope,
                   }),
                 }
               : block,
@@ -1199,22 +1232,25 @@ export default function StrategyBuilderPage() {
 
             const newRules: StrategyRuleValue[] = rules.map(
               (aiRule: ChatbotRule, index: number) => {
-                const matchedOption = matchTemplateOption(
-                  {
-                    expression: aiRule.expression,
-                    templateCode: null,
-                  } as unknown as StrategyRuleValue,
-                  options,
-                );
+                const matchedOption = options.find((o) => o.id === aiRule.id);
+
+                let expression = matchedOption?.line || '';
+                if (matchedOption && aiRule.parameters && aiRule.parameters.length > 0) {
+                  expression = injectTemplateParameters(
+                    matchedOption.line,
+                    matchedOption,
+                    aiRule.parameters,
+                  );
+                }
 
                 return {
                   id: `${targetSection}-${matchedOption?.id ?? makeId()}`,
                   section: targetSection,
                   order: index + 1,
                   templateCode: matchedOption?.id ?? null,
-                  expression: aiRule.expression,
+                  expression,
                   params: matchedOption
-                    ? cloneRuleParamsFromExpression(aiRule.expression, matchedOption)
+                    ? cloneRuleParamsFromExpression(expression, matchedOption)
                     : [],
                   enabled: aiRule.enabled,
                 };
@@ -1254,19 +1290,44 @@ export default function StrategyBuilderPage() {
       rulesBySection: {
         universe: rules.universe
           .filter((r) => r.enabled)
-          .map((r) => ({ section: 'universe', expression: r.expression, enabled: r.enabled })),
+          .map((r) => ({
+            section: 'universe',
+            id: r.templateCode || r.id,
+            parameters: (r.params || []).map((p) => String(p.value)),
+            enabled: r.enabled,
+          })),
         entry: rules.entry
           .filter((r) => r.enabled)
-          .map((r) => ({ section: 'entry', expression: r.expression, enabled: r.enabled })),
+          .map((r) => ({
+            section: 'entry',
+            id: r.templateCode || r.id,
+            parameters: (r.params || []).map((p) => String(p.value)),
+            enabled: r.enabled,
+          })),
         regime: rules.regime
           .filter((r) => r.enabled)
-          .map((r) => ({ section: 'regime', expression: r.expression, enabled: r.enabled })),
+          .map((r) => ({
+            section: 'regime',
+            id: r.templateCode || r.id,
+            parameters: (r.params || []).map((p) => String(p.value)),
+            enabled: r.enabled,
+          })),
         sizing: rules.sizing
           .filter((r) => r.enabled)
-          .map((r) => ({ section: 'sizing', expression: r.expression, enabled: r.enabled })),
+          .map((r) => ({
+            section: 'sizing',
+            id: r.templateCode || r.id,
+            parameters: (r.params || []).map((p) => String(p.value)),
+            enabled: r.enabled,
+          })),
         exit: rules.exit
           .filter((r) => r.enabled)
-          .map((r) => ({ section: 'exit', expression: r.expression, enabled: r.enabled })),
+          .map((r) => ({
+            section: 'exit',
+            id: r.templateCode || r.id,
+            parameters: (r.params || []).map((p) => String(p.value)),
+            enabled: r.enabled,
+          })),
       },
     };
 
@@ -1362,6 +1423,7 @@ export default function StrategyBuilderPage() {
         strategyId={selectedDataId ?? undefined}
         strategyContext={currentStrategyContext}
         onApplyStrategy={handleApplyAiStrategy}
+        templateOptions={filterTemplateOptionsBySection}
       />
     </div>
   );
