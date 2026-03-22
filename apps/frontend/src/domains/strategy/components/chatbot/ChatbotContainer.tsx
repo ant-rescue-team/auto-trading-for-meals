@@ -35,13 +35,15 @@ export const ChatbotContainer: React.FC<ChatbotContainerProps> = ({
     clearMessages,
     setLastStrategyId,
     lastStrategyId,
+    updateStreamingMessage,
   } = useChatStore();
 
   const [input, setInput] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const [position, setPosition] = useState({ x: 20, y: 20 });
 
+  const [position, setPosition] = useState({ x: 40, y: 120 });
+  const [modalPosition, setModalPosition] = useState({ x: 40, y: 120 });
   const [isDragging, setIsDragging] = useState(false);
   const dragRef = useRef<{
     startX: number;
@@ -61,32 +63,55 @@ export const ChatbotContainer: React.FC<ChatbotContainerProps> = ({
       setIsPending(true);
       setLastStrategyId(idToUse);
 
-      try {
-        const response = await chatbotApi.sendMessage({
-          purpose: 'START',
-          strategyId: idToUse,
-          strategyContext,
-        });
+      const msgId = Math.random().toString(36).substring(7);
+      addMessage({
+        id: msgId,
+        role: 'assistant',
+        content: '',
+      });
 
-        if (response.success) {
-          addMessage({
-            role: 'assistant',
-            content: response.data.aiMessage,
-            recommendedStrategy: response.data.recommendedStrategy || undefined,
-          });
-        }
+      try {
+        await chatbotApi.sendStreamMessage(
+          {
+            purpose: 'START',
+            strategyId: idToUse,
+            strategyContext,
+          },
+          (text) => {
+            setIsPending(false);
+            updateStreamingMessage(msgId, text, true);
+          },
+          (strategy) => {
+            updateStreamingMessage(msgId, '', true, strategy);
+          },
+          (error) => {
+            console.error('Chatbot Start Error:', error);
+            updateStreamingMessage(
+              msgId,
+              '\n안녕하세요! 통신 연결에 문제가 발생했습니다. 나중에 다시 시도해 주세요.',
+              true,
+            );
+            setIsPending(false);
+          },
+          () => {
+            setIsPending(false);
+            startRequestRef.current = false;
+          },
+        );
       } catch (error) {
         console.error('Chatbot Start Error:', error);
-        addMessage({
-          role: 'assistant',
-          content: '안녕하세요! 통신 연결에 문제가 발생했습니다. 나중에 다시 시도해 주세요.',
-        });
-      } finally {
         setIsPending(false);
         startRequestRef.current = false;
       }
     },
-    [strategyId, strategyContext, addMessage, setIsPending, setLastStrategyId],
+    [
+      strategyId,
+      strategyContext,
+      addMessage,
+      setIsPending,
+      setLastStrategyId,
+      updateStreamingMessage,
+    ],
   );
 
   const handleSend = async () => {
@@ -101,28 +126,40 @@ export const ChatbotContainer: React.FC<ChatbotContainerProps> = ({
     });
 
     setIsPending(true);
-    try {
-      const response = await chatbotApi.sendMessage({
-        purpose: 'TALK',
-        message: userMessage,
-        strategyId: strategyId || 'NONE',
-        strategyContext,
-      });
 
-      if (response.success) {
-        addMessage({
-          role: 'assistant',
-          content: response.data.aiMessage,
-          recommendedStrategy: response.data.recommendedStrategy || undefined,
-        });
-      }
+    const msgId = Math.random().toString(36).substring(7);
+    addMessage({
+      id: msgId,
+      role: 'assistant',
+      content: '',
+    });
+
+    try {
+      await chatbotApi.sendStreamMessage(
+        {
+          purpose: 'TALK',
+          message: userMessage,
+          strategyId: strategyId || 'NONE',
+          strategyContext,
+        },
+        (text) => {
+          setIsPending(false);
+          updateStreamingMessage(msgId, text, true);
+        },
+        (strategy) => {
+          updateStreamingMessage(msgId, '', true, strategy);
+        },
+        (error) => {
+          console.error('Chatbot Send Error:', error);
+          setIsPending(false);
+          updateStreamingMessage(msgId, '\n오류가 발생했습니다. 잠시 후 다시 시도해 주세요.', true);
+        },
+        () => {
+          setIsPending(false);
+        },
+      );
     } catch (error) {
       console.error('Chatbot Send Error:', error);
-      addMessage({
-        role: 'assistant',
-        content: '오류가 발생했습니다. 잠시 후 다시 시도해 주세요.',
-      });
-    } finally {
       setIsPending(false);
     }
   };
@@ -167,6 +204,7 @@ export const ChatbotContainer: React.FC<ChatbotContainerProps> = ({
         setPosition((prev) => {
           if (typeof window !== 'undefined') {
             const clampedX = Math.max(20, Math.min(prev.x, window.innerWidth - 420));
+            // 600px max height + 70px FAB height + 20px padding = 690px
             const clampedY = Math.max(20, Math.min(prev.y, window.innerHeight - 690));
             return { x: clampedX, y: clampedY };
           }
@@ -183,6 +221,13 @@ export const ChatbotContainer: React.FC<ChatbotContainerProps> = ({
       window.removeEventListener('mouseup', handleMouseUp);
     };
   }, [isDragging, isOpen]);
+
+  useEffect(() => {
+    if (!isDragging) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setModalPosition(position);
+    }
+  }, [position, isDragging]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -217,7 +262,7 @@ export const ChatbotContainer: React.FC<ChatbotContainerProps> = ({
     <div className="pointer-events-none fixed inset-0 z-50 overflow-hidden">
       {/* Draggable FAB */}
       <div
-        className="pointer-events-auto absolute cursor-move transition-transform active:scale-95"
+        className="pointer-events-auto absolute transition-transform active:scale-95"
         style={{ right: `${position.x}px`, bottom: `${position.y}px` }}
         onMouseDown={(e) => {
           setIsDragging(true);
@@ -231,8 +276,11 @@ export const ChatbotContainer: React.FC<ChatbotContainerProps> = ({
         }}
       >
         <button
-          onClick={() => {
-            if (dragRef.current?.hasMoved) return;
+          onClick={(e) => {
+            if (dragRef.current?.hasMoved) {
+              e.preventDefault();
+              return;
+            }
             if (!isOpen) {
               if (typeof window !== 'undefined') {
                 const clampedX = Math.max(20, Math.min(position.x, window.innerWidth - 420));
@@ -243,12 +291,12 @@ export const ChatbotContainer: React.FC<ChatbotContainerProps> = ({
             }
             setIsOpen(!isOpen);
           }}
-          className={`flex h-16 w-16 cursor-pointer items-center justify-center rounded-full border border-black bg-[#f5f6fc] transition-all duration-300 hover:shadow-lg ${
+          className={`flex h-16 w-16 cursor-pointer items-center justify-center rounded-full bg-slate-600 shadow-2xl transition-all duration-300 hover:scale-105 hover:shadow-[0_20px_40px_-5px_rgba(0,0,0,0.3)] ${
             isOpen ? 'rotate-90' : 'hover:scale-105'
-          } ${isDragging ? 'scale-110' : ''}`}
+          } ${isDragging ? 'scale-110 shadow-[0_20px_40px_-5px_rgba(0,0,0,0.4)]' : ''}`}
         >
           {isOpen ? (
-            <X className="h-6 w-6 text-slate-700" />
+            <X className="h-6 w-6 text-white" />
           ) : (
             <Image
               src="/babbory.png"
@@ -262,119 +310,118 @@ export const ChatbotContainer: React.FC<ChatbotContainerProps> = ({
       </div>
 
       {/* Chat Modal */}
-      {isOpen && (
-        <div
-          className="shadow-3xl pointer-events-auto absolute flex scale-100 transform flex-col overflow-hidden rounded-2xl border border-[#e0daca] bg-[#f5f2e6] transition-all duration-300"
-          style={{
-            right: `${typeof window !== 'undefined' ? Math.max(20, Math.min(position.x, window.innerWidth - 420)) : position.x}px`,
-            bottom: `${typeof window !== 'undefined' ? Math.max(20, Math.min(position.y + 70, window.innerHeight - 620)) : position.y + 70}px`,
-            width: '400px',
-            maxHeight: '600px',
-            height: 'calc(100vh - 120px)',
-          }}
-        >
-          {/* Header */}
-          <div className="flex items-center justify-between border-b border-[#e0daca] bg-[#ece6cc] px-4 py-3 text-slate-800">
-            <div className="flex items-center gap-2">
-              <Image
-                src="/babbory.png"
-                alt="Babbory"
-                width={24}
-                height={24}
-                className="h-6 w-6 object-contain"
-              />
-              <span className="text-sm font-semibold">Babbory AI 투자 비서</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={clearMessages}
-                className="rounded p-1 transition-colors hover:bg-black/5"
-                title="대화 내역 삭제"
-              >
-                <Trash2 className="h-4 w-4 text-slate-600" />
-              </button>
-              <button
-                onClick={() => setIsOpen(false)}
-                className="rounded p-1 transition-colors hover:bg-black/5"
-                title="닫기"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+      <div
+        className={`pointer-events-auto absolute flex w-[400px] flex-col overflow-hidden rounded-[24px] border border-slate-200 bg-white shadow-[0_8px_30px_rgb(0,0,0,0.12)] transition-all duration-300 ${
+          isOpen
+            ? 'translate-y-0 scale-100 opacity-100'
+            : 'pointer-events-none translate-y-10 scale-95 opacity-0'
+        }`}
+        style={{
+          right: `${modalPosition.x}px`,
+          bottom: `${modalPosition.y + 70}px`,
+          height: 'calc(100vh - 120px)',
+          maxHeight: '720px',
+        }}
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between bg-slate-600 px-5 py-4 text-white">
+          <div className="flex items-center gap-2">
+            <Image
+              src="/babbory.png"
+              alt="Babbory"
+              width={24}
+              height={24}
+              className="h-6 w-6 object-contain"
+            />
+            <span className="text-sm font-semibold">Babbory AI 투자 비서</span>
           </div>
-
-          {/* Messages Area */}
-          <div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto bg-transparent p-4">
-            {messages.map((msg) => (
-              <div key={msg.id} className="space-y-4">
-                <ChatMessage role={msg.role} content={msg.content} />
-                {msg.recommendedStrategy && (
-                  <StrategyPreviewCard
-                    strategy={msg.recommendedStrategy}
-                    templateOptions={templateOptions}
-                    onApply={() => {
-                      onApplyStrategy?.(msg.recommendedStrategy!, 'new');
-                    }}
-                  />
-                )}
-              </div>
-            ))}
-            {isPending && (
-              <div className="flex items-center gap-2 text-slate-400">
-                <div className="flex gap-1">
-                  <span className="animate-bounce">●</span>
-                  <span className="animate-bounce delay-100">●</span>
-                  <span className="animate-bounce delay-200">●</span>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Input Area */}
-          <div className="border-t border-[#e0daca] bg-transparent p-4">
-            <div className="relative flex items-center">
-              <textarea
-                ref={textareaRef}
-                value={input}
-                onChange={(e) => {
-                  setInput(e.target.value);
-                  e.target.style.height = 'auto';
-                  e.target.style.height = `${e.target.scrollHeight}px`;
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    if (input.trim() && !isPending) {
-                      handleSend();
-                      setTimeout(() => {
-                        if (textareaRef.current) {
-                          textareaRef.current.style.height = 'auto';
-                        }
-                      }, 0);
-                    }
-                  }
-                }}
-                placeholder="질문을 입력하세요..."
-                rows={1}
-                className="hide-scrollbar w-full resize-none overflow-y-auto rounded-xl bg-white/80 px-4 py-3 pr-12 text-sm text-slate-800 placeholder-slate-500 transition-all focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-                style={{ maxHeight: '68px', minHeight: '44px' }}
-              />
-              <button
-                onClick={handleSend}
-                disabled={!input.trim() || isPending}
-                className="absolute right-2 rounded-lg p-2 text-indigo-600 transition-all hover:bg-indigo-50 disabled:opacity-30"
-              >
-                <Send className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="mt-2 text-center">
-              <p className="text-[11px] font-medium text-slate-500">
-                모든 투자 결정의 책임은 사용자 본인에게 있습니다.
-              </p>
-            </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={clearMessages}
+              className="rounded-full p-1.5 text-white/80 transition-colors hover:bg-white/10"
+              title="대화 내역 삭제"
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+            <button
+              onClick={() => setIsOpen(false)}
+              className="rounded-full p-1.5 text-white/80 transition-colors hover:bg-white/10"
+              title="닫기"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
         </div>
-      )}
+
+        {/* Messages Area */}
+        <div
+          ref={scrollRef}
+          className="chatbot-scrollbar flex-1 space-y-4 overflow-y-auto bg-slate-50 p-5"
+        >
+          {messages.map((msg, index) => (
+            <div key={msg.id} className="flex flex-col gap-2">
+              <ChatMessage
+                role={msg.role}
+                content={msg.content}
+                isTyping={isPending && index === messages.length - 1}
+              />
+              {msg.recommendedStrategy && (
+                <StrategyPreviewCard
+                  strategy={msg.recommendedStrategy}
+                  templateOptions={templateOptions}
+                  onApply={() => {
+                    onApplyStrategy?.(msg.recommendedStrategy!, 'new');
+                  }}
+                />
+              )}
+            </div>
+          ))}
+        </div>
+
+        {/* Input Area */}
+        <div className="border-t border-slate-100 bg-white p-4">
+          <div className="relative flex items-center">
+            <textarea
+              ref={textareaRef}
+              value={input}
+              onChange={(e) => {
+                setInput(e.target.value);
+                e.target.style.height = 'auto';
+                e.target.style.height = `${e.target.scrollHeight}px`;
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  if (input.trim() && !isPending) {
+                    handleSend();
+                    setTimeout(() => {
+                      if (textareaRef.current) {
+                        textareaRef.current.style.height = 'auto';
+                      }
+                    }, 0);
+                  }
+                }
+              }}
+              placeholder="자유롭게 대화를 시작해 보세요."
+              rows={1}
+              className="hide-scrollbar w-full resize-none overflow-y-auto bg-transparent px-2 py-3 pr-12 text-[15px] text-slate-800 placeholder-slate-400 transition-all focus:ring-0 focus:outline-none"
+              style={{ maxHeight: '68px', minHeight: '44px' }}
+            />
+            <button
+              onClick={handleSend}
+              disabled={!input.trim() || isPending}
+              className="absolute right-1 flex h-10 w-10 items-center justify-center rounded-full text-slate-800 transition-all hover:bg-slate-100 disabled:opacity-30"
+            >
+              <Send className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="mt-2 text-center">
+            <p className="text-[11px] font-medium text-slate-500">
+              모든 투자 결정의 책임은 사용자 본인에게 있습니다.
+            </p>
+          </div>
+        </div>
+      </div>
     </div>
   );
 };

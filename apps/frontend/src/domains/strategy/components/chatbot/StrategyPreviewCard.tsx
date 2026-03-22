@@ -90,10 +90,10 @@ export const StrategyPreviewCard: React.FC<StrategyPreviewCardProps> = ({
   onApply,
 }) => {
   return (
-    <div className="mr-4 ml-11 overflow-hidden rounded-xl border border-indigo-100 bg-white shadow-lg shadow-indigo-50/50">
-      <div className="flex items-center justify-between border-b border-indigo-100 bg-indigo-50/50 px-4 py-3">
-        <h4 className="line-clamp-1 text-sm font-bold text-indigo-900">{strategy.name}</h4>
-        <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-medium text-white">
+    <div className="mr-4 ml-11 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-lg shadow-slate-100/80">
+      <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-4 py-3">
+        <h4 className="line-clamp-1 text-sm font-bold text-slate-800">{strategy.name}</h4>
+        <span className="rounded-full bg-slate-500 px-2 py-0.5 text-[10px] font-medium text-white">
           AI 추천
         </span>
       </div>
@@ -104,46 +104,50 @@ export const StrategyPreviewCard: React.FC<StrategyPreviewCardProps> = ({
         </p>
 
         <div className="flex flex-wrap gap-2 py-1">
-          <div className="flex items-center gap-1.5 rounded-md border border-indigo-100 bg-indigo-50 px-2 py-1 text-[10px] font-bold text-indigo-700">
+          <div className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-100 px-2 py-1 text-[10px] font-bold text-slate-700">
             <span className="text-[9px] opacity-60">시장</span>
             {strategy.scope.universeMarkets.join(', ')}
           </div>
 
           {strategy.buyPriority?.primaryCode && (
-            <div className="flex items-center gap-1.5 rounded-md border border-amber-100 bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-700">
+            <div className="flex items-center gap-1.5 rounded-md border border-stone-200 bg-stone-100 px-2 py-1 text-[10px] font-bold text-stone-700">
               <span className="text-[9px] opacity-60">1순위</span>
-              {strategy.buyPriority.primaryCode
-                .split('-')
-                .map((s) => {
-                  const upper = s.toUpperCase();
-                  if (
-                    ['PBR', 'PER', 'PSR', 'PCR', 'ROE', 'ROA', 'EPS', 'BPS', 'TTM'].includes(upper)
-                  ) {
-                    return upper;
-                  }
-                  return s.charAt(0).toUpperCase() + s.slice(1);
-                })
-                .join(' ')}
+              {strategy.buyPriority.primaryCode === 'per-ttm'
+                ? 'PER'
+                : strategy.buyPriority.primaryCode
+                    .split('-')
+                    .map((s) => {
+                      const upper = s.toUpperCase();
+                      if (
+                        ['PBR', 'PER', 'PSR', 'PCR', 'ROE', 'ROA', 'EPS', 'BPS'].includes(upper)
+                      ) {
+                        return upper;
+                      }
+                      return s.charAt(0).toUpperCase() + s.slice(1);
+                    })
+                    .join(' ')}
               <span className="font-medium opacity-50">
                 ({strategy.buyPriority.primaryDirection === 'DESC' ? '높은 순' : '낮은 순'})
               </span>
             </div>
           )}
           {strategy.buyPriority?.secondaryCode && (
-            <div className="flex items-center gap-1.5 rounded-md border border-orange-100 bg-orange-50 px-2 py-1 text-[10px] font-bold text-orange-700">
+            <div className="flex items-center gap-1.5 rounded-md border border-zinc-200 bg-zinc-100 px-2 py-1 text-[10px] font-bold text-zinc-700">
               <span className="text-[9px] opacity-60">2순위</span>
-              {strategy.buyPriority.secondaryCode
-                .split('-')
-                .map((s) => {
-                  const upper = s.toUpperCase();
-                  if (
-                    ['PBR', 'PER', 'PSR', 'PCR', 'ROE', 'ROA', 'EPS', 'BPS', 'TTM'].includes(upper)
-                  ) {
-                    return upper;
-                  }
-                  return s.charAt(0).toUpperCase() + s.slice(1);
-                })
-                .join(' ')}
+              {strategy.buyPriority.secondaryCode === 'per-ttm'
+                ? 'PER'
+                : strategy.buyPriority.secondaryCode
+                    .split('-')
+                    .map((s) => {
+                      const upper = s.toUpperCase();
+                      if (
+                        ['PBR', 'PER', 'PSR', 'PCR', 'ROE', 'ROA', 'EPS', 'BPS'].includes(upper)
+                      ) {
+                        return upper;
+                      }
+                      return s.charAt(0).toUpperCase() + s.slice(1);
+                    })
+                    .join(' ')}
               <span className="font-medium opacity-50">
                 ({strategy.buyPriority.secondaryDirection === 'DESC' ? '높은 순' : '낮은 순'})
               </span>
@@ -209,7 +213,7 @@ export const StrategyPreviewCard: React.FC<StrategyPreviewCardProps> = ({
 
         <button
           onClick={onApply}
-          className="mt-2 flex w-full transform items-center justify-center gap-2 rounded-lg bg-indigo-600 py-2.5 text-xs font-bold text-white shadow-md shadow-indigo-100 transition-all hover:bg-indigo-700 active:scale-[0.98]"
+          className="mt-2 flex w-full transform items-center justify-center gap-2 rounded-full bg-slate-600 py-2.5 text-xs font-bold text-white shadow-md shadow-slate-200 transition-all hover:bg-slate-700 active:scale-[0.98]"
         >
           전략 적용하기
           <ArrowRight className="h-3.5 w-3.5" />

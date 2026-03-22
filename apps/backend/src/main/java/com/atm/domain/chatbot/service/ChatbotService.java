@@ -22,6 +22,8 @@ import java.util.Scanner;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import reactor.core.publisher.Flux;
+import org.springframework.http.codec.ServerSentEvent;
 
 @Slf4j
 @Service
@@ -69,6 +71,30 @@ public class ChatbotService {
             return handleTalk(context, request);
         } else {
             throw new BusinessException(ChatbotErrorCode.INVALID_PURPOSE_TYPE);
+        }
+    }
+
+    public Flux<ServerSentEvent<String>> handleStreamChat(Long userId, ChatbotRequest request) {
+        if (userId == null) {
+            log.warn("ChatbotService 호출 시 userId가 null입니다. 토큰 만료 갱신 시 발생하는 정상적인 현상입니다.");
+            return Flux.error(new BusinessException(ChatbotErrorCode.UNAUTHORIZED_USER));
+        }
+
+        String purpose = request.getPurpose();
+        String strategyId = request.getStrategyId();
+
+        ChatbotContext context = sessionManager.getOrCreateContext(userId, strategyId);
+
+        if ("START".equalsIgnoreCase(purpose)) {
+            ChatbotResponse response = handleStart(context, userId, request);
+            return Flux.just(ServerSentEvent.<String>builder()
+                    .event("message")
+                    .data(response.getAiMessage())
+                    .build());
+        } else if ("TALK".equalsIgnoreCase(purpose)) {
+            return handleStreamTalk(context, request);
+        } else {
+            return Flux.error(new BusinessException(ChatbotErrorCode.INVALID_PURPOSE_TYPE));
         }
     }
 
@@ -150,6 +176,70 @@ public class ChatbotService {
                     .build();
         }
         return ChatbotResponse.of(cleanMessage);
+    }
+
+    private Flux<ServerSentEvent<String>> handleStreamTalk(ChatbotContext context, ChatbotRequest request) {
+        String userMessage = request.getMessage();
+        if (userMessage == null || userMessage.trim().isEmpty()) {
+            return Flux.error(new BusinessException(ChatbotErrorCode.MISSING_MESSAGE));
+        }
+
+        context.addMessage("USER", userMessage);
+
+        String conversationHistory = context.getHistory().stream()
+                .map(msg -> msg.getRole() + ": " + msg.getContent())
+                .collect(Collectors.joining("\n"));
+
+        String systemInstruction = serviceGuide + "\n\n" + strategyExamples;
+
+        String contextStr = (request.getStrategyContext() != null && !request.getStrategyContext().trim().isEmpty())
+                ? "\n\n[현재 선택된 사용자 전략 정보]\n" + request.getStrategyContext()
+                : "";
+
+        String augmentedPrompt = String.format(
+                "%s\n\n이전 대화 기록:\n%s%s\n\n현재 유저의 질문: %s",
+                systemInstruction, conversationHistory, contextStr, userMessage);
+
+        StringBuilder fullResponseBuilder = new StringBuilder();
+
+        return chatClient.prompt()
+                .messages(new UserMessage(augmentedPrompt))
+                .stream()
+                .content()
+                .doOnNext(fullResponseBuilder::append)
+                .map(content -> ServerSentEvent.<String>builder()
+                        .event("message")
+                        .data(content.replace("\n", "\\n")) // SSE 다중 줄바꿈 이슈 방지
+                        .build())
+                .concatWith(Flux.defer(() -> {
+                    String fullResponse = fullResponseBuilder.toString();
+                    ChatbotResponse.RecommendedStrategy recommendedStrategy = extractRecommendedStrategy(fullResponse);
+                    String cleanMessage = removeJsonBlock(fullResponse).trim();
+
+                    context.addMessage("ASSISTANT", cleanMessage);
+                    sessionManager.saveContext(context);
+
+                    if (recommendedStrategy != null) {
+                        try {
+                            String strategyJson = objectMapper.writeValueAsString(recommendedStrategy);
+                            return Flux.just(ServerSentEvent.<String>builder()
+                                    .event("strategy")
+                                    .data(strategyJson)
+                                    .build());
+                        } catch (Exception e) {
+                            log.warn("Failed to serialize strategy for SSE", e);
+                            return Flux.empty();
+                        }
+                    }
+                    return Flux.empty();
+                }))
+                .onErrorResume(e -> {
+                    log.error("Gemini AI API Stream Error: {}", e.getMessage(), e);
+                    return Flux.just(ServerSentEvent.<String>builder()
+                            .event("error")
+                            .data("에러가 발생했습니다.")
+                            .build());
+                });
     }
 
     private String readResource(Resource resource, String fileName) {

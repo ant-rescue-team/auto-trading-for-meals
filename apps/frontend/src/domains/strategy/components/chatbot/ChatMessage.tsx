@@ -5,14 +5,75 @@ import Image from 'next/image';
 interface ChatMessageProps {
   role: 'user' | 'assistant';
   content: string;
+  isTyping?: boolean;
 }
 
-export const ChatMessage: React.FC<ChatMessageProps> = ({ role, content }) => {
+export const ChatMessage: React.FC<ChatMessageProps> = ({ role, content, isTyping }) => {
   const isAssistant = role === 'assistant';
+  const [displayedText, setDisplayedText] = React.useState('');
+
+  React.useEffect(() => {
+    if (!isAssistant) {
+      setDisplayedText(content);
+      return;
+    }
+
+    if (content.length < displayedText.length) {
+      setDisplayedText(content);
+      return;
+    }
+
+    if (displayedText.length === content.length) return;
+
+    const interval = setInterval(() => {
+      setDisplayedText((prev) => {
+        if (prev.length >= content.length) {
+          clearInterval(interval);
+          return prev;
+        }
+        return content.substring(0, prev.length + 2);
+      });
+    }, 20);
+
+    return () => clearInterval(interval);
+  }, [content, isAssistant, displayedText.length]);
 
   // Function to render markdown-like styles (simple version for 💡/🛠️ and bold)
   const renderContent = (text: string) => {
-    return text.split('\n').map((line, i) => {
+    const cleanText = text.replace(/```json[\s\S]*?(```|$)/gi, '').trim();
+    if (!cleanText && isTyping) {
+      return (
+        <div className="flex h-5 items-center gap-1.5 px-1 py-1">
+          <style>{`
+            @keyframes my-bounce {
+              0%, 100% { transform: translateY(0); }
+              50% { transform: translateY(-6px); }
+            }
+          `}</style>
+          <span
+            className="h-1.5 w-1.5 rounded-full bg-slate-400"
+            style={{ animation: 'my-bounce 0.8s infinite ease-in-out both' }}
+          ></span>
+          <span
+            className="h-1.5 w-1.5 rounded-full bg-slate-400"
+            style={{
+              animation: 'my-bounce 0.8s infinite ease-in-out both',
+              animationDelay: '-0.15s',
+            }}
+          ></span>
+          <span
+            className="h-1.5 w-1.5 rounded-full bg-slate-400"
+            style={{
+              animation: 'my-bounce 0.8s infinite ease-in-out both',
+              animationDelay: '-0.3s',
+            }}
+          ></span>
+        </div>
+      );
+    }
+    if (!cleanText) return null;
+
+    return cleanText.split('\n').map((line, i) => {
       // Bold (using **bold**)
       if (line.includes('**')) {
         const parts = line.split('**');
@@ -62,7 +123,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({ role, content }) => {
     <div className={`flex w-full gap-3 ${isAssistant ? '' : 'flex-row-reverse'}`}>
       <div
         className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
-          isAssistant ? 'bg-[#dfd9bf]' : 'bg-[#b8b093]'
+          isAssistant ? 'border border-slate-200 bg-white' : 'bg-slate-600'
         }`}
       >
         {isAssistant ? (
@@ -80,13 +141,13 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({ role, content }) => {
 
       <div className={`flex max-w-[80%] flex-col ${isAssistant ? 'items-start' : 'items-end'}`}>
         <div
-          className={`rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
+          className={`px-4 py-2.5 text-sm leading-relaxed ${
             isAssistant
-              ? 'rounded-tl-none border border-[#d8d2b8] bg-[#fcfaf2] text-slate-700 shadow-sm'
-              : 'rounded-tr-none bg-[#8a8064] text-white shadow-sm'
+              ? 'rounded-2xl rounded-tl-[4px] bg-slate-100 text-slate-800'
+              : 'rounded-2xl rounded-tr-[4px] bg-slate-600 text-white shadow-sm'
           }`}
         >
-          {renderContent(content)}
+          {renderContent(isAssistant ? displayedText : content)}
         </div>
       </div>
     </div>

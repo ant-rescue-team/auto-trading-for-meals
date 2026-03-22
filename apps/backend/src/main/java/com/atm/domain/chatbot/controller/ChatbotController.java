@@ -24,4 +24,12 @@ public class ChatbotController {
         ChatbotResponse response = chatbotService.handleChat(userId, request);
         return ApiResponse.success(response);
     }
+
+    @PostMapping(value = "/stream", produces = org.springframework.http.MediaType.TEXT_EVENT_STREAM_VALUE)
+    public reactor.core.publisher.Flux<org.springframework.http.codec.ServerSentEvent<String>> streamChat(
+            @AuthenticationPrincipal Long userId,
+            @RequestBody @Valid ChatbotRequest request) {
+
+        return chatbotService.handleStreamChat(userId, request);
+    }
 }

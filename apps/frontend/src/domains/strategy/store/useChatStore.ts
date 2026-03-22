@@ -18,11 +18,17 @@ interface ChatState {
   lastStrategyId: string | null;
 
   // Actions
-  addMessage: (message: Omit<ChatMessage, 'id' | 'timestamp'>) => void;
+  addMessage: (message: Omit<ChatMessage, 'id' | 'timestamp'> & { id?: string }) => void;
   setIsOpen: (isOpen: boolean) => void;
   setIsPending: (isPending: boolean) => void;
   setLastStrategyId: (id: string | null) => void;
   clearMessages: () => void;
+  updateStreamingMessage: (
+    id: string,
+    newContent: string,
+    isAppend?: boolean,
+    strategy?: RecommendedStrategy,
+  ) => void;
 }
 
 export const useChatStore = create<ChatState>()(
@@ -38,9 +44,9 @@ export const useChatStore = create<ChatState>()(
           messages: [
             ...state.messages,
             {
-              ...message,
-              id: Math.random().toString(36).substring(7),
+              id: message.id || Math.random().toString(36).substring(7),
               timestamp: Date.now(),
+              ...message,
             },
           ],
         })),
@@ -49,6 +55,20 @@ export const useChatStore = create<ChatState>()(
       setIsPending: (isPending) => set({ isPending }),
       setLastStrategyId: (lastStrategyId) => set({ lastStrategyId }),
       clearMessages: () => set({ messages: [] }),
+      updateStreamingMessage: (id, newContent, isAppend = true, strategy) =>
+        set((state) => ({
+          messages: state.messages.map((msg) => {
+            if (msg.id === id) {
+              const updatedContent = isAppend ? msg.content + newContent : newContent;
+              return {
+                ...msg,
+                content: updatedContent,
+                recommendedStrategy: strategy ?? msg.recommendedStrategy,
+              };
+            }
+            return msg;
+          }),
+        })),
     }),
     {
       name: 'atm-chat-storage', // 영구 저장을 위한 키
