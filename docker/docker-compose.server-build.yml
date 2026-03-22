@@ -23,7 +23,9 @@ services:
 
   # 2. PostgreSQL Database
   postgres:
-    image: postgres:15
+    build:
+      context: ./postgres
+      dockerfile: Dockerfile
     container_name: postgres
     env_file:
       - ./jenkins/envs/docker/.env
