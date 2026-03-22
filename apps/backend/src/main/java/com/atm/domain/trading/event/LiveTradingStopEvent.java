@@ -12,7 +12,7 @@ package com.atm.domain.trading.event;
  * @param sessionId  중단된 세션 ID
  * @param strategyId 전략 ID
  * @param tradingMode PAPER | LIVE
- * @param stopType   MARKET | SEQUENTIAL
+ * @param stopType   MARKET | KEEP
  */
 public record LiveTradingStopEvent(
         Long   userId,

@@ -1,11 +1,14 @@
 package com.atm.domain.broker.controller;
 
+import com.atm.domain.auth.exception.AuthErrorCode;
 import com.atm.domain.broker.dto.request.BrokerKeyRegisterRequest;
 import com.atm.domain.broker.dto.response.BrokerHoldingResponse;
 import com.atm.domain.broker.dto.response.BrokerKeyStatusResponse;
 import com.atm.domain.broker.dto.response.BrokerTradeResponse;
+import com.atm.domain.broker.enums.TradingMode;
 import com.atm.domain.broker.service.BrokerService;
 import com.atm.global.dto.ApiResponse;
+import com.atm.global.exception.BusinessException;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -30,7 +33,8 @@ public class BrokerController {
     public ApiResponse<Void> registerKey(
             @AuthenticationPrincipal Long userId,
             @Valid @RequestBody BrokerKeyRegisterRequest request) {
-        brokerService.registerKey(userId, request);
+        Long authUserId = requireUserId(userId);
+        brokerService.registerKey(authUserId, request);
         return ApiResponse.success(null);
     }
 
@@ -41,8 +45,9 @@ public class BrokerController {
     @DeleteMapping("/keys")
     public ApiResponse<Void> deleteKey(
             @AuthenticationPrincipal Long userId,
-            @RequestParam String tradingMode) {
-        brokerService.deleteKey(userId, tradingMode);
+            @RequestParam TradingMode tradingMode) {
+        Long authUserId = requireUserId(userId);
+        brokerService.deleteKey(authUserId, tradingMode);
         return ApiResponse.success(null);
     }
 
@@ -53,8 +58,9 @@ public class BrokerController {
     @GetMapping("/keys/status")
     public ApiResponse<BrokerKeyStatusResponse> getKeyStatus(
             @AuthenticationPrincipal Long userId,
-            @RequestParam String tradingMode) {
-        return ApiResponse.success(brokerService.getStatus(userId, tradingMode));
+            @RequestParam TradingMode tradingMode) {
+        Long authUserId = requireUserId(userId);
+        return ApiResponse.success(brokerService.getStatus(authUserId, tradingMode));
     }
 
     /**
@@ -64,8 +70,9 @@ public class BrokerController {
     @GetMapping("/account/balance")
     public ApiResponse<com.atm.domain.broker.dto.response.BrokerAccountBalanceResponse> getAccountBalance(
             @AuthenticationPrincipal Long userId,
-            @RequestParam String tradingMode) {
-        return ApiResponse.success(brokerService.getAccountBalance(userId, tradingMode));
+            @RequestParam TradingMode tradingMode) {
+        Long authUserId = requireUserId(userId);
+        return ApiResponse.success(brokerService.getAccountBalance(authUserId, tradingMode));
     }
 
     /**
@@ -75,8 +82,9 @@ public class BrokerController {
     @GetMapping("/account/summary")
     public ApiResponse<com.atm.domain.broker.dto.response.BrokerBalanceSummaryResponse> getBalanceSummary(
             @AuthenticationPrincipal Long userId,
-            @RequestParam String tradingMode) {
-        return ApiResponse.success(brokerService.getBalanceSummary(userId, tradingMode));
+            @RequestParam TradingMode tradingMode) {
+        Long authUserId = requireUserId(userId);
+        return ApiResponse.success(brokerService.getBalanceSummary(authUserId, tradingMode));
     }
 
     /**
@@ -86,8 +94,9 @@ public class BrokerController {
     @GetMapping("/holdings")
     public ApiResponse<List<BrokerHoldingResponse>> getHoldings(
             @AuthenticationPrincipal Long userId,
-            @RequestParam String tradingMode) {
-        return ApiResponse.success(brokerService.getHoldings(userId, tradingMode));
+            @RequestParam TradingMode tradingMode) {
+        Long authUserId = requireUserId(userId);
+        return ApiResponse.success(brokerService.getHoldings(authUserId, tradingMode));
     }
 
     /**
@@ -97,16 +106,17 @@ public class BrokerController {
     @GetMapping("/trades")
     public ApiResponse<List<BrokerTradeResponse>> getTrades(
             @AuthenticationPrincipal Long userId,
-            @RequestParam String tradingMode,
+            @RequestParam TradingMode tradingMode,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate) {
-        return ApiResponse.success(brokerService.getTrades(userId, tradingMode, fromDate));
+        Long authUserId = requireUserId(userId);
+        return ApiResponse.success(brokerService.getTrades(authUserId, tradingMode, fromDate));
     }
 
     @GetMapping("/debug/balance")
     public org.springframework.http.ResponseEntity<?> debugBalance() {
         try {
             Long userId = 1L; // You might need to change this to the real User ID if needed, 1L usually works for the first local user
-            return org.springframework.http.ResponseEntity.ok(brokerService.getAccountBalance(userId, "PAPER"));
+            return org.springframework.http.ResponseEntity.ok(brokerService.getAccountBalance(userId, TradingMode.PAPER));
         } catch (Exception e) {
             String errorDetails = "Class: " + e.getClass().getName() + " | Message: " + e.getMessage();
             try {
@@ -122,5 +132,12 @@ public class BrokerController {
             } catch (Exception ignored) {}
             return org.springframework.http.ResponseEntity.status(500).body(errorDetails);
         }
+    }
+
+    private Long requireUserId(Long userId) {
+        if (userId == null) {
+            throw new BusinessException(AuthErrorCode.AUTHENTICATION_REQUIRED);
+        }
+        return userId;
     }
 }

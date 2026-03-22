@@ -9,6 +9,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 import org.springframework.web.servlet.HandlerMapping;
 
 import java.util.Set;
@@ -60,6 +61,16 @@ public class GlobalExceptionHandler {
             org.springframework.web.context.request.async.AsyncRequestNotUsableException e) {
         log.debug("Client disconnected during async request: {}", e.getMessage());
         return null; // Return null to indicate no response body, Spring will handle the status
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<?> handleNoResourceFoundException(NoResourceFoundException e, HttpServletRequest request) {
+        if (isSseRequest(request)) {
+            return ResponseEntity.notFound().build();
+        }
+        log.warn("No static resource. uri={}", request.getRequestURI());
+        return ResponseEntity.status(404)
+                .body(ApiResponse.error("HTTP-404", "Not Found"));
     }
 
     @ExceptionHandler(Exception.class)

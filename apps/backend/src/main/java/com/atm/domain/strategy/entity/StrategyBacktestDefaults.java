@@ -30,6 +30,9 @@ public class StrategyBacktestDefaults extends BaseTimeEntity {
     @Column(name = "end_date", nullable = false, length = 20)
     private String endDate;
 
+    @Column(name = "backtest_range_mode", nullable = false, length = 20)
+    private String backtestRangeMode;
+
     @Column(nullable = false, length = 20)
     private String fee;
 
@@ -50,6 +53,7 @@ public class StrategyBacktestDefaults extends BaseTimeEntity {
             User user,
             String startDate,
             String endDate,
+            String backtestRangeMode,
             String fee,
             String slippage,
             String capital,
@@ -59,6 +63,7 @@ public class StrategyBacktestDefaults extends BaseTimeEntity {
         this.user = user;
         this.startDate = startDate;
         this.endDate = endDate;
+        this.backtestRangeMode = backtestRangeMode;
         this.fee = fee;
         this.slippage = slippage;
         this.capital = capital;
@@ -69,6 +74,7 @@ public class StrategyBacktestDefaults extends BaseTimeEntity {
     public void update(
             String startDate,
             String endDate,
+            String backtestRangeMode,
             String fee,
             String slippage,
             String capital,
@@ -77,6 +83,7 @@ public class StrategyBacktestDefaults extends BaseTimeEntity {
     ) {
         this.startDate = startDate;
         this.endDate = endDate;
+        this.backtestRangeMode = backtestRangeMode;
         this.fee = fee;
         this.slippage = slippage;
         this.capital = capital;

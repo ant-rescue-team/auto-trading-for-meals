@@ -46,6 +46,9 @@ public class AesEncryptor {
 
     public String encrypt(String plainText) {
         if (plainText == null) return null;
+        if (secretKey == null) {
+            throw new IllegalStateException("ENCRYPTION_MASTER_KEY is not configured.");
+        }
         try {
             byte[] iv = new byte[GCM_IV_LENGTH];
             secureRandom.nextBytes(iv);
@@ -60,12 +63,15 @@ public class AesEncryptor {
             byteBuffer.put(encrypted);
             return Base64.getEncoder().encodeToString(byteBuffer.array());
         } catch (Exception e) {
-            throw new RuntimeException("Encryption failed", e);
+            throw new RuntimeException("Encryption failed. Check ENCRYPTION_MASTER_KEY consistency.", e);
         }
     }
 
     public String decrypt(String cipherText) {
         if (cipherText == null) return null;
+        if (secretKey == null) {
+            throw new IllegalStateException("ENCRYPTION_MASTER_KEY is not configured.");
+        }
         try {
             byte[] decoded = Base64.getDecoder().decode(cipherText);
             ByteBuffer byteBuffer = ByteBuffer.wrap(decoded);
@@ -80,7 +86,7 @@ public class AesEncryptor {
             byte[] decrypted = cipher.doFinal(encrypted);
             return new String(decrypted, java.nio.charset.StandardCharsets.UTF_8);
         } catch (Exception e) {
-            throw new RuntimeException("Decryption failed", e);
+            throw new RuntimeException("Decryption failed. ENCRYPTION_MASTER_KEY may be changed.", e);
         }
     }
 }

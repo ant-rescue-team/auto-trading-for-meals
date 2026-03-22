@@ -3,6 +3,7 @@ package com.atm.domain.strategy.service;
 import com.atm.domain.strategy.dto.response.StrategyBacktestEventsResponse;
 import com.atm.domain.strategy.dto.response.StrategyBacktestOverviewResponse;
 import com.atm.domain.strategy.dto.response.StrategyBacktestReturnsResponse;
+import com.atm.domain.strategy.dto.response.StrategyLatestBacktestSummaryResponse;
 import com.atm.domain.strategy.entity.StrategyBacktest;
 import com.atm.domain.strategy.entity.StrategyBacktestEvent;
 import com.atm.domain.strategy.entity.StrategyBacktestEventPosition;
@@ -19,6 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,6 +44,7 @@ public class StrategyBacktestQueryService {
                         .totalReturn(orZero(backtest.getTotalReturn()))
                         .cagr(orZero(backtest.getCagr()))
                         .mdd(orZero(backtest.getMdd()))
+                        .winRate(orZero(backtest.getWinRate()))
                         .principal(orZero(backtest.getPrincipal()))
                         .profit(orZero(backtest.getProfit()))
                         .totalAsset(orZero(backtest.getTotalAsset()))
@@ -53,6 +56,32 @@ public class StrategyBacktestQueryService {
                                 .build())
                         .toList())
                 .build();
+    }
+
+    public List<StrategyLatestBacktestSummaryResponse> getLatestSummaries(Long userId, List<Long> strategyIds) {
+        if (userId == null || strategyIds == null || strategyIds.isEmpty()) {
+            return List.of();
+        }
+
+        List<StrategyLatestBacktestSummaryResponse> summaries = new ArrayList<>();
+        for (Long strategyId : strategyIds.stream().distinct().toList()) {
+            if (strategyId == null) {
+                continue;
+            }
+
+            strategyBacktestRepository
+                    .findTopByUserIdAndStrategyDraftIdAndStatusOrderByRequestedAtDesc(userId, strategyId, "COMPLETED")
+                    .ifPresent(backtest -> summaries.add(new StrategyLatestBacktestSummaryResponse(
+                            strategyId,
+                            backtest.getPublicId(),
+                            backtest.getRequestedAt() != null ? backtest.getRequestedAt().toString() : null,
+                            backtest.getFinishedAt() != null ? backtest.getFinishedAt().toString() : null,
+                            backtest.getCagr(),
+                            backtest.getMdd(),
+                            backtest.getWinRate()
+                    )));
+        }
+        return summaries;
     }
 
     public StrategyBacktestReturnsResponse getReturns(String backtestId, LocalDate from, LocalDate to) {

@@ -72,6 +72,9 @@ public class StrategyBacktest extends BaseTimeEntity {
     @Column(name = "mdd")
     private Double mdd;
 
+    @Column(name = "win_rate")
+    private Double winRate;
+
     @Column(name = "principal")
     private Long principal;
 
@@ -134,6 +137,7 @@ public class StrategyBacktest extends BaseTimeEntity {
         this.totalReturn = 0.0;
         this.cagr = 0.0;
         this.mdd = 0.0;
+        this.winRate = 0.0;
         this.principal = this.capital;
         this.profit = 0L;
         this.totalAsset = this.capital;
@@ -145,6 +149,7 @@ public class StrategyBacktest extends BaseTimeEntity {
             Double totalReturn,
             Double cagr,
             Double mdd,
+            Double winRate,
             Long profit,
             Long totalAsset,
             OffsetDateTime finishedAt
@@ -154,6 +159,7 @@ public class StrategyBacktest extends BaseTimeEntity {
         this.totalReturn = totalReturn;
         this.cagr = cagr;
         this.mdd = mdd;
+        this.winRate = winRate;
         this.principal = this.capital;
         this.profit = profit;
         this.totalAsset = totalAsset;
@@ -166,6 +172,7 @@ public class StrategyBacktest extends BaseTimeEntity {
         this.totalReturn = 0.0;
         this.cagr = 0.0;
         this.mdd = 0.0;
+        this.winRate = 0.0;
         this.principal = this.capital;
         this.profit = 0L;
         this.totalAsset = this.capital;

@@ -7,6 +7,7 @@ import com.atm.domain.auth.jwt.JwtTokenProvider;
 import com.atm.domain.auth.repository.PendingUserRepository;
 import com.atm.domain.user.entity.User;
 import com.atm.domain.user.exception.UserErrorCode;
+import com.atm.domain.user.repository.UserRepository;
 import com.atm.domain.user.service.UserService;
 import com.atm.global.exception.BusinessException;
 import jakarta.servlet.http.Cookie;
@@ -24,6 +25,7 @@ public class AuthService {
     private final RefreshTokenService refreshTokenService;
     private final PendingUserRepository pendingUserRepository;
     private final UserService userService;
+    private final UserRepository userRepository;
 
     @Transactional
     public String completeSignup(SignupRequest request, HttpServletResponse response) {
@@ -67,20 +69,29 @@ public class AuthService {
     }
 
     // 쿠키에서 Refresh Token을 꺼내 검증 후 새 Access Token 반환
-    public String refreshAccessToken(HttpServletRequest request) {
+    public String refreshAccessToken(HttpServletRequest request, HttpServletResponse response) {
         String refreshToken = extractRefreshTokenFromCookie(request);
 
         // 토큰이 없거나, 유효하지 않거나, REFRESH 타입이 아니면 예외 발생
         if (refreshToken == null || !jwtTokenProvider.validateToken(refreshToken)
                 || !jwtTokenProvider.isRefreshToken(refreshToken)) {
+            clearRefreshCookie(response);
             throw new BusinessException(AuthErrorCode.INVALID_REFRESH_TOKEN);
         }
 
         Long userId = jwtTokenProvider.getUserIdFromToken(refreshToken);
 
+        // 토큰은 있지만 DB에 유저가 없으면 세션을 정리하고 재로그인 유도
+        if (!userRepository.existsById(userId)) {
+            refreshTokenService.delete(userId);
+            clearRefreshCookie(response);
+            throw new BusinessException(AuthErrorCode.AUTHENTICATION_REQUIRED);
+        }
+
         // Redis에 저장된 토큰과 비교
         String storedToken = refreshTokenService.get(userId);
         if (storedToken == null || !storedToken.equals(refreshToken)) {
+            clearRefreshCookie(response);
             throw new BusinessException(AuthErrorCode.REFRESH_TOKEN_MISMATCH);
         }
 
@@ -90,7 +101,10 @@ public class AuthService {
     // Redis와 쿠키에서 Refresh Token 제거
     public void logout(Long userId, HttpServletResponse response) {
         refreshTokenService.delete(userId);
+        clearRefreshCookie(response);
+    }
 
+    private void clearRefreshCookie(HttpServletResponse response) {
         Cookie cookie = new Cookie("refresh_token", null);
         cookie.setHttpOnly(true);
         cookie.setPath("/");

@@ -1,6 +1,7 @@
 package com.atm.domain.strategy.dto.request;
 
 import com.atm.domain.strategy.dto.StrategyRebalanceCycle;
+import com.atm.domain.strategy.dto.StrategyBacktestRangeMode;
 import lombok.Builder;
 import lombok.Value;
 
@@ -17,4 +18,5 @@ public class StrategyBacktestRunRequest {
     Long capital;
     StrategyRebalanceCycle rebalanceCycle;
     Integer maxHoldings;
+    StrategyBacktestRangeMode backtestRangeMode;
 }

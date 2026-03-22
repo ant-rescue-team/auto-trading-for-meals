@@ -6,6 +6,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 public record KisCcldOutput1(
         @JsonProperty("ord_dt")          String orderDate,
         @JsonProperty("ord_tmd")         String orderTime,
+        @JsonProperty("odno")            String orderNo,
         @JsonProperty("pdno")            String symbolCode,
         @JsonProperty("prdt_name")       String symbolName,
         @JsonProperty("sll_buy_dvsn_cd") String sideCode,       // 01=SELL, 02=BUY

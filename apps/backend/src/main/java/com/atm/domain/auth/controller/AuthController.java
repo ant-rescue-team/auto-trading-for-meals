@@ -30,8 +30,8 @@ public class AuthController {
     }
 
     @PostMapping("/refresh")
-    public ApiResponse<TokenResponse> refreshAccessToken(HttpServletRequest request) {
-        String newAccessToken = authService.refreshAccessToken(request);
+    public ApiResponse<TokenResponse> refreshAccessToken(HttpServletRequest request, HttpServletResponse response) {
+        String newAccessToken = authService.refreshAccessToken(request, response);
         return ApiResponse.success(new TokenResponse(newAccessToken));
     }
 

@@ -1,4 +1,5 @@
 import {
+  BacktestRangeMode,
   BacktestState,
   BatchBacktestParams,
   StrategyDraftJson,
@@ -47,6 +48,16 @@ const normalizeRebalanceCycle = (value: string): BatchBacktestParams['rebalanceC
   }
 };
 
+const normalizeBacktestRangeMode = (value: string): BacktestRangeMode => {
+  switch (value?.trim().toUpperCase()) {
+    case 'ONE_YEAR':
+      return 'ONE_YEAR';
+    case 'TO_TODAY':
+    default:
+      return 'TO_TODAY';
+  }
+};
+
 export type StrategyUiState = {
   dataBlocks: DataBlock[];
   strategies: Record<string, StrategyMap>;
@@ -77,6 +88,7 @@ export const DEFAULT_STRATEGY_WORKSPACE: StrategyWorkspaceJson = {
   backtestDefaults: {
     startDate: '2015-01-01',
     endDate: '2026-03-01',
+    backtestRangeMode: 'TO_TODAY',
     fee: '0.1%',
     slippage: '0.05%',
     capital: '50000000',
@@ -256,6 +268,7 @@ export const fromStrategyWorkspaceJson = (workspace: StrategyWorkspaceJson): Str
         ...workspace.backtestDefaults,
         startDate: normalizeStartDate(workspace.backtestDefaults.startDate),
         endDate: normalizeStartDate(workspace.backtestDefaults.endDate),
+        backtestRangeMode: normalizeBacktestRangeMode(workspace.backtestDefaults.backtestRangeMode),
         rebalanceCycle: normalizeRebalanceCycle(workspace.backtestDefaults.rebalanceCycle),
       },
     };
@@ -277,6 +290,7 @@ export const fromStrategyWorkspaceJson = (workspace: StrategyWorkspaceJson): Str
       ...workspace.backtestDefaults,
       startDate: normalizeStartDate(workspace.backtestDefaults.startDate),
       endDate: normalizeStartDate(workspace.backtestDefaults.endDate),
+      backtestRangeMode: normalizeBacktestRangeMode(workspace.backtestDefaults.backtestRangeMode),
       rebalanceCycle: normalizeRebalanceCycle(workspace.backtestDefaults.rebalanceCycle),
     },
   };

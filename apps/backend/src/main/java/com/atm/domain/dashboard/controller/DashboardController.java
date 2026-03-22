@@ -1,5 +1,6 @@
 package com.atm.domain.dashboard.controller;
 
+import com.atm.domain.broker.enums.TradingMode;
 import com.atm.domain.dashboard.dto.response.DashboardAccountSummaryResponse;
 import com.atm.domain.dashboard.service.DashboardService;
 import com.atm.global.dto.ApiResponse;
@@ -63,7 +64,7 @@ public class DashboardController {
     @GetMapping("/account-summary")
     public ApiResponse<DashboardAccountSummaryResponse> getAccountSummary(
             @AuthenticationPrincipal Long userId,
-            @RequestParam(defaultValue = "PAPER") String tradingMode) {
+            @RequestParam(defaultValue = "PAPER") TradingMode tradingMode) {
 
         return ApiResponse.success(dashboardService.getAccountSummary(userId, tradingMode));
     }

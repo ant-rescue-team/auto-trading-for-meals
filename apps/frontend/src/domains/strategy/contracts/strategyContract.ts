@@ -17,9 +17,12 @@ export type RebalanceCycle =
   | 'BIMONTHLY'
   | 'QUARTERLY';
 
+export type BacktestRangeMode = 'ONE_YEAR' | 'TO_TODAY';
+
 export type BatchBacktestParams = {
   startDate: string;
   endDate: string;
+  backtestRangeMode: BacktestRangeMode;
   fee: string;
   slippage: string;
   capital: string;
@@ -35,6 +38,7 @@ export type BacktestRunParams = {
   capital: number;
   rebalanceCycle: RebalanceCycle;
   maxHoldings: number;
+  backtestRangeMode: BacktestRangeMode;
 };
 
 export type StrategyBacktestTiming = {

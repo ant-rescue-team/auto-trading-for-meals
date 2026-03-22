@@ -4,6 +4,7 @@ import com.atm.domain.strategy.entity.StrategyBacktest;
 import com.atm.domain.strategy.entity.StrategyDraft;
 import com.atm.domain.strategy.entity.StrategyRule;
 import com.atm.domain.strategy.entity.StrategyRuleParam;
+import com.atm.domain.strategy.dto.StrategyBacktestRangeMode;
 import com.atm.domain.strategy.dto.request.StrategyBacktestRequest;
 import com.atm.domain.strategy.dto.request.StrategyBacktestRunRequest;
 import com.atm.domain.strategy.dto.response.StrategyBacktestRequestResponse;
@@ -58,6 +59,7 @@ public class StrategyBacktestRequestService {
                 .capital(request.getCapital())
                 .rebalanceCycle(request.getRebalanceCycle())
                 .maxHoldings(request.getMaxHoldings())
+                .backtestRangeMode(resolveRangeMode(request.getBacktestRangeMode()))
                 .build();
 
         StrategyDraft draft = strategyDraftRepository.findByUserIdAndId(user.getId(), runRequest.getStrategyId())
@@ -82,22 +84,19 @@ public class StrategyBacktestRequestService {
         String lockKey = buildBacktestLockKey(requestHash);
         Boolean locked = stringRedisTemplate.opsForValue().setIfAbsent(lockKey, "running", BACKTEST_LOCK_TTL);
         if (!Boolean.TRUE.equals(locked)) {
-            log.warn("[StrategyBacktest] duplicated request blocked strategyId={} startDate={} cycle={} maxHoldings={}",
+            log.warn("[StrategyBacktest] duplicated request blocked strategyId={} startDate={} cycle={} maxHoldings={} rangeMode={}",
                     runRequest.getStrategyId(),
                     runRequest.getStartDate(),
                     runRequest.getRebalanceCycle(),
-                    runRequest.getMaxHoldings());
+                    runRequest.getMaxHoldings(),
+                    runRequest.getBacktestRangeMode());
             throw new BusinessException(StrategyErrorCode.BACKTEST_ALREADY_RUNNING);
         }
 
         try {
             String publicId = UUID.randomUUID().toString();
             OffsetDateTime requestedAt = OffsetDateTime.now();
-            LocalDate computedEndDate = runRequest.getStartDate().plusYears(1);
-            LocalDate today = LocalDate.now();
-            if (computedEndDate.isAfter(today)) {
-                computedEndDate = today;
-            }
+            LocalDate computedEndDate = resolveEndDate(runRequest);
 
             StrategyBacktest backtest = strategyBacktestRepository.save(StrategyBacktest.builder()
                     .publicId(publicId)
@@ -119,11 +118,13 @@ public class StrategyBacktestRequestService {
 
             strategyBacktestSimulationService.simulateOneYear(backtest);
 
-            log.info("[StrategyBacktest] request accepted userId={} strategyId={} feeRate={} slippageRate={}",
+            log.info("[StrategyBacktest] request accepted userId={} strategyId={} feeRate={} slippageRate={} rangeMode={} endDate={}",
                     user.getId(),
                     runRequest.getStrategyId(),
                     runRequest.getFeeRate(),
-                    runRequest.getSlippageRate());
+                    runRequest.getSlippageRate(),
+                    runRequest.getBacktestRangeMode(),
+                    computedEndDate);
 
             return toResponse(backtest, false);
         } finally {
@@ -135,18 +136,40 @@ public class StrategyBacktestRequestService {
         return "strategy:backtest:lock:%s".formatted(requestHash);
     }
 
+    private StrategyBacktestRangeMode resolveRangeMode(StrategyBacktestRangeMode rangeMode) {
+        return rangeMode != null ? rangeMode : StrategyBacktestRangeMode.TO_TODAY;
+    }
+
+    private LocalDate resolveEndDate(StrategyBacktestRunRequest runRequest) {
+        LocalDate today = LocalDate.now();
+        LocalDate startDate = runRequest.getStartDate();
+        if (startDate.isAfter(today)) {
+            throw new BusinessException(
+                    StrategyErrorCode.INVALID_WORKSPACE_PAYLOAD,
+                    "백테스트 시작일은 오늘 이후일 수 없습니다."
+            );
+        }
+
+        if (runRequest.getBacktestRangeMode() == StrategyBacktestRangeMode.ONE_YEAR) {
+            LocalDate oneYearLater = startDate.plusYears(1);
+            return oneYearLater.isAfter(today) ? today : oneYearLater;
+        }
+        return today;
+    }
+
     private String buildStrategySnapshotJson(
             StrategyDraft draft,
             StrategyBacktestRunRequest runRequest,
             LocalDate endDate
     ) {
         return """
-                {"strategyId":%d,"strategyName":"%s","startDate":"%s","endDate":"%s","capital":%d,"rebalanceCycle":"%s","maxHoldings":%d}
+                {"strategyId":%d,"strategyName":"%s","startDate":"%s","endDate":"%s","rangeMode":"%s","capital":%d,"rebalanceCycle":"%s","maxHoldings":%d}
                 """.formatted(
                 draft.getId(),
                 escapeJson(draft.getName()),
                 runRequest.getStartDate(),
                 endDate,
+                runRequest.getBacktestRangeMode().name(),
                 runRequest.getCapital(),
                 runRequest.getRebalanceCycle().name(),
                 runRequest.getMaxHoldings()
@@ -199,6 +222,7 @@ public class StrategyBacktestRequestService {
         builder.append("strategyId=").append(draft.getId()).append('|');
         builder.append("targetMode=").append(normalizeText(draft.getTargetMode())).append('|');
         builder.append("startDate=").append(runRequest.getStartDate()).append('|');
+        builder.append("backtestRangeMode=").append(runRequest.getBacktestRangeMode().name()).append('|');
         builder.append("capital=").append(runRequest.getCapital()).append('|');
         builder.append("feeRate=").append(runRequest.getFeeRate()).append('|');
         builder.append("slippageRate=").append(runRequest.getSlippageRate()).append('|');

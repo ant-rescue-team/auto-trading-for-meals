@@ -8,9 +8,9 @@
  *
  * 사용 흐름:
  *   start(strategyId, tradingMode)  → POST /api/trading/start
- *   pause(strategyId)               → POST /api/trading/{strategyId}/pause
- *   resume(strategyId)              → POST /api/trading/{strategyId}/resume
- *   stop(strategyId, stopType)      → POST /api/trading/{strategyId}/stop
+ *   pause(tradingMode)              → POST /api/trading/pause
+ *   resume(tradingMode)             → POST /api/trading/resume
+ *   stop(stopType, tradingMode)     → POST /api/trading/stop
  */
 
 import { useCallback, useState } from 'react';
@@ -22,6 +22,7 @@ import {
   getActiveSessions,
   TradingSession,
   StopType,
+  TradingMode,
 } from '../api/tradingApi';
 
 export function useTradingSession() {
@@ -29,7 +30,7 @@ export function useTradingSession() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const start = useCallback(async (strategyId: number, tradingMode: 'PAPER' | 'LIVE' = 'PAPER') => {
+  const start = useCallback(async (strategyId: number, tradingMode: TradingMode = 'PAPER') => {
     setIsLoading(true);
     setError(null);
     try {
@@ -44,11 +45,11 @@ export function useTradingSession() {
     }
   }, []);
 
-  const pause = useCallback(async (strategyId: number) => {
+  const pause = useCallback(async (tradingMode: TradingMode = 'PAPER') => {
     setIsLoading(true);
     setError(null);
     try {
-      const s = await pauseTrading(strategyId);
+      const s = await pauseTrading(tradingMode);
       setSession(s);
       return s;
     } catch (e) {
@@ -59,11 +60,11 @@ export function useTradingSession() {
     }
   }, []);
 
-  const resume = useCallback(async (strategyId: number) => {
+  const resume = useCallback(async (tradingMode: TradingMode = 'PAPER') => {
     setIsLoading(true);
     setError(null);
     try {
-      const s = await resumeTrading(strategyId);
+      const s = await resumeTrading(tradingMode);
       setSession(s);
       return s;
     } catch (e) {
@@ -74,11 +75,11 @@ export function useTradingSession() {
     }
   }, []);
 
-  const stop = useCallback(async (strategyId: number, stopType: StopType) => {
+  const stop = useCallback(async (stopType: StopType, tradingMode: TradingMode = 'PAPER') => {
     setIsLoading(true);
     setError(null);
     try {
-      const s = await stopTrading(strategyId, stopType);
+      const s = await stopTrading(stopType, tradingMode);
       setSession(s);
       return s;
     } catch (e) {

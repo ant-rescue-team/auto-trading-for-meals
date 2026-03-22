@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Loader2, Play, X } from 'lucide-react';
-import { BacktestRunParams, BatchBacktestParams, RebalanceCycle } from '@/domains/strategy/contracts/strategyContract';
+import { BacktestRangeMode, BacktestRunParams, BatchBacktestParams, RebalanceCycle } from '@/domains/strategy/contracts/strategyContract';
 
 const CAPITAL_OPTIONS = [
   { value: '50000000', label: '5천만원' },
@@ -14,6 +14,10 @@ const REBALANCE_OPTIONS: Array<{ value: RebalanceCycle; label: string }> = [
   { value: 'WEEKLY', label: '1주' },
   { value: 'BIWEEKLY', label: '2주(BIWEEKLY)' },
   { value: 'MONTHLY', label: '1개월' },
+];
+const RANGE_MODE_OPTIONS: Array<{ value: BacktestRangeMode; label: string; description: string }> = [
+  { value: 'TO_TODAY', label: '시작일~오늘', description: '시작일부터 오늘까지 전체 구간을 검증합니다.' },
+  { value: 'ONE_YEAR', label: '빠른 1년', description: '시작일부터 최대 1년(오늘 이전까지)만 검증합니다.' },
 ];
 
 const normalizeCapital = (value: string): string =>
@@ -47,6 +51,16 @@ const normalizeRebalanceCycle = (value: string): RebalanceCycle => {
     case '1개월':
     default:
       return 'MONTHLY';
+  }
+};
+
+const normalizeBacktestRangeMode = (value: string): BacktestRangeMode => {
+  switch (value?.trim().toUpperCase()) {
+    case 'ONE_YEAR':
+      return 'ONE_YEAR';
+    case 'TO_TODAY':
+    default:
+      return 'TO_TODAY';
   }
 };
 
@@ -90,6 +104,9 @@ export function StrategyBatchBacktestModal({
   const [capital, setCapital] = useState(normalizeCapital(initialParams.capital));
   const [rebalanceCycle, setRebalanceCycle] = useState<RebalanceCycle>(normalizeRebalanceCycle(initialParams.rebalanceCycle));
   const [maxHoldings, setMaxHoldings] = useState(normalizeMaxHoldings(initialParams.maxHoldings));
+  const [backtestRangeMode, setBacktestRangeMode] = useState<BacktestRangeMode>(
+    normalizeBacktestRangeMode(initialParams.backtestRangeMode),
+  );
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const resolvedSelectedId =
     selectedId && targets.some((item) => item.strategyId === selectedId)
@@ -103,6 +120,7 @@ export function StrategyBatchBacktestModal({
     setCapital(normalizeCapital(initialParams.capital));
     setRebalanceCycle(normalizeRebalanceCycle(initialParams.rebalanceCycle));
     setMaxHoldings(normalizeMaxHoldings(initialParams.maxHoldings));
+    setBacktestRangeMode(normalizeBacktestRangeMode(initialParams.backtestRangeMode));
   };
 
   if (!isOpen) {
@@ -168,9 +186,35 @@ export function StrategyBatchBacktestModal({
               className="mt-1 h-9 w-full rounded-md border border-zinc-200 bg-white px-3 text-sm text-zinc-900 outline-none focus:border-zinc-400"
             />
             <div className="mt-1 text-[11px] leading-snug text-zinc-400">
-              투자 종료일은 투자 시작일 기준 1년입니다.
+              {backtestRangeMode === 'ONE_YEAR'
+                ? '투자 종료일은 시작일 기준 최대 1년이며, 오늘을 넘지 않습니다.'
+                : '투자 종료일은 오늘입니다.'}
             </div>
           </label>
+          <div className="text-xs text-zinc-500">
+            백테스트 기간
+            <div className="mt-1 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {RANGE_MODE_OPTIONS.map((option) => {
+                const selected = backtestRangeMode === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => setBacktestRangeMode(option.value)}
+                    className={`rounded-md border px-3 py-2 text-left transition ${
+                      selected
+                        ? 'border-[var(--color-oatmeal-brown)] bg-[var(--color-oatmeal-brown)]/10'
+                        : 'border-zinc-200 bg-white hover:bg-zinc-50'
+                    }`}
+                  >
+                    <div className="text-xs font-semibold text-zinc-800">{option.label}</div>
+                    <div className="mt-0.5 text-[11px] text-zinc-500">{option.description}</div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
           <div className="text-xs text-zinc-500">
             투자 금액
             <div className="mt-1 grid grid-cols-3 gap-2">
@@ -274,6 +318,7 @@ export function StrategyBatchBacktestModal({
                 capital: Number(capital),
                 rebalanceCycle,
                 maxHoldings: Number(normalizeMaxHoldings(maxHoldings)),
+                backtestRangeMode,
               })
             }
             className="inline-flex items-center gap-1 rounded-md bg-[var(--color-oatmeal-brown)] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#6b5f42]"

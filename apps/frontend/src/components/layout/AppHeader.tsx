@@ -3,12 +3,31 @@
 import SearchBar from '@/components/layout/SearchBar';
 import { useAuthStore } from '@/domains/auth/store/authStore';
 import { logout as apiLogout } from '@/domains/auth/api/authApi';
-import { clearAccessToken } from '@/lib/authToken';
+import { getMyProfile } from '@/domains/user/api/userApi';
+import { clearAccessToken, getAccessToken } from '@/lib/authToken';
 import { useRouter } from 'next/navigation';
+import { useEffect } from 'react';
 
 export default function AppHeader() {
-  const { user, logout: storeLogout } = useAuthStore();
+  const { user, setUser, logout: storeLogout } = useAuthStore();
   const router = useRouter();
+
+  useEffect(() => {
+    const token = getAccessToken();
+    if (!token) {
+      return;
+    }
+
+    getMyProfile()
+      .then((profile) => {
+        setUser(profile);
+      })
+      .catch(() => {
+        clearAccessToken();
+        storeLogout();
+        router.replace('/login');
+      });
+  }, [router, setUser, storeLogout]);
 
   const handleLogout = async () => {
     try {

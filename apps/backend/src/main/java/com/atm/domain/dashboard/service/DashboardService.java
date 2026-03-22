@@ -1,5 +1,6 @@
 package com.atm.domain.dashboard.service;
 
+import com.atm.domain.broker.enums.TradingMode;
 import com.atm.domain.broker.exception.BrokerErrorCode;
 import com.atm.domain.broker.service.BrokerService;
 import com.atm.domain.dashboard.dto.response.DashboardAccountSummaryResponse;
@@ -10,7 +11,6 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.util.Set;
 import com.atm.domain.broker.dto.response.BrokerBalanceSummaryResponse;
 
 /**
@@ -24,8 +24,6 @@ import com.atm.domain.broker.dto.response.BrokerBalanceSummaryResponse;
 @Service
 @RequiredArgsConstructor
 public class DashboardService {
-
-    private static final Set<String> VALID_TRADING_MODES = Set.of("PAPER", "LIVE");
 
     private final BrokerService brokerService;
 
@@ -43,16 +41,11 @@ public class DashboardService {
      * </p>
      *
      * @param userId      인증된 사용자 ID
-     * @param tradingMode "PAPER" or "LIVE"
+     * @param tradingMode PAPER or LIVE
      * @return 대시보드 계좌 요약 응답
      */
-    public DashboardAccountSummaryResponse getAccountSummary(Long userId, String tradingMode) {
-        String mode = tradingMode.toUpperCase();
-
-        if (!VALID_TRADING_MODES.contains(mode)) {
-            log.warn("[Dashboard] 잘못된 tradingMode 요청 - userId={}, mode={}", userId, mode);
-            throw new BusinessException(BrokerErrorCode.INVALID_TRADING_MODE);
-        }
+    public DashboardAccountSummaryResponse getAccountSummary(Long userId, TradingMode tradingMode) {
+        TradingMode mode = tradingMode;
 
         // KIS 미연동 상태이면 isLinked=false 응답 반환 (예외 아님)
         try {
@@ -74,7 +67,7 @@ public class DashboardService {
                     userId, mode, totalAsset);
 
             return DashboardAccountSummaryResponse.builder()
-                    .tradingMode(mode)
+                    .tradingMode(mode.name())
                     .isLinked(true)
                     .totalAsset(totalAsset)
                     .stockEvalAmount(stockEvalAmount)
@@ -87,14 +80,14 @@ public class DashboardService {
             // BROKER_KEY_NOT_FOUND → 미연동 상태로 처리
             if (e.getErrorCode() == BrokerErrorCode.BROKER_KEY_NOT_FOUND) {
                 log.info("[Dashboard] KIS 키 미등록 - userId={}, mode={}", userId, mode);
-                return DashboardAccountSummaryResponse.notLinked(mode);
+                return DashboardAccountSummaryResponse.notLinked(mode.name());
             }
             throw e;
         } catch (Exception e) {
             log.error("[Dashboard] KIS API 호출 실패 - userId={}, mode={}, error={}",
                     userId, mode, e.getMessage(), e);
             // KIS 장애 시에도 대시보드 전체가 깨지면 안 되므로 isLinked=false 응답
-            return DashboardAccountSummaryResponse.notLinked(mode);
+            return DashboardAccountSummaryResponse.notLinked(mode.name());
         }
     }
 

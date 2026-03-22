@@ -21,7 +21,7 @@ const NAV_ITEMS = [
   { name: '시장 데이터', href: '/market-data', icon: TrendingUp },
   { name: '커뮤니티', href: '/community', icon: MessageCircle },
   { name: '리더보드', href: '/leaderboard', icon: Trophy },
-  { name: '증권사 연동', href: '/broker', icon: LinkIcon },
+  { name: '자동매매', href: '/broker', icon: LinkIcon },
 ];
 
 const SideNavigation = () => {

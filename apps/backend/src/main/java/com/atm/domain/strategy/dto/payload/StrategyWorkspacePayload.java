@@ -26,6 +26,7 @@ public class StrategyWorkspacePayload {
     public static class BacktestDefaultsPayload {
         private String startDate;
         private String endDate;
+        private String backtestRangeMode;
         private String fee;
         private String slippage;
         private String capital;

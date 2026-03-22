@@ -1,6 +1,7 @@
 package com.atm.domain.strategy.dto.request;
 
 import com.atm.domain.strategy.dto.StrategyRebalanceCycle;
+import com.atm.domain.strategy.dto.StrategyBacktestRangeMode;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotNull;
@@ -42,4 +43,6 @@ public class StrategyBacktestRequest {
     @Positive(message = "maxHoldings는 0보다 커야 합니다.")
     @Max(value = 10, message = "maxHoldings는 10 이하여야 합니다.")
     private Integer maxHoldings;
+
+    private StrategyBacktestRangeMode backtestRangeMode;
 }

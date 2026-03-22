@@ -1,41 +1,1710 @@
 'use client';
 
-import React, { useEffect } from 'react';
-import { useBrokerStore } from '@/domains/broker/store/brokerStore';
+import Link from 'next/link';
+import React, { useEffect, useState } from 'react';
+import { type ModeConnectionState, useBrokerStore } from '@/domains/broker/store/brokerStore';
 import InvestmentModeSelector from '@/domains/broker/components/InvestmentModeSelector';
 import PaperTradingForm from '@/domains/broker/components/PaperTradingForm';
 import LiveTradingForm from '@/domains/broker/components/LiveTradingForm';
 import ConnectionStatus from '@/domains/broker/components/ConnectionStatus';
 import IntegrationGuide from '@/domains/broker/components/IntegrationGuide';
+import InfoTooltip from '@/components/ui/InfoTooltip';
+import { getBrokerHoldings, type BrokerHolding } from '@/domains/broker/api/brokerApi';
+import { useAuthStore } from '@/domains/auth/store/authStore';
+import { fetchStrategyWorkspace } from '@/domains/strategy/api/strategyWorkspaceApi';
+import { fetchLatestStrategyBacktestSummaries } from '@/domains/strategy/api/strategyBacktestApi';
+import { type BatchBacktestParams, type StrategyDraftJson } from '@/domains/strategy/contracts/strategyContract';
+import {
+  startTrading,
+  pauseTrading,
+  resumeTrading,
+  stopTrading,
+  getTradingActivity,
+  getActiveSessions,
+  getTradingAuditLogs,
+  retryTradingOrderNow,
+  type TradingOrderActivity,
+  type TradingAuditLog,
+  type StopType,
+  type TradingSession,
+} from '@/domains/trading/api/tradingApi';
+import {
+  Wifi, WifiOff, Shield, ShieldAlert, Clock, Zap,
+  Play, Pause, Square, RotateCcw, AlertTriangle,
+  CheckCircle2, XCircle, CircleDot, ChevronDown,
+  TrendingUp, Activity, FileText, History,
+  ArrowUpRight, ArrowDownRight, Radio, Ban, Loader2,
+} from 'lucide-react';
+
+type SessionStatus = 'IDLE' | 'RUNNING' | 'PAUSED' | 'STOPPED';
+
+type StrategyTrust = {
+  id: string;
+  name: string;
+  lastBacktestDate: string;
+  cagr: number | null;
+  mdd: number | null;
+  winRate: number | null;
+  paramSummary: string;
+  slippageAssumption: string;
+  feeAssumption: string;
+  keyHighlights: string[];
+};
+
+type AuditEntry = {
+  id: string;
+  timeLabel: string;
+  timeMs: number;
+  user: string;
+  action: string;
+  detail: string;
+};
+
+// ── 유틸 ──────────────────────────────────────────────────────
+const fmt = (n: number) => n.toLocaleString('ko-KR');
+const fmtPct = (n: number) => `${n >= 0 ? '+' : ''}${n.toFixed(2)}%`;
+const fmtKpiPct = (n: number | null, opts?: { negative?: boolean }) => {
+  if (n == null || !Number.isFinite(n)) {
+    return '-';
+  }
+  const abs = Math.abs(n).toFixed(2);
+  if (opts?.negative) {
+    return `-${abs}%`;
+  }
+  return `${n.toFixed(2)}%`;
+};
+const fmtBacktestDate = (value: string | null) => {
+  if (!value) {
+    return '-';
+  }
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    return value;
+  }
+  const yyyy = parsed.getFullYear();
+  const mm = String(parsed.getMonth() + 1).padStart(2, '0');
+  const dd = String(parsed.getDate()).padStart(2, '0');
+  const hh = String(parsed.getHours()).padStart(2, '0');
+  const mi = String(parsed.getMinutes()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd} ${hh}:${mi}`;
+};
+
+type PositionRow = {
+  symbol: string;
+  name: string;
+  qty: number;
+  avgPrice: number;
+  currentPrice: number;
+  pnl: number;
+  pnlRate: number;
+  weight: number;
+  sector?: string;
+};
+
+type OrderRow = {
+  id: string;
+  orderId: number;
+  time: string;
+  symbol: string;
+  name: string;
+  side: 'BUY' | 'SELL';
+  qty: number;
+  filledQty: number;
+  price: number | null;
+  status: '주문요청' | '접수' | '부분체결' | '체결완료' | '취소' | '거부';
+  reason?: string;
+  canRetry: boolean;
+};
+
+const toPositionRowsFromHoldings = (holdings: BrokerHolding[]): PositionRow[] => {
+  const totalValue = holdings.reduce((sum, holding) => sum + holding.evaluationAmount, 0);
+  return holdings
+    .map((holding) => {
+      const pnlAmount = Math.round((holding.currentPrice - holding.avgBuyPrice) * holding.holdingQty);
+      const weight = totalValue > 0 ? (holding.evaluationAmount / totalValue) * 100 : 0;
+      return {
+        symbol: holding.symbolCode,
+        name: holding.symbolName,
+        qty: holding.holdingQty,
+        avgPrice: holding.avgBuyPrice,
+        currentPrice: holding.currentPrice,
+        pnl: pnlAmount,
+        pnlRate: holding.pnlRate,
+        weight,
+      };
+    })
+    .sort((a, b) => b.weight - a.weight);
+};
+
+const formatTime = (value: string | null | undefined) => {
+  if (!value) return '-';
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return parsed.toLocaleTimeString('ko-KR', { hour12: false });
+};
+
+const formatDateTime = (value: string | null | undefined) => {
+  if (!value) return '-';
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return parsed.toLocaleString('ko-KR', { hour12: false });
+};
+
+const toMs = (value: string | null | undefined) => {
+  if (!value) return 0;
+  const ms = new Date(value).getTime();
+  return Number.isFinite(ms) ? ms : 0;
+};
+
+const toNumber = (value: number | string | boolean | null | undefined) => {
+  if (typeof value === 'number') return value;
+  if (typeof value === 'string') {
+    const parsed = Number(value.replace(/[^0-9.-]/g, ''));
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+};
+
+const toRatio = (value: number | null) => {
+  if (value == null || !Number.isFinite(value)) return null;
+  return value > 1 ? value / 100 : value;
+};
+
+const BROKER_REBALANCE_LABELS: Record<string, string> = {
+  WEEKLY: '1주',
+  BIWEEKLY: '2주',
+  SEMI_MONTHLY: '2주',
+  MONTHLY: '1개월',
+  EVERY_2_MONTHS: '2개월',
+  BIMONTHLY: '2개월',
+  QUARTERLY: '3개월',
+  '1주': '1주',
+  '2주': '2주',
+  '1개월': '1개월',
+};
+
+const buildStrategyHighlights = (
+  draft: StrategyDraftJson,
+  defaults: BatchBacktestParams | null | undefined,
+) => {
+  const findRuleNumeric = (section: keyof StrategyDraftJson['rulesBySection'], templateCode: string, paramOrder = 1) => {
+    const rule = draft.rulesBySection?.[section]?.find(
+      (item) => item.enabled && item.templateCode === templateCode,
+    );
+    if (!rule) return null;
+    const sorted = [...rule.params].sort((a, b) => a.order - b.order);
+    const target = sorted.find((param) => param.order === paramOrder) ?? sorted[0];
+    return toNumber(target?.value);
+  };
+
+  const highlights: string[] = [];
+  const rebalanceRaw = defaults?.rebalanceCycle?.trim();
+  const rebalanceLabel = rebalanceRaw ? (BROKER_REBALANCE_LABELS[rebalanceRaw] ?? rebalanceRaw) : null;
+  if (rebalanceLabel) {
+    highlights.push(`리밸런싱 ${rebalanceLabel}`);
+  }
+
+  const maxHoldings = toNumber(defaults?.maxHoldings ?? null);
+  if (maxHoldings != null && maxHoldings > 0) {
+    highlights.push(`최대 보유 ${Math.floor(maxHoldings)}종목`);
+  }
+
+  const maxWeight = toRatio(findRuleNumeric('sizing', 'execution-max-weight', 1));
+  if (maxWeight != null) {
+    highlights.push(`종목당 최대 ${(maxWeight * 100).toFixed(1)}%`);
+  }
+
+  const riskPerTrade = toRatio(findRuleNumeric('sizing', 'execution-risk-per-trade', 1));
+  if (riskPerTrade != null) {
+    highlights.push(`1회 리스크 ${(riskPerTrade * 100).toFixed(1)}%`);
+  }
+
+  const maxDailyBuys = findRuleNumeric('sizing', 'execution-max-daily-buys', 1);
+  if (maxDailyBuys != null && maxDailyBuys > 0) {
+    highlights.push(`일일 신규 ${Math.floor(maxDailyBuys)}건`);
+  }
+
+  const atrMultiplier = findRuleNumeric('exit', 'exit-atr-stop', 1);
+  const atrPeriod = findRuleNumeric('exit', 'exit-atr-stop', 2);
+  if (atrMultiplier != null && atrPeriod != null) {
+    highlights.push(`ATR 손절 ${atrMultiplier}x (${Math.floor(atrPeriod)}일)`);
+  }
+
+  return highlights.slice(0, 4);
+};
+
+const formatDuration = (ms: number) => {
+  if (!Number.isFinite(ms) || ms <= 0) return '00:00:00';
+  const totalSeconds = Math.floor(ms / 1000);
+  const hh = String(Math.floor(totalSeconds / 3600)).padStart(2, '0');
+  const mm = String(Math.floor((totalSeconds % 3600) / 60)).padStart(2, '0');
+  const ss = String(totalSeconds % 60).padStart(2, '0');
+  return `${hh}:${mm}:${ss}`;
+};
+
+const mapOrderStatusToLabel = (order: TradingOrderActivity): OrderRow['status'] => {
+  if (order.status === 'FILLED') return '체결완료';
+  if (order.status === 'CANCELED') return '취소';
+  if (order.status === 'FAILED') return '거부';
+  if (order.filledQuantity > 0 && order.filledQuantity < order.quantity) return '부분체결';
+  if (order.status === 'SENT' || order.status === 'QUEUED') return '접수';
+  return '주문요청';
+};
+
+const buildOrderReason = (order: TradingOrderActivity) => {
+  if (order.status === 'FAILED') {
+    return order.failReason ?? '주문 실패';
+  }
+  if (order.status === 'PENDING' && order.retryCount > 0 && order.nextRetryAt) {
+    return `재시도 대기 (${order.retryCount}/${order.maxRetry}) ${formatTime(order.nextRetryAt)}`;
+  }
+  return undefined;
+};
+
+const toOrderRows = (orders: TradingOrderActivity[]): OrderRow[] =>
+  orders.map((order) => {
+    const effectiveTime =
+      order.filledAt ?? order.failedAt ?? order.sentAt ?? order.queuedAt ?? order.requestedAt;
+    const canRetry = order.status === 'FAILED' && order.retryCount <= order.maxRetry;
+
+    return {
+      id: `ORD-${order.orderId}`,
+      orderId: order.orderId,
+      time: formatTime(effectiveTime),
+      symbol: order.symbolCode,
+      name: order.symbolName,
+      side: order.side,
+      qty: order.quantity,
+      filledQty: order.filledQuantity,
+      price: order.avgFillPrice,
+      status: mapOrderStatusToLabel(order),
+      reason: buildOrderReason(order),
+      canRetry,
+    };
+  });
+
+// ── 상단 고정 바 ───────────────────────────────────────────────
+function TopStatusBar({
+  isConnected,
+  connection,
+  onKillSwitch,
+}: {
+  isConnected: boolean;
+  connection: ModeConnectionState;
+  onKillSwitch?: () => void;
+}) {
+  const tokenLabel =
+    connection.tokenStatus === '발급됨'
+      ? connection.tokenExpiresAt
+        ? `만료 시각 ${connection.tokenExpiresAt}`
+        : '발급됨'
+      : connection.tokenStatus;
+
+  const pills = isConnected
+    ? [
+        { label: '계좌', value: connection.accountNumber ?? '-', tone: 'ok', icon: <Shield size={12} /> },
+        { label: 'API 연동', value: '정상', tone: 'ok', icon: <Wifi size={12} /> },
+        { label: '토큰', value: tokenLabel, tone: connection.tokenStatus === '발급됨' ? 'ok' : 'warn', icon: <Clock size={12} /> },
+        { label: '장 상태', value: connection.marketStatus, tone: connection.marketOpen ? 'ok' : 'warn', icon: <Activity size={12} /> },
+      ]
+    : [
+        { label: 'API 연동', value: '미연결', tone: 'bad', icon: <WifiOff size={12} /> },
+      ];
+
+  return (
+    <div className="relative z-50 flex h-14 items-center justify-between border-b border-zinc-200 bg-white px-6">
+      <div className="flex items-center gap-3">
+        <InvestmentModeSelector variant="compact" />
+        {pills.map((p) => (
+          <div
+            key={p.label}
+            className={`flex items-center gap-1.5 rounded-full border border-zinc-200 px-2.5 py-1 text-[11px] ${
+              p.tone === 'bad' ? 'bg-rose-50' : p.tone === 'warn' ? 'bg-amber-50' : ''
+            }`}
+          >
+            <span
+              className={
+                p.tone === 'ok' ? 'text-emerald-600' : p.tone === 'warn' ? 'text-amber-600' : 'text-rose-500'
+              }
+            >
+              {p.icon}
+            </span>
+            <span className="font-medium text-zinc-500">{p.label}</span>
+            <span className="font-semibold text-zinc-800">{p.value}</span>
+          </div>
+        ))}
+      </div>
+      {isConnected && onKillSwitch && (
+        <button
+          type="button"
+          onClick={onKillSwitch}
+          className="flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-rose-700 active:scale-95"
+        >
+          <Zap size={14} />
+          킬스위치
+        </button>
+      )}
+    </div>
+  );
+}
+
+// ── 전략 선택 + 신뢰정보 ────────────────────────────────────────
+function StrategySelector({
+  strategies,
+  selected,
+  onSelect,
+}: {
+  strategies: StrategyTrust[];
+  selected: string;
+  onSelect: (id: string) => void;
+}) {
+  const current = strategies.find((s) => s.id === selected);
+  const editHref = '/strategy';
+  const hasStrategies = strategies.length > 0;
+
+  return (
+    <div className="rounded-xl border border-zinc-200 bg-white p-4">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <div className="text-xs font-bold tracking-wider text-zinc-400 uppercase">전략 선택</div>
+        <Link
+          href={editHref}
+          className="rounded-md border border-zinc-300 px-2.5 py-1 text-[10px] font-semibold text-zinc-600 transition hover:border-zinc-400 hover:text-zinc-800"
+        >
+          전략 수정
+        </Link>
+      </div>
+      <select
+        value={hasStrategies ? selected : ''}
+        onChange={(e) => onSelect(e.target.value)}
+        disabled={!hasStrategies}
+        className="w-full rounded-lg border border-zinc-300 bg-zinc-50 px-3 py-2 text-sm font-semibold text-zinc-800 outline-none focus:border-[var(--color-oatmeal-brown)]"
+      >
+        {hasStrategies ? (
+          strategies.map((s) => (
+            <option key={s.id} value={s.id}>{s.name}</option>
+          ))
+        ) : (
+          <option value="">전략 없음</option>
+        )}
+      </select>
+
+      {!hasStrategies && (
+        <div className="mt-3 rounded-lg bg-zinc-50 px-3 py-2 text-[11px] text-zinc-500">
+          전략 데이터를 불러오지 못했거나 생성된 전략이 없습니다.
+        </div>
+      )}
+
+      {current && (
+        <div className="mt-3 space-y-2">
+          <div className="text-[10px] text-zinc-400">
+            최근 백테스트: {current.lastBacktestDate}
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <div className="rounded-lg bg-zinc-50 p-2 text-center">
+              <div className="flex items-center justify-center gap-1 text-[10px] text-zinc-400">
+                <span>CAGR</span>
+                <InfoTooltip
+                  size={12}
+                  content={
+                    <div className="font-sans">
+                      <strong>CAGR</strong>
+                      <br />
+                      연복리수익률입니다. 백테스트 기간의 누적 수익률을 연간 기준으로 환산한 값입니다.
+                    </div>
+                  }
+                />
+              </div>
+              <div className="text-sm font-bold text-emerald-700">{fmtKpiPct(current.cagr)}</div>
+            </div>
+            <div className="rounded-lg bg-zinc-50 p-2 text-center">
+              <div className="flex items-center justify-center gap-1 text-[10px] text-zinc-400">
+                <span>MDD</span>
+                <InfoTooltip
+                  size={12}
+                  content={
+                    <div className="font-sans">
+                      <strong>MDD</strong>
+                      <br />
+                      최대 낙폭입니다. 고점 대비 최저 하락률을 의미하며 낮을수록 변동 리스크가 작습니다.
+                    </div>
+                  }
+                />
+              </div>
+              <div className="text-sm font-bold text-rose-600">{fmtKpiPct(current.mdd, { negative: true })}</div>
+            </div>
+            <div className="rounded-lg bg-zinc-50 p-2 text-center">
+              <div className="text-[10px] text-zinc-400">승률</div>
+              <div className="text-sm font-bold text-zinc-800">{fmtKpiPct(current.winRate)}</div>
+            </div>
+          </div>
+          <div className="rounded-lg bg-zinc-50 px-3 py-2 text-[11px] text-zinc-600">
+            <span className="font-medium text-zinc-400">파라미터: </span>
+            {current.paramSummary}
+          </div>
+          <div className="rounded-lg bg-zinc-50 px-3 py-2 text-[11px] text-zinc-600">
+            <span className="font-medium text-zinc-400">핵심 전략: </span>
+            {current.keyHighlights.length > 0 ? current.keyHighlights.join(' · ') : '-'}
+          </div>
+          <div className="rounded-lg bg-zinc-50 px-3 py-2 text-[11px] text-zinc-600">
+            <span className="font-medium text-zinc-400">체결 가정: </span>
+            슬리피지 {current.slippageAssumption} · 수수료 {current.feeAssumption}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Pre-flight 체크리스트 ────────────────────────────────────────
+function PreflightChecklist({
+  isConnected,
+  strategyName,
+  orderableCash,
+  marketOpen,
+  marketStatus,
+}: {
+  isConnected: boolean;
+  strategyName: string | null;
+  orderableCash: string | null;
+  marketOpen: boolean;
+  marketStatus: string;
+}) {
+  const cashNumber = Number(String(orderableCash ?? '').replaceAll(',', ''));
+  const hasCashValue = Number.isFinite(cashNumber) && cashNumber >= 0;
+  const normalizedMarketStatus = marketStatus?.trim() || (marketOpen ? '개장 중' : '휴장');
+  const checklist = [
+    {
+      id: 'api',
+      label: 'API 연결',
+      passed: isConnected,
+      detail: isConnected ? '한국투자증권 연동 정상' : '연동이 필요합니다',
+    },
+    {
+      id: 'strategy',
+      label: '전략 선택',
+      passed: Boolean(strategyName),
+      detail: strategyName ?? '선택된 전략 없음',
+    },
+    {
+      id: 'cash',
+      label: '주문 가능 현금',
+      passed: hasCashValue,
+      detail: hasCashValue ? `${fmt(Math.floor(cashNumber))}원 확인` : '조회 실패',
+    },
+    {
+      id: 'market',
+      label: '시장 개장 여부',
+      passed: marketOpen,
+      detail: `현재 ${normalizedMarketStatus}`,
+    },
+  ];
+  const passedCount = checklist.filter((item) => item.passed).length;
+  const allPassed = passedCount === checklist.length;
+
+  return (
+    <div className="rounded-xl border border-zinc-200 bg-white p-4">
+      <div className="mb-3 flex items-center justify-between">
+        <div className="text-xs font-bold tracking-wider text-zinc-400 uppercase">Pre-flight 체크</div>
+        <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${allPassed ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
+          {passedCount}/{checklist.length}
+        </span>
+      </div>
+      <div className="space-y-1.5">
+        {checklist.map((item) => (
+          <div key={item.id} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-[11px]">
+            {item.passed ? (
+              <CheckCircle2 size={14} className="flex-shrink-0 text-emerald-500" />
+            ) : (
+              <XCircle size={14} className="flex-shrink-0 text-rose-500" />
+            )}
+            <span className="font-semibold text-zinc-700">{item.label}</span>
+            <span className="ml-auto text-zinc-400">{item.detail}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function IntradayFeedbackPanel({
+  sessionStatus,
+  marketOpen,
+  marketStatus,
+  untilCloseLabel,
+  nextDayOrderCount,
+  nextDayOrderAt,
+  nextDayOrderPreview,
+  feeAssumption,
+  slippageAssumption,
+}: {
+  sessionStatus: SessionStatus;
+  marketOpen: boolean;
+  marketStatus: string;
+  untilCloseLabel: string;
+  nextDayOrderCount: number;
+  nextDayOrderAt: string | null;
+  nextDayOrderPreview: string[];
+  feeAssumption: string;
+  slippageAssumption: string;
+}) {
+  const isRunning = sessionStatus === 'RUNNING' || sessionStatus === 'PAUSED';
+  const stageLabel = !isRunning
+    ? '세션 대기'
+    : marketOpen
+      ? '장중 모니터링'
+      : nextDayOrderCount > 0
+        ? '익일 주문 대기'
+        : '계산 대기';
+
+  const buyPolicy = marketOpen
+    ? '오늘 신규매수는 하지 않고, 마감 확정 후 익일 시가 주문안을 준비합니다.'
+    : '마감 데이터 기준으로 계산 후 익일 시가 주문을 준비합니다.';
+
+  return (
+    <div className="rounded-xl border border-zinc-200 bg-white p-4">
+      <div className="mb-3 text-xs font-bold tracking-wider text-zinc-400 uppercase">장중 실행 안내</div>
+      <div className="space-y-2 text-[11px]">
+        <div className="rounded-lg bg-zinc-50 px-3 py-2">
+          <div className="mb-1 text-zinc-400">현재 단계</div>
+          <div className="font-semibold text-zinc-800">{stageLabel}</div>
+          <div className="mt-1 text-zinc-600">{buyPolicy}</div>
+        </div>
+        <div className="rounded-lg bg-zinc-50 px-3 py-2">
+          <div className="mb-1 text-zinc-400">계산 결과 미리보기</div>
+          <div className="font-semibold text-zinc-800">
+            {nextDayOrderPreview.length > 0
+              ? nextDayOrderPreview.join(' · ')
+              : '아직 산출된 종목이 없습니다.'}
+          </div>
+        </div>
+        <div className="rounded-lg bg-sky-50 px-3 py-2 text-zinc-700">
+          <div className="mb-1 text-zinc-500">익일 주문 계산 방식</div>
+          <div>기준가 = 전일 종가 × (1 + 갭버퍼 1.0% + 수수료 {feeAssumption} + 슬리피지 {slippageAssumption})</div>
+          <div>종목별 예산 = 주문가능현금 ÷ 선정종목수</div>
+          <div>주문수량 = floor(종목별 예산 ÷ 기준가)</div>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <div className="rounded-lg bg-zinc-50 px-3 py-2">
+            <div className="text-zinc-400">장 상태</div>
+            <div className="font-semibold text-zinc-800">{marketStatus}</div>
+          </div>
+          <div className="rounded-lg bg-zinc-50 px-3 py-2">
+            <div className="text-zinc-400">장마감까지</div>
+            <div className="font-mono font-semibold text-zinc-800">{marketOpen ? untilCloseLabel : '-'}</div>
+          </div>
+          <div className="rounded-lg bg-zinc-50 px-3 py-2">
+            <div className="text-zinc-400">익일 매수 예정</div>
+            <div className="font-semibold text-zinc-800">{nextDayOrderCount}건</div>
+          </div>
+          <div className="rounded-lg bg-zinc-50 px-3 py-2">
+            <div className="text-zinc-400">다음 예정 시각</div>
+            <div className="font-semibold text-zinc-800">{nextDayOrderAt ?? '-'}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── 실행 제어 버튼 ──────────────────────────────────────────────
+function ExecutionControls({
+  status,
+  hasStrategy,
+  canApplyStrategy,
+  isSubmitting,
+  errorMessage,
+  onStart,
+  onPause,
+  onResume,
+  onStop,
+}: {
+  status: SessionStatus;
+  hasStrategy: boolean;
+  canApplyStrategy: boolean;
+  isSubmitting: boolean;
+  errorMessage: string | null;
+  onStart: () => void;
+  onPause: () => void;
+  onResume: () => void;
+  onStop: (mode: StopType) => void;
+}) {
+  const [showStopMenu, setShowStopMenu] = useState(false);
+  const isApplyMode = status === 'RUNNING' || status === 'PAUSED';
+  const startLabel = isApplyMode ? '전략 적용' : '시작';
+  const startDisabled = !hasStrategy || isSubmitting || (isApplyMode && !canApplyStrategy);
+
+  return (
+    <div className="rounded-xl border border-zinc-200 bg-white p-4">
+      <div className="mb-3 text-xs font-bold tracking-wider text-zinc-400 uppercase">실행 제어</div>
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={onStart}
+          disabled={startDisabled}
+          className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <Play size={13} /> {startLabel}
+        </button>
+        <button
+          type="button"
+          onClick={onPause}
+          disabled={status !== 'RUNNING' || isSubmitting}
+          className="flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-amber-600 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <Pause size={13} /> 일시정지
+        </button>
+        <button
+          type="button"
+          onClick={onResume}
+          disabled={status !== 'PAUSED' || isSubmitting}
+          className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <RotateCcw size={13} /> 재개
+        </button>
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setShowStopMenu(!showStopMenu)}
+            disabled={status === 'IDLE' || status === 'STOPPED' || isSubmitting}
+            className="flex items-center gap-1.5 rounded-lg bg-zinc-700 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Square size={13} /> 중지 <ChevronDown size={11} />
+          </button>
+          {showStopMenu && (
+            <div className="absolute top-full right-0 z-20 mt-1 w-44 rounded-lg border border-zinc-200 bg-white py-1 shadow-lg">
+              <button
+                type="button"
+                onClick={() => { onStop('MARKET'); setShowStopMenu(false); }}
+                className="w-full px-3 py-2 text-left text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+              >
+                🔴 시장가 즉시 청산
+              </button>
+              <button
+                type="button"
+                onClick={() => { onStop('KEEP'); setShowStopMenu(false); }}
+                className="w-full px-3 py-2 text-left text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+              >
+                🟡 보유 유지 중지
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+      {errorMessage && (
+        <div className="mt-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-700">
+          {errorMessage}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── 세션 상태 ───────────────────────────────────────────────────
+function SessionStatusPanel({
+  status,
+  startedAt,
+  lastRebalanceAt,
+  nextExecutionAt,
+  lastError,
+}: {
+  status: SessionStatus;
+  startedAt: string | null;
+  lastRebalanceAt: string | null;
+  nextExecutionAt: string | null;
+  lastError: string | null;
+}) {
+  const statusConfig: Record<SessionStatus, { label: string; color: string; icon: React.ReactNode }> = {
+    IDLE: { label: '대기', color: 'bg-zinc-100 text-zinc-600', icon: <CircleDot size={14} /> },
+    RUNNING: { label: '운용 중', color: 'bg-emerald-100 text-emerald-700', icon: <Radio size={14} className="animate-pulse" /> },
+    PAUSED: { label: '일시정지', color: 'bg-amber-100 text-amber-700', icon: <Pause size={14} /> },
+    STOPPED: { label: '중지됨', color: 'bg-zinc-200 text-zinc-600', icon: <Ban size={14} /> },
+  };
+  const cfg = statusConfig[status];
+
+  return (
+    <div className="rounded-xl border border-zinc-200 bg-white p-4">
+      <div className="mb-3 flex items-center justify-between">
+        <div className="text-xs font-bold tracking-wider text-zinc-400 uppercase">세션 상태</div>
+        <span className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold ${cfg.color}`}>
+          {cfg.icon} {cfg.label}
+        </span>
+      </div>
+      <div className="grid grid-cols-2 gap-2 text-[11px]">
+        <div className="rounded-lg bg-zinc-50 px-3 py-2">
+          <div className="text-zinc-400">시작 시각</div>
+          <div className="font-semibold text-zinc-800">{formatDateTime(startedAt)}</div>
+        </div>
+        <div className="rounded-lg bg-zinc-50 px-3 py-2">
+          <div className="text-zinc-400">마지막 리밸런스</div>
+          <div className="font-semibold text-zinc-800">{formatDateTime(lastRebalanceAt)}</div>
+        </div>
+        <div className="rounded-lg bg-zinc-50 px-3 py-2">
+          <div className="text-zinc-400">다음 실행 예정</div>
+          <div className="font-semibold text-zinc-800">{formatDateTime(nextExecutionAt)}</div>
+        </div>
+        <div className="rounded-lg bg-zinc-50 px-3 py-2">
+          <div className="text-zinc-400">최근 오류</div>
+          <div className={`font-semibold truncate ${lastError ? 'text-rose-600' : 'text-zinc-800'}`}>{lastError ?? '-'}</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── 포지션 패널 ──────────────────────────────────────────────────
+function PositionsPanel({
+  positions,
+  isLoading,
+  errorMessage,
+}: {
+  positions: PositionRow[];
+  isLoading: boolean;
+  errorMessage: string | null;
+}) {
+  const totalValue = positions.reduce((sum, position) => sum + position.currentPrice * position.qty, 0);
+  const totalPnl = positions.reduce((sum, position) => sum + position.pnl, 0);
+
+  const sectorMap = new Map<string, number>();
+  positions.forEach((position) => {
+    if (!position.sector) {
+      return;
+    }
+    sectorMap.set(position.sector, (sectorMap.get(position.sector) ?? 0) + position.weight);
+  });
+
+  return (
+    <div className="rounded-xl border border-zinc-200 bg-white">
+      <div className="flex items-center justify-between border-b border-zinc-100 px-5 py-3">
+        <div className="flex items-center gap-2">
+          <TrendingUp size={14} className="text-zinc-400" />
+          <span className="text-xs font-bold tracking-wider text-zinc-500 uppercase">포지션</span>
+        </div>
+        <div className="flex items-center gap-3 text-[11px]">
+          <span className="text-zinc-400">평가금액 <span className="font-bold text-zinc-800">{fmt(totalValue)}원</span></span>
+          <span className={`font-bold ${totalPnl >= 0 ? 'text-[var(--color-positive)]' : 'text-[var(--color-negative)]'}`}>
+            {totalPnl >= 0 ? '+' : ''}{fmt(totalPnl)}원
+          </span>
+        </div>
+      </div>
+
+      {errorMessage && (
+        <div className="mx-5 mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-700">
+          {errorMessage}
+        </div>
+      )}
+
+      <div className="overflow-x-auto">
+        <table className="w-full text-[11px]">
+          <thead>
+            <tr className="border-b border-zinc-100 bg-zinc-50/60 text-zinc-400">
+              <th className="px-4 py-2 text-left font-medium">종목</th>
+              <th className="px-3 py-2 text-right font-medium">수량</th>
+              <th className="px-3 py-2 text-right font-medium">평균단가</th>
+              <th className="px-3 py-2 text-right font-medium">현재가</th>
+              <th className="px-3 py-2 text-right font-medium">손익</th>
+              <th className="px-3 py-2 text-right font-medium">수익률</th>
+              <th className="px-4 py-2 text-right font-medium">비중</th>
+            </tr>
+          </thead>
+          <tbody>
+            {isLoading && (
+              <tr>
+                <td colSpan={7} className="px-4 py-8 text-center text-zinc-500">
+                  <span className="inline-flex items-center gap-2">
+                    <Loader2 size={14} className="animate-spin" />
+                    보유 종목 불러오는 중...
+                  </span>
+                </td>
+              </tr>
+            )}
+            {!isLoading && positions.length === 0 && (
+              <tr>
+                <td colSpan={7} className="px-4 py-8 text-center text-zinc-400">
+                  보유 중인 종목이 없습니다.
+                </td>
+              </tr>
+            )}
+            {!isLoading && positions.map((pos) => (
+              <tr key={pos.symbol} className="border-b border-zinc-50 transition hover:bg-zinc-50/50">
+                <td className="px-4 py-2.5">
+                  <div className="font-semibold text-zinc-800">{pos.name}</div>
+                  <div className="text-[10px] text-zinc-400">
+                    {pos.symbol}
+                    {pos.sector ? ` · ${pos.sector}` : ''}
+                  </div>
+                </td>
+                <td className="px-3 py-2.5 text-right font-medium text-zinc-700">{fmt(pos.qty)}</td>
+                <td className="px-3 py-2.5 text-right text-zinc-600">{fmt(pos.avgPrice)}</td>
+                <td className="px-3 py-2.5 text-right font-medium text-zinc-800">{fmt(pos.currentPrice)}</td>
+                <td className={`px-3 py-2.5 text-right font-bold ${pos.pnl >= 0 ? 'text-[var(--color-positive)]' : 'text-[var(--color-negative)]'}`}>
+                  {pos.pnl >= 0 ? '+' : ''}{fmt(pos.pnl)}
+                </td>
+                <td className={`px-3 py-2.5 text-right font-bold ${pos.pnlRate >= 0 ? 'text-[var(--color-positive)]' : 'text-[var(--color-negative)]'}`}>
+                  {fmtPct(pos.pnlRate)}
+                </td>
+                <td className="px-4 py-2.5 text-right">
+                  <div className="flex items-center justify-end gap-1.5">
+                    <div className="h-1.5 w-16 overflow-hidden rounded-full bg-zinc-100">
+                      <div
+                        className="h-full rounded-full bg-[var(--color-oatmeal-brown)]"
+                        style={{ width: `${Math.max(0, Math.min(100, pos.weight))}%` }}
+                      />
+                    </div>
+                    <span className="w-10 text-right text-zinc-600">{pos.weight.toFixed(1)}%</span>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {sectorMap.size > 0 && (
+        <div className="border-t border-zinc-100 px-5 py-3">
+          <div className="mb-2 text-[10px] font-bold tracking-wider text-zinc-400 uppercase">섹터 비중</div>
+          <div className="flex flex-wrap gap-2">
+            {[...sectorMap.entries()].sort((a, b) => b[1] - a[1]).map(([sector, weight]) => (
+              <div key={sector} className="flex items-center gap-1.5 rounded-full border border-zinc-200 px-2.5 py-1 text-[10px]">
+                <span className="font-medium text-zinc-500">{sector}</span>
+                <span className={`font-bold ${weight > 30 ? 'text-rose-600' : 'text-zinc-700'}`}>{weight.toFixed(1)}%</span>
+                {weight > 30 && <AlertTriangle size={10} className="text-rose-500" />}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── 주문/체결 패널 ───────────────────────────────────────────────
+function OrdersPanel({
+  orders,
+  isLoading,
+  errorMessage,
+  onRetry,
+  retryingOrderId,
+}: {
+  orders: OrderRow[];
+  isLoading: boolean;
+  errorMessage: string | null;
+  onRetry: (orderId: number) => void;
+  retryingOrderId: number | null;
+}) {
+  const statusStyle: Record<string, string> = {
+    '주문요청': 'bg-zinc-100 text-zinc-600',
+    '접수': 'bg-sky-100 text-sky-700',
+    '부분체결': 'bg-amber-100 text-amber-700',
+    '체결완료': 'bg-emerald-100 text-emerald-700',
+    '취소': 'bg-zinc-200 text-zinc-500',
+    '거부': 'bg-rose-100 text-rose-700',
+  };
+
+  return (
+    <div className="rounded-xl border border-zinc-200 bg-white">
+      <div className="flex items-center gap-2 border-b border-zinc-100 px-5 py-3">
+        <FileText size={14} className="text-zinc-400" />
+        <span className="text-xs font-bold tracking-wider text-zinc-500 uppercase">주문 / 체결</span>
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="w-full text-[11px]">
+          <thead>
+            <tr className="border-b border-zinc-100 bg-zinc-50/60 text-zinc-400">
+              <th className="px-4 py-2 text-left font-medium">시각</th>
+              <th className="px-3 py-2 text-left font-medium">종목</th>
+              <th className="px-3 py-2 text-center font-medium">매매</th>
+              <th className="px-3 py-2 text-right font-medium">수량</th>
+              <th className="px-3 py-2 text-right font-medium">체결</th>
+              <th className="px-3 py-2 text-right font-medium">가격</th>
+              <th className="px-3 py-2 text-center font-medium">상태</th>
+              <th className="px-4 py-2 text-left font-medium">사유</th>
+            </tr>
+          </thead>
+          <tbody>
+            {isLoading && (
+              <tr>
+                <td colSpan={8} className="px-4 py-8 text-center text-zinc-500">
+                  <span className="inline-flex items-center gap-2">
+                    <Loader2 size={14} className="animate-spin" />
+                    주문/체결 불러오는 중...
+                  </span>
+                </td>
+              </tr>
+            )}
+            {!isLoading && errorMessage && (
+              <tr>
+                <td colSpan={8} className="px-4 py-4 text-center text-rose-600">
+                  {errorMessage}
+                </td>
+              </tr>
+            )}
+            {!isLoading && !errorMessage && orders.length === 0 && (
+              <tr>
+                <td colSpan={8} className="px-4 py-8 text-center text-zinc-400">
+                  주문/체결 내역이 없습니다.
+                </td>
+              </tr>
+            )}
+            {!isLoading && !errorMessage && orders.map((order) => (
+              <tr key={order.id} className="border-b border-zinc-50 transition hover:bg-zinc-50/50">
+                <td className="px-4 py-2 font-mono text-zinc-500">{order.time}</td>
+                <td className="px-3 py-2">
+                  <span className="font-semibold text-zinc-800">{order.name}</span>
+                </td>
+                <td className="px-3 py-2 text-center">
+                  <span className={`inline-flex items-center gap-0.5 font-bold ${order.side === 'BUY' ? 'text-[var(--color-positive)]' : 'text-[var(--color-negative)]'}`}>
+                    {order.side === 'BUY' ? <ArrowUpRight size={11} /> : <ArrowDownRight size={11} />}
+                    {order.side === 'BUY' ? '매수' : '매도'}
+                  </span>
+                </td>
+                <td className="px-3 py-2 text-right text-zinc-700">{order.qty}</td>
+                <td className="px-3 py-2 text-right font-medium text-zinc-800">{order.filledQty}</td>
+                <td className="px-3 py-2 text-right text-zinc-600">{order.price != null ? fmt(order.price) : '-'}</td>
+                <td className="px-3 py-2 text-center">
+                  <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${statusStyle[order.status] ?? ''}`}>
+                    {order.status}
+                  </span>
+                </td>
+                <td className="px-4 py-2 text-zinc-500">
+                  <div className="flex items-center gap-2">
+                    <span>{order.reason ?? '-'}</span>
+                    {order.canRetry && (
+                      <button
+                        type="button"
+                        onClick={() => onRetry(order.orderId)}
+                        disabled={retryingOrderId === order.orderId}
+                        className="rounded border border-zinc-300 px-2 py-0.5 text-[10px] font-semibold text-zinc-600 transition hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {retryingOrderId === order.orderId ? '재시도중' : '재시도'}
+                      </button>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+// ── 이벤트/감사 로그 ───────────────────────────────────────────────
+function AuditTrailPanel({ entries }: { entries: AuditEntry[] }) {
+  return (
+    <div className="rounded-xl border border-zinc-200 bg-white">
+      <div className="flex items-center gap-2 border-b border-zinc-100 px-5 py-3">
+        <History size={14} className="text-zinc-400" />
+        <span className="text-xs font-bold tracking-wider text-zinc-500 uppercase">이벤트 / 감사 로그</span>
+      </div>
+      <div className="max-h-[200px] overflow-y-auto">
+        <table className="w-full text-[11px]">
+          <thead>
+            <tr className="border-b border-zinc-100 bg-zinc-50/60 text-zinc-400">
+              <th className="px-4 py-2 text-left font-medium">시각</th>
+              <th className="px-3 py-2 text-left font-medium">사용자</th>
+              <th className="px-3 py-2 text-left font-medium">작업</th>
+              <th className="px-4 py-2 text-left font-medium">상세</th>
+            </tr>
+          </thead>
+          <tbody>
+            {entries.length === 0 && (
+              <tr>
+                <td colSpan={4} className="px-4 py-6 text-center text-zinc-400">
+                  감사 로그가 없습니다.
+                </td>
+              </tr>
+            )}
+            {entries.map((entry) => (
+              <tr key={entry.id} className="border-b border-zinc-50 last:border-b-0">
+                <td className="px-4 py-2 font-mono text-zinc-500 whitespace-nowrap">{entry.timeLabel}</td>
+                <td className="px-3 py-2 text-zinc-600">{entry.user}</td>
+                <td className="px-3 py-2">
+                  <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                    entry.action === '킬스위치' ? 'bg-rose-100 text-rose-700' :
+                    entry.action.includes('시작') ? 'bg-emerald-100 text-emerald-700' :
+                    entry.action.includes('중지') ? 'bg-zinc-200 text-zinc-600' :
+                    'bg-sky-100 text-sky-700'
+                  }`}>
+                    {entry.action}
+                  </span>
+                </td>
+                <td className="px-4 py-2 text-zinc-600">{entry.detail}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+// ── 킬스위치 확인 모달 ───────────────────────────────────────────
+function KillSwitchModal({ onConfirm, onCancel }: { onConfirm: () => void; onCancel: () => void }) {
+  return (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50">
+      <div className="w-[400px] rounded-2xl bg-white p-6 shadow-2xl">
+        <div className="mb-4 flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-rose-100">
+            <ShieldAlert size={22} className="text-rose-600" />
+          </div>
+          <div>
+            <div className="text-base font-bold text-zinc-900">긴급 킬스위치</div>
+            <div className="text-xs text-zinc-500">모든 포지션을 시장가로 즉시 청산합니다</div>
+          </div>
+        </div>
+        <div className="mb-4 rounded-lg bg-rose-50 px-4 py-3 text-xs text-rose-700">
+          ⚠️ 이 작업은 되돌릴 수 없습니다. 현재 보유 중인 모든 종목이 시장가로 매도됩니다. 장외 시간에는 즉시 체결되지 않을 수 있습니다.
+        </div>
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onCancel}
+            className="rounded-lg border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50"
+          >
+            취소
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-bold text-white hover:bg-rose-700"
+          >
+            전체 청산 실행
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// ── 메인 페이지 ──────────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════
 
 export default function BrokerPage() {
   const investmentMode = useBrokerStore((s) => s.investmentMode);
   const initConnections = useBrokerStore((s) => s.initConnections);
+  const paperConnection = useBrokerStore((s) => s.paperConnection);
+  const liveConnection = useBrokerStore((s) => s.liveConnection);
+  const authUser = useAuthStore((state) => state.user);
+  const [isInitializing, setIsInitializing] = useState(true);
+
+  // 세션 상태
+  const [sessionStatus, setSessionStatus] = useState<SessionStatus>('IDLE');
+  const [activeSession, setActiveSession] = useState<TradingSession | null>(null);
+  const [strategies, setStrategies] = useState<StrategyTrust[]>([]);
+  const [selectedStrategy, setSelectedStrategy] = useState('');
+  const [showKillSwitch, setShowKillSwitch] = useState(false);
+  const [holdings, setHoldings] = useState<BrokerHolding[]>([]);
+  const [holdingsLoading, setHoldingsLoading] = useState(false);
+  const [holdingsError, setHoldingsError] = useState<string | null>(null);
+  const [orders, setOrders] = useState<OrderRow[]>([]);
+  const [orderActivities, setOrderActivities] = useState<TradingOrderActivity[]>([]);
+  const [auditLogs, setAuditLogs] = useState<TradingAuditLog[]>([]);
+  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [ordersError, setOrdersError] = useState<string | null>(null);
+  const [retryingOrderId, setRetryingOrderId] = useState<number | null>(null);
+  const [controlSubmitting, setControlSubmitting] = useState(false);
+  const [controlError, setControlError] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const currentConnection = investmentMode === 'paper' ? paperConnection : liveConnection;
+  const isCurrentModeConnected = currentConnection.connectionStatus === 'connected';
+  const currentTradingMode = investmentMode === 'paper' ? 'PAPER' : 'LIVE';
+
+  const applySessionState = (session: TradingSession | null) => {
+    setActiveSession(session);
+    if (!session) {
+      setSessionStatus('IDLE');
+      return;
+    }
+    if (session.status === 'RUNNING' || session.status === 'PAUSED') {
+      setSessionStatus(session.status);
+      return;
+    }
+    setSessionStatus('STOPPED');
+  };
 
   useEffect(() => {
-    initConnections();
+    const intervalId = setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => clearInterval(intervalId);
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    const initialize = async () => {
+      try { await initConnections(); } finally { if (mounted) setIsInitializing(false); }
+    };
+    void initialize();
+    return () => { mounted = false; };
   }, [initConnections]);
 
+  useEffect(() => {
+    let mounted = true;
+    const loadWorkspaceStrategies = async () => {
+      try {
+        const workspace = await fetchStrategyWorkspace();
+        const drafts = workspace?.strategies ?? [];
+        const backtestDefaults = workspace?.backtestDefaults ?? null;
+        if (!mounted || drafts.length === 0) {
+          return;
+        }
+
+        const strategyIds = drafts
+          .map((draft) => draft.id)
+          .filter((id): id is number => typeof id === 'number');
+        const latestBacktests = await fetchLatestStrategyBacktestSummaries(strategyIds);
+        const latestByStrategyId = new Map(latestBacktests.map((item) => [item.strategyId, item]));
+        const slippageAssumption = workspace?.backtestDefaults?.slippage?.trim() || '-';
+        const feeAssumption = workspace?.backtestDefaults?.fee?.trim() || '-';
+
+        const mapped: StrategyTrust[] = drafts.map((draft, index) => {
+          const latest = typeof draft.id === 'number' ? latestByStrategyId.get(draft.id) : undefined;
+          const enabledRules = Object.values(draft.rulesBySection ?? {}).reduce(
+            (acc, sectionRules) => acc + sectionRules.filter((rule) => rule.enabled).length,
+            0,
+          );
+          const scopeLabel = draft.scope.targetMode === 'symbols' ? '종목 지정' : '유니버스';
+          const priorityLabel = draft.buyPriority.primaryCode ?? '기본 우선순위';
+
+          return {
+            id: String(draft.id ?? draft.clientId),
+            name: draft.name || `전략 ${index + 1}`,
+            lastBacktestDate: fmtBacktestDate(latest?.finishedAt ?? null),
+            cagr: latest?.cagr ?? null,
+            mdd: latest?.mdd ?? null,
+            winRate: latest?.winRate ?? null,
+            paramSummary: `${scopeLabel} · 규칙 ${enabledRules}개 · ${priorityLabel}`,
+            slippageAssumption,
+            feeAssumption,
+            keyHighlights: buildStrategyHighlights(draft, backtestDefaults),
+          };
+        });
+
+        setStrategies(mapped);
+      } catch (error) {
+        console.error('[BrokerPage] 전략 목록 로드 실패:', error);
+      }
+    };
+
+    void loadWorkspaceStrategies();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (strategies.length === 0) {
+      return;
+    }
+    const exists = strategies.some((strategy) => strategy.id === selectedStrategy);
+    if (!exists) {
+      setSelectedStrategy(strategies[0].id);
+    }
+  }, [selectedStrategy, strategies]);
+
+  useEffect(() => {
+    if (!isCurrentModeConnected) {
+      setHoldings([]);
+      setHoldingsLoading(false);
+      setHoldingsError(null);
+      return;
+    }
+
+    let active = true;
+    let isFirstLoad = true;
+    const tradingMode = currentTradingMode;
+
+    const loadHoldings = async () => {
+      if (!active) {
+        return;
+      }
+      if (isFirstLoad) {
+        setHoldingsLoading(true);
+      }
+      try {
+        const data = await getBrokerHoldings(tradingMode);
+        if (!active) {
+          return;
+        }
+        setHoldings(data);
+        setHoldingsError(null);
+      } catch (error) {
+        if (!active) {
+          return;
+        }
+        console.error('[BrokerPage] 보유 종목 로드 실패:', error);
+        setHoldingsError('보유 종목을 불러오지 못했습니다.');
+      } finally {
+        if (active && isFirstLoad) {
+          setHoldingsLoading(false);
+          isFirstLoad = false;
+        }
+      }
+    };
+
+    void loadHoldings();
+    const intervalId = setInterval(() => {
+      void loadHoldings();
+    }, 15000);
+
+    return () => {
+      active = false;
+      clearInterval(intervalId);
+    };
+  }, [currentTradingMode, isCurrentModeConnected]);
+
+  useEffect(() => {
+    if (!isCurrentModeConnected) {
+      setOrders([]);
+      setOrderActivities([]);
+      setOrdersLoading(false);
+      setOrdersError(null);
+      return;
+    }
+
+    let active = true;
+    const tradingMode = currentTradingMode;
+
+    const loadOrders = async (initial = false) => {
+      if (!active) return;
+      if (initial) {
+        setOrdersLoading(true);
+      }
+      try {
+        const activity = await getTradingActivity(tradingMode, 50);
+        if (!active) return;
+        setOrders(toOrderRows(activity.orders));
+        setOrderActivities(activity.orders);
+        setOrdersError(null);
+      } catch (error) {
+        if (!active) return;
+        console.error('[BrokerPage] 주문/체결 로드 실패:', error);
+        setOrdersError('주문/체결 데이터를 불러오지 못했습니다.');
+      } finally {
+        if (active && initial) {
+          setOrdersLoading(false);
+        }
+      }
+    };
+
+    void loadOrders(true);
+    const intervalId = setInterval(() => {
+      void loadOrders(false);
+    }, 5000);
+
+    return () => {
+      active = false;
+      clearInterval(intervalId);
+    };
+  }, [currentTradingMode, isCurrentModeConnected]);
+
+  useEffect(() => {
+    if (!isCurrentModeConnected) {
+      setActiveSession(null);
+      setSessionStatus('IDLE');
+      setControlError(null);
+      setControlSubmitting(false);
+      return;
+    }
+
+    let active = true;
+    const currentMode = currentTradingMode;
+
+    const loadActiveSession = async () => {
+      try {
+        const sessions = await getActiveSessions();
+        if (!active) return;
+
+        const sessionInMode = sessions.find((session) => session.tradingMode === currentMode) ?? null;
+        applySessionState(sessionInMode);
+      } catch (error) {
+        if (!active) return;
+        console.error('[BrokerPage] 활성 세션 로드 실패:', error);
+      }
+    };
+
+    void loadActiveSession();
+    const intervalId = setInterval(() => {
+      void loadActiveSession();
+    }, 5000);
+
+    return () => {
+      active = false;
+      clearInterval(intervalId);
+    };
+  }, [currentTradingMode, isCurrentModeConnected]);
+
+  useEffect(() => {
+    if (!isCurrentModeConnected) {
+      setAuditLogs([]);
+      return;
+    }
+
+    let active = true;
+    const loadAuditLogs = async () => {
+      try {
+        const logs = await getTradingAuditLogs(currentTradingMode, 120);
+        if (!active) return;
+        setAuditLogs(logs);
+      } catch (error) {
+        if (!active) return;
+        console.error('[BrokerPage] 감사 로그 로드 실패:', error);
+      }
+    };
+
+    void loadAuditLogs();
+    const intervalId = setInterval(() => {
+      void loadAuditLogs();
+    }, 5000);
+
+    return () => {
+      active = false;
+      clearInterval(intervalId);
+    };
+  }, [currentTradingMode, isCurrentModeConnected]);
+
+  const refreshOrdersOnce = async () => {
+    const activity = await getTradingActivity(currentTradingMode, 50);
+    setOrders(toOrderRows(activity.orders));
+    setOrderActivities(activity.orders);
+    setOrdersError(null);
+  };
+
+  const refreshAuditLogsOnce = async () => {
+    const logs = await getTradingAuditLogs(currentTradingMode, 120);
+    setAuditLogs(logs);
+  };
+
+  const handleStartOrSwitchStrategy = async () => {
+    const strategyId = Number(selectedStrategy);
+    if (!Number.isFinite(strategyId) || strategyId <= 0) {
+      setControlError('적용할 전략을 먼저 선택해주세요.');
+      return;
+    }
+    if (
+      (sessionStatus === 'RUNNING' || sessionStatus === 'PAUSED')
+      && activeSession
+      && activeSession.strategyId === strategyId
+    ) {
+      setControlError('이미 적용된 전략입니다. 전략을 변경한 뒤 적용해주세요.');
+      return;
+    }
+    try {
+      setControlSubmitting(true);
+      const session = await startTrading(strategyId, currentTradingMode);
+      applySessionState(session);
+      setControlError(null);
+      await refreshOrdersOnce();
+      await refreshAuditLogsOnce();
+    } catch (error) {
+      console.error('[BrokerPage] 자동매매 시작/전략 적용 실패:', error);
+      const apiError = error as { response?: { data?: { error?: { message?: string } } } };
+      setControlError(
+        apiError?.response?.data?.error?.message ?? '자동매매 시작 또는 전략 적용에 실패했습니다.',
+      );
+    } finally {
+      setControlSubmitting(false);
+    }
+  };
+
+  const handlePauseTrading = async () => {
+    try {
+      setControlSubmitting(true);
+      const session = await pauseTrading(currentTradingMode);
+      applySessionState(session);
+      setControlError(null);
+      await refreshAuditLogsOnce();
+    } catch (error) {
+      console.error('[BrokerPage] 자동매매 일시정지 실패:', error);
+      const apiError = error as { response?: { data?: { error?: { message?: string } } } };
+      setControlError(apiError?.response?.data?.error?.message ?? '자동매매 일시정지에 실패했습니다.');
+    } finally {
+      setControlSubmitting(false);
+    }
+  };
+
+  const handleResumeTrading = async () => {
+    try {
+      setControlSubmitting(true);
+      const session = await resumeTrading(currentTradingMode);
+      applySessionState(session);
+      setControlError(null);
+      await refreshAuditLogsOnce();
+    } catch (error) {
+      console.error('[BrokerPage] 자동매매 재개 실패:', error);
+      const apiError = error as { response?: { data?: { error?: { message?: string } } } };
+      setControlError(apiError?.response?.data?.error?.message ?? '자동매매 재개에 실패했습니다.');
+    } finally {
+      setControlSubmitting(false);
+    }
+  };
+
+  const handleStopTrading = async (mode: StopType) => {
+    try {
+      setControlSubmitting(true);
+      const session = await stopTrading(mode, currentTradingMode);
+      applySessionState(session);
+      setControlError(null);
+      await refreshOrdersOnce();
+      await refreshAuditLogsOnce();
+    } catch (error) {
+      console.error('[BrokerPage] 자동매매 중단 실패:', error);
+      const apiError = error as { response?: { data?: { error?: { message?: string } } } };
+      setControlError(apiError?.response?.data?.error?.message ?? '자동매매 중단에 실패했습니다.');
+    } finally {
+      setControlSubmitting(false);
+    }
+  };
+
+  const handleRetryOrder = async (orderId: number) => {
+    try {
+      setRetryingOrderId(orderId);
+      await retryTradingOrderNow(orderId);
+      await refreshOrdersOnce();
+      await refreshAuditLogsOnce();
+    } catch (error) {
+      console.error('[BrokerPage] 주문 재시도 실패:', error);
+      setOrdersError('주문 재시도에 실패했습니다.');
+    } finally {
+      setRetryingOrderId(null);
+    }
+  };
+
+  const positionRows: PositionRow[] = toPositionRowsFromHoldings(holdings);
+  const selectedStrategyName = strategies.find((strategy) => strategy.id === selectedStrategy)?.name ?? null;
+  const selectedStrategyInfo = strategies.find((strategy) => strategy.id === selectedStrategy) ?? null;
+  const selectedStrategyId = Number(selectedStrategy);
+  const canApplyStrategy = Boolean(
+    activeSession
+    && Number.isFinite(selectedStrategyId)
+    && selectedStrategyId > 0
+    && activeSession.strategyId !== selectedStrategyId,
+  );
+  const scopedOrderActivities = activeSession
+    ? orderActivities.filter((order) => order.sessionId === activeSession.sessionId)
+    : orderActivities;
+
+  const nextDayOpeningBuyOrders = scopedOrderActivities.filter(
+    (order) =>
+      order.orderType === 'OPENING_BUY'
+      && order.status === 'PENDING'
+      && Boolean(order.scheduledAt),
+  );
+  const nextDayOrderCount = nextDayOpeningBuyOrders.length;
+  const nextDayOrderAt = nextDayOpeningBuyOrders
+    .map((order) => order.scheduledAt as string)
+    .sort((a, b) => toMs(a) - toMs(b))[0] ?? null;
+  const nextDayOrderPreview = nextDayOpeningBuyOrders
+    .map((order) => `${order.symbolName}(${order.symbolCode})`)
+    .filter((value, index, array) => array.indexOf(value) === index)
+    .slice(0, 4);
+
+  const untilCloseLabel = (() => {
+    const now = new Date(nowMs);
+    const close = new Date(now);
+    close.setHours(15, 30, 0, 0);
+    return formatDuration(close.getTime() - now.getTime());
+  })();
+
+  const lastRebalanceAt = (() => {
+    const rebalanceTimeCandidates = scopedOrderActivities
+      .filter((order) => order.orderType === 'REBALANCE_BUY' || order.orderType === 'REBALANCE_SELL')
+      .map((order) => order.filledAt ?? order.sentAt ?? order.queuedAt ?? order.requestedAt)
+      .filter((value): value is string => Boolean(value));
+
+    if (rebalanceTimeCandidates.length === 0) {
+      return null;
+    }
+    return rebalanceTimeCandidates.sort((a, b) => new Date(b).getTime() - new Date(a).getTime())[0];
+  })();
+
+  const nextExecutionAt = (() => {
+    const nowMs = Date.now();
+    const retryTimes = scopedOrderActivities
+      .filter((order) => order.status === 'PENDING' && Boolean(order.nextRetryAt))
+      .map((order) => order.nextRetryAt as string)
+      .filter((time) => new Date(time).getTime() > nowMs)
+      .sort((a, b) => new Date(a).getTime() - new Date(b).getTime());
+    return retryTimes[0] ?? null;
+  })();
+
+  const lastError = (() => {
+    const latestFailed = scopedOrderActivities
+      .filter((order) => order.status === 'FAILED')
+      .sort((a, b) => {
+        const aTime = new Date(a.failedAt ?? a.requestedAt).getTime();
+        const bTime = new Date(b.failedAt ?? b.requestedAt).getTime();
+        return bTime - aTime;
+      })[0];
+
+    if (!latestFailed) {
+      return null;
+    }
+    const reason = latestFailed.failReason ?? latestFailed.lastErrorCode ?? '주문 실패';
+    return `${reason} (${formatTime(latestFailed.failedAt ?? latestFailed.requestedAt)})`;
+  })();
+
+  const auditEntries: AuditEntry[] = (() => {
+    const userLabel = authUser?.nickname?.trim() || (authUser?.id ? `user#${authUser.id}` : '현재 사용자');
+    const actionLabelMap: Record<TradingAuditLog['action'], string> = {
+      START: '세션 시작',
+      STOP: '세션 중지',
+      SWITCH_STRATEGY: '전략 변경',
+      SWITCH_TRADING_MODE: '모드 변경',
+      PAUSE: '일시정지',
+      RESUME: '재개',
+    };
+
+    return auditLogs
+      .map((log) => ({
+        id: `audit-${log.auditLogId}`,
+        timeLabel: formatDateTime(log.createdAt),
+        timeMs: toMs(log.createdAt),
+        user: userLabel,
+        action: actionLabelMap[log.action] ?? log.action,
+        detail: log.detail ?? '-',
+      }))
+      .sort((a, b) => b.timeMs - a.timeMs)
+      .slice(0, 120);
+  })();
+
+  const handleKillSwitchConfirm = async () => {
+    await handleStopTrading('MARKET');
+    setShowKillSwitch(false);
+  };
+
+  // ── API 미연결 → 기존 API 키 등록 UI
+  if (isInitializing) {
+    return (
+      <div className="flex flex-col bg-[#f8f6f0]" style={{ height: 'calc(100vh - 3.5rem)' }}>
+        <TopStatusBar isConnected={false} connection={currentConnection} />
+        <main className="flex flex-1 items-center justify-center">
+          <div className="flex items-center gap-3 text-zinc-500">
+            <Loader2 size={20} className="animate-spin" />
+            <span>연동 상태 확인 중...</span>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  if (!isCurrentModeConnected) {
+    return (
+      <div className="flex flex-col bg-[#f8f6f0]" style={{ height: 'calc(100vh - 3.5rem)' }}>
+        <TopStatusBar isConnected={false} connection={currentConnection} />
+        <main className="flex flex-1 gap-6 overflow-y-auto px-8 pb-8 pt-6">
+          <section className="flex-1 animate-fade-in">
+            {investmentMode === 'paper' ? <PaperTradingForm /> : <LiveTradingForm />}
+          </section>
+          <aside className="flex w-80 flex-shrink-0 flex-col gap-6">
+            <ConnectionStatus />
+            <IntegrationGuide />
+          </aside>
+        </main>
+      </div>
+    );
+  }
+
+  console.log('[DEBUG] BrokerPage Rendering Dashboard - investmentMode:', investmentMode);
+
+  // ── API 연결됨 → 트레이딩 대시보드
   return (
     <div className="flex flex-col bg-[#f8f6f0]" style={{ height: 'calc(100vh - 3.5rem)' }}>
-      {/* Mode Selector */}
-      <InvestmentModeSelector />
+      {/* ① 상단 고정 바 */}
+      <TopStatusBar
+        isConnected={true}
+        connection={currentConnection}
+        onKillSwitch={() => setShowKillSwitch(true)}
+      />
 
-      {/* Content Area */}
-      <main className="flex flex-1 gap-6 overflow-y-auto px-8 pb-8">
-        {/* Main Content with smooth transition */}
-        <section className="flex-1">
-          <div key={investmentMode} className="animate-fade-in">
-            {investmentMode === 'paper' ? <PaperTradingForm /> : <LiveTradingForm />}
-          </div>
-        </section>
+      <div className="flex flex-1 overflow-hidden">
+        {/* ── 메인 콘텐츠 ── */}
+        <main className="hide-scrollbar flex-1 space-y-4 overflow-y-auto p-5">
+          {/* ⑦ 포지션 패널 */}
+          <PositionsPanel
+            positions={positionRows}
+            isLoading={isCurrentModeConnected && holdingsLoading}
+            errorMessage={isCurrentModeConnected ? holdingsError : null}
+          />
 
-        {/* Right Sidebar */}
-        <aside className="flex w-80 flex-shrink-0 flex-col gap-6">
-          <ConnectionStatus />
-          <IntegrationGuide />
+          {/* ⑧ 주문/체결 패널 */}
+          <OrdersPanel
+            orders={orders}
+            isLoading={isCurrentModeConnected && ordersLoading}
+            errorMessage={isCurrentModeConnected ? ordersError : null}
+            onRetry={handleRetryOrder}
+            retryingOrderId={retryingOrderId}
+          />
+
+          {/* ⑨ 이벤트/감사 로그 */}
+          <AuditTrailPanel entries={auditEntries} />
+        </main>
+
+        {/* ── 우측 사이드바 ── */}
+        <aside className="hide-scrollbar flex w-[300px] flex-shrink-0 flex-col gap-3 overflow-y-auto border-l border-zinc-200 bg-[#faf9f5] p-4">
+          {/* ② 전략 선택 + 신뢰정보 */}
+          <StrategySelector
+            strategies={strategies}
+            selected={selectedStrategy}
+            onSelect={setSelectedStrategy}
+          />
+
+          {/* ③ Pre-flight */}
+          <PreflightChecklist
+            isConnected={isCurrentModeConnected}
+            strategyName={selectedStrategyName}
+            orderableCash={currentConnection.balance}
+            marketOpen={currentConnection.marketOpen}
+            marketStatus={currentConnection.marketStatus}
+          />
+
+          <IntradayFeedbackPanel
+            sessionStatus={sessionStatus}
+            marketOpen={currentConnection.marketOpen}
+            marketStatus={currentConnection.marketStatus}
+            untilCloseLabel={untilCloseLabel}
+            nextDayOrderCount={nextDayOrderCount}
+            nextDayOrderAt={nextDayOrderAt ? formatDateTime(nextDayOrderAt) : null}
+            nextDayOrderPreview={nextDayOrderPreview}
+            feeAssumption={selectedStrategyInfo?.feeAssumption ?? '0.1%'}
+            slippageAssumption={selectedStrategyInfo?.slippageAssumption ?? '0.05%'}
+          />
+
+          {/* ④ 실행 제어 */}
+          <ExecutionControls
+            status={sessionStatus}
+            hasStrategy={Boolean(selectedStrategy)}
+            canApplyStrategy={canApplyStrategy}
+            isSubmitting={controlSubmitting}
+            errorMessage={controlError}
+            onStart={handleStartOrSwitchStrategy}
+            onPause={handlePauseTrading}
+            onResume={handleResumeTrading}
+            onStop={handleStopTrading}
+          />
+
+          {/* ⑤ 세션 상태 */}
+          <SessionStatusPanel
+            status={sessionStatus}
+            startedAt={activeSession?.startedAt ?? null}
+            lastRebalanceAt={lastRebalanceAt}
+            nextExecutionAt={nextExecutionAt}
+            lastError={lastError}
+          />
         </aside>
-      </main>
+      </div>
+
+      {/* ⑩+α 킬스위치 모달 */}
+      {showKillSwitch && (
+        <KillSwitchModal
+          onConfirm={() => { void handleKillSwitchConfirm(); }}
+          onCancel={() => setShowKillSwitch(false)}
+        />
+      )}
     </div>
   );
 }

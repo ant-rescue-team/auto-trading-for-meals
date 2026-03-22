@@ -514,19 +514,30 @@ export default function StrategyBuilderPage() {
         const nextSectionPolicies = catalog
           ? groupSectionPoliciesBySection(catalog.sectionPolicies)
           : createDefaultSectionPolicies();
+        const isBootstrapWorkspace =
+          !workspace || (workspace?.strategies?.length ?? 0) === 0;
+
+        const nextStrategies = Object.fromEntries(
+          Object.entries(loadedState.strategies).map(([dataId, strategy]) => {
+            const baseStrategy = cloneStrategyMap(strategy);
+            const normalizedStrategy = isBootstrapWorkspace
+              ? applyCatalogDefaultsToStrategyMap(
+                  baseStrategy,
+                  nextTemplateOptionsBySection,
+                  sections,
+                  { includeDefaultEnabled: true },
+                )
+              : baseStrategy;
+            return [dataId, normalizedStrategy];
+          }),
+        ) as Record<string, StrategyMap>;
+
         setDataBlocks(
           loadedState.dataBlocks.map((block) =>
             normalizeDataBlockBuyPriority(block, nextBuyPriorityOptions),
           ),
         );
-        setStrategies(
-          Object.fromEntries(
-            Object.entries(loadedState.strategies).map(([dataId, strategy]) => [
-              dataId,
-              cloneStrategyMap(strategy),
-            ]),
-          ) as Record<string, StrategyMap>,
-        );
+        setStrategies(nextStrategies);
         setBacktestStateByBlock(loadedState.backtestStateByBlock);
         setBacktestParams(loadedState.backtestParams);
         setFilterTemplateOptionsBySection(nextTemplateOptionsBySection);
@@ -1057,6 +1068,7 @@ export default function StrategyBuilderPage() {
         ...prev,
         startDate: params.startDate,
         endDate: prev.endDate,
+        backtestRangeMode: params.backtestRangeMode,
         fee: String(params.feeRate),
         slippage: String(params.slippageRate),
         capital: String(params.capital),

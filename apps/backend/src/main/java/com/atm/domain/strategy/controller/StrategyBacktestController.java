@@ -5,6 +5,7 @@ import com.atm.domain.strategy.dto.response.StrategyBacktestEventsResponse;
 import com.atm.domain.strategy.dto.response.StrategyBacktestOverviewResponse;
 import com.atm.domain.strategy.dto.response.StrategyBacktestRequestResponse;
 import com.atm.domain.strategy.dto.response.StrategyBacktestReturnsResponse;
+import com.atm.domain.strategy.dto.response.StrategyLatestBacktestSummaryResponse;
 import com.atm.domain.strategy.service.StrategyBacktestQueryService;
 import com.atm.domain.strategy.service.StrategyBacktestRequestService;
 import com.atm.global.dto.ApiResponse;
@@ -16,6 +17,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/strategies/backtests")
@@ -32,13 +34,14 @@ public class StrategyBacktestController {
             @AuthenticationPrincipal Long userId,
             @Valid @RequestBody StrategyBacktestRequest request
     ) {
-        log.info("[StrategyBacktest] request received userId={} strategyId={} startDate={} capital={} cycle={} maxHoldings={}",
+        log.info("[StrategyBacktest] request received userId={} strategyId={} startDate={} capital={} cycle={} maxHoldings={} rangeMode={}",
                 userId,
                 request.getStrategyId(),
                 request.getStartDate(),
                 request.getCapital(),
                 request.getRebalanceCycle(),
-                request.getMaxHoldings());
+                request.getMaxHoldings(),
+                request.getBacktestRangeMode());
         return ApiResponse.success(strategyBacktestRequestService.createRequest(userId, request));
     }
 
@@ -63,5 +66,13 @@ public class StrategyBacktestController {
             @PathVariable String backtestId
     ) {
         return ApiResponse.success(strategyBacktestQueryService.getEvents(backtestId));
+    }
+
+    @GetMapping("/latest-summaries")
+    public ApiResponse<List<StrategyLatestBacktestSummaryResponse>> getLatestSummaries(
+            @AuthenticationPrincipal Long userId,
+            @RequestParam List<Long> strategyIds
+    ) {
+        return ApiResponse.success(strategyBacktestQueryService.getLatestSummaries(userId, strategyIds));
     }
 }

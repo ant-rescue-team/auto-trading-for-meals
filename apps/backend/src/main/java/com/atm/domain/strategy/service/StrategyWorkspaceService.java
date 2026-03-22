@@ -1,6 +1,7 @@
 package com.atm.domain.strategy.service;
 
 import com.atm.domain.strategy.dto.payload.StrategyWorkspacePayload;
+import com.atm.domain.strategy.dto.StrategyBacktestRangeMode;
 import com.atm.domain.strategy.entity.*;
 import com.atm.domain.strategy.exception.StrategyErrorCode;
 import com.atm.domain.strategy.repository.StrategyBacktestDefaultsRepository;
@@ -27,6 +28,7 @@ public class StrategyWorkspaceService {
 
     private static final String DEFAULT_START_DATE = "2015-01-01";
     private static final String DEFAULT_END_DATE = "2026-03-01";
+    private static final String DEFAULT_BACKTEST_RANGE_MODE = "TO_TODAY";
     private static final String DEFAULT_FEE = "0.1%";
     private static final String DEFAULT_SLIPPAGE = "0.05%";
     private static final String DEFAULT_CAPITAL = "50000000";
@@ -323,6 +325,7 @@ public class StrategyWorkspaceService {
         StrategyWorkspacePayload.BacktestDefaultsPayload payload = new StrategyWorkspacePayload.BacktestDefaultsPayload();
         payload.setStartDate(defaults != null ? defaults.getStartDate() : DEFAULT_START_DATE);
         payload.setEndDate(defaults != null ? defaults.getEndDate() : DEFAULT_END_DATE);
+        payload.setBacktestRangeMode(defaults != null ? defaults.getBacktestRangeMode() : DEFAULT_BACKTEST_RANGE_MODE);
         payload.setFee(defaults != null ? defaults.getFee() : DEFAULT_FEE);
         payload.setSlippage(defaults != null ? defaults.getSlippage() : DEFAULT_SLIPPAGE);
         payload.setCapital(defaults != null ? defaults.getCapital() : DEFAULT_CAPITAL);
@@ -341,6 +344,7 @@ public class StrategyWorkspaceService {
                         .user(user)
                         .startDate(DEFAULT_START_DATE)
                         .endDate(DEFAULT_END_DATE)
+                        .backtestRangeMode(DEFAULT_BACKTEST_RANGE_MODE)
                         .fee(DEFAULT_FEE)
                         .slippage(DEFAULT_SLIPPAGE)
                         .capital(DEFAULT_CAPITAL)
@@ -351,6 +355,7 @@ public class StrategyWorkspaceService {
         defaults.update(
                 normalize(safePayload.getStartDate(), DEFAULT_START_DATE),
                 normalize(safePayload.getEndDate(), DEFAULT_END_DATE),
+                normalizeBacktestRangeMode(safePayload.getBacktestRangeMode()),
                 normalize(safePayload.getFee(), DEFAULT_FEE),
                 normalize(safePayload.getSlippage(), DEFAULT_SLIPPAGE),
                 normalize(safePayload.getCapital(), DEFAULT_CAPITAL),
@@ -358,6 +363,15 @@ public class StrategyWorkspaceService {
                 normalize(safePayload.getMaxHoldings(), DEFAULT_MAX_HOLDINGS)
         );
         strategyBacktestDefaultsRepository.save(defaults);
+    }
+
+    private String normalizeBacktestRangeMode(String value) {
+        String normalized = normalize(value, DEFAULT_BACKTEST_RANGE_MODE).toUpperCase(Locale.ROOT);
+        try {
+            return StrategyBacktestRangeMode.valueOf(normalized).name();
+        } catch (IllegalArgumentException exception) {
+            return DEFAULT_BACKTEST_RANGE_MODE;
+        }
     }
 
     private User resolveOrCreateUser(Long userId) {

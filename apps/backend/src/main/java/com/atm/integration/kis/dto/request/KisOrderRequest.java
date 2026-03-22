@@ -6,6 +6,8 @@ import lombok.Value;
 @Value
 @Builder
 public class KisOrderRequest {
+    String accountNo;
+    String tradingMode;
     String symbol;
     String side;
     long quantity;

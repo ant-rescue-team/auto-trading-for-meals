@@ -1,5 +1,7 @@
 package com.atm.domain.trading.service;
 
+import com.atm.domain.broker.dto.response.BrokerHoldingResponse;
+import com.atm.domain.broker.service.BrokerService;
 import com.atm.domain.trading.event.LiveTradingStopEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -7,6 +9,8 @@ import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
+
+import java.util.List;
 
 /**
  * 자동매매 세션의 외부 실행 로직 처리.
@@ -20,12 +24,15 @@ import org.springframework.transaction.event.TransactionalEventListener;
 @RequiredArgsConstructor
 public class TradingExecutionService {
 
+    private final BrokerService brokerService;
+    private final LiveTradingOrderQueueService orderQueueService;
+
     /**
      * 자동매매 중단 이벤트 수신 → stopType에 따라 KIS 주문 실행.
      *
      * <ul>
      *   <li>MARKET    : 보유 종목 전량 시장가 매도 (KIS 주문 API 호출)</li>
-     *   <li>SEQUENTIAL: 전략 스케줄러에 위임 — 다음 틱에서 매도 신호 발생 시 처리</li>
+     *   <li>KEEP      : 청산 없이 중지 (보유 종목 유지)</li>
      * </ul>
      */
     @Async
@@ -35,28 +42,61 @@ public class TradingExecutionService {
                 event.sessionId(), event.stopType(), event.userId());
 
         switch (event.stopType()) {
-            case "MARKET"     -> executeMarketSell(event);
-            case "SEQUENTIAL" -> scheduleSequentialSell(event);
-            default           -> log.warn("[Execution] 알 수 없는 stopType: {}", event.stopType());
+            case "MARKET" -> executeMarketSell(event);
+            case "KEEP" -> executeKeepPositionStop(event);
+            default -> log.warn("[Execution] 알 수 없는 stopType: {}", event.stopType());
+        }
+    }
+
+    private void executeMarketSell(LiveTradingStopEvent event) {
+        try {
+            int canceledCount = orderQueueService.cancelPendingAndQueuedBySession(
+                    event.sessionId(),
+                    "세션 중단(MARKET)으로 미전송 주문 취소"
+            );
+
+            List<BrokerHoldingResponse> holdings = brokerService.getHoldings(event.userId(), event.tradingMode());
+            if (holdings.isEmpty()) {
+                log.info("[Execution] MARKET 청산 대상 없음 - userId={}, strategyId={}, canceled={}",
+                        event.userId(), event.strategyId(), canceledCount);
+                return;
+            }
+
+            long enqueuedCount = 0;
+            for (BrokerHoldingResponse holding : holdings) {
+                if (holding.holdingQty() <= 0) {
+                    continue;
+                }
+                orderQueueService.enqueueForceLiquidation(
+                        event.sessionId(),
+                        event.userId(),
+                        event.strategyId(),
+                        event.tradingMode(),
+                        null,
+                        holding.symbolCode(),
+                        holding.symbolName(),
+                        holding.holdingQty()
+                );
+                enqueuedCount++;
+            }
+
+            log.info("[Execution] MARKET 강제청산 주문 큐 적재 완료 - sessionId={}, count={}",
+                    event.sessionId(), enqueuedCount);
+        } catch (Exception e) {
+            log.error("[Execution] MARKET 강제청산 큐 적재 실패 - sessionId={}, message={}",
+                    event.sessionId(), e.getMessage(), e);
         }
     }
 
     /**
-     * MARKET 중단: 보유 종목 전량을 즉시 시장가 매도.
-     * TODO: BrokerService.getHoldings() 조회 후 각 종목에 대해 KIS 주문 API 호출
+     * KEEP 중단: 보유 종목은 유지하고, 아직 전송되지 않은 주문만 정리한다.
      */
-    private void executeMarketSell(LiveTradingStopEvent event) {
-        log.info("[Execution] MARKET 전량 매도 실행 예정 - userId={}, strategyId={}",
-                event.userId(), event.strategyId());
-        // TODO: brokerService.getHoldings(userId, tradingMode) → 각 holding에 대해 KIS 시장가 주문
-    }
-
-    /**
-     * SEQUENTIAL 중단: 전략 스케줄러가 다음 실행 사이클에서 포지션을 청산하도록 위임.
-     * 세션 상태가 이미 STOPPED이므로 스케줄러는 해당 세션을 조회하지 않아 자연스럽게 종료된다.
-     */
-    private void scheduleSequentialSell(LiveTradingStopEvent event) {
-        log.info("[Execution] SEQUENTIAL 순차 청산 위임 - sessionId={}", event.sessionId());
-        // 스케줄러는 RUNNING 세션만 처리하므로 별도 작업 없이 자연 종료.
+    private void executeKeepPositionStop(LiveTradingStopEvent event) {
+        int canceledCount = orderQueueService.cancelPendingAndQueuedBySession(
+                event.sessionId(),
+                "세션 중단(KEEP)으로 미전송 주문 취소"
+        );
+        log.info("[Execution] KEEP 중단 처리 완료 - sessionId={}, canceled={}",
+                event.sessionId(), canceledCount);
     }
 }

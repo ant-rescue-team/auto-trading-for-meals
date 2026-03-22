@@ -19,6 +19,7 @@ public class StrategyBacktestOverviewResponse {
         private Double totalReturn;
         private Double cagr;
         private Double mdd;
+        private Double winRate;
         private Long principal;
         private Long profit;
         private Long totalAsset;

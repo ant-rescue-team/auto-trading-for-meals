@@ -14,4 +14,14 @@ public interface LiveTradingExecutionRepository extends JpaRepository<LiveTradin
     /** 유저 + 전략의 최근 체결 내역 */
     List<LiveTradingExecution> findByUserIdAndStrategyIdOrderByExecutedAtDesc(
             Long userId, Long strategyId, Pageable pageable);
+
+    List<LiveTradingExecution> findByUserIdOrderByExecutedAtDesc(Long userId, Pageable pageable);
+
+    List<LiveTradingExecution> findByUserIdAndTradingModeOrderByExecutedAtDesc(
+            Long userId,
+            String tradingMode,
+            Pageable pageable
+    );
+
+    List<LiveTradingExecution> findByUserIdAndOrderNoIn(Long userId, List<String> orderNos);
 }

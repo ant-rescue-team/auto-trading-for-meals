@@ -6,6 +6,7 @@ package com.atm.domain.broker.dto.response;
  * KIS 원문 필드 매핑:
  *   ord_dt          → orderDate  (주문일자 YYYYMMDD)
  *   ord_tmd         → orderTime  (주문시각 HHMMSS)
+ *   odno            → orderNo    (주문번호)
  *   pdno            → symbolCode
  *   prdt_name       → symbolName
  *   sll_buy_dvsn_cd → side  (01=매도, 02=매수)
@@ -16,6 +17,7 @@ package com.atm.domain.broker.dto.response;
 public record BrokerTradeResponse(
         String orderDate,    // 주문일자 (YYYY-MM-DD 변환)
         String orderTime,    // 주문시각 (HH:MM:SS 변환)
+        String orderNo,      // 주문번호
         String symbolCode,   // 종목코드
         String symbolName,   // 종목명
         String side,         // BUY | SELL

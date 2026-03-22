@@ -26,6 +26,7 @@ export type StrategyBacktestOverviewResult = {
     totalReturn: number;
     cagr: number;
     mdd: number;
+    winRate: number;
     principal: number;
     profit: number;
     totalAsset: number;
@@ -68,6 +69,16 @@ export type StrategyBacktestEventsResult = {
   }>;
 };
 
+export type StrategyLatestBacktestSummary = {
+  strategyId: number;
+  backtestId: string;
+  requestedAt: string | null;
+  finishedAt: string | null;
+  cagr: number | null;
+  mdd: number | null;
+  winRate: number | null;
+};
+
 export const requestStrategyBacktest = async (
   payload: StrategyBacktestRequestPayload,
 ): Promise<StrategyBacktestRequestResult> => {
@@ -101,6 +112,21 @@ export const fetchStrategyBacktestEvents = async (
 ): Promise<StrategyBacktestEventsResult> => {
   const response = await apiClient.get<ApiResponse<StrategyBacktestEventsResult>>(
     `/api/strategies/backtests/${backtestId}/events`,
+  );
+  return response.data.data;
+};
+
+export const fetchLatestStrategyBacktestSummaries = async (
+  strategyIds: number[],
+): Promise<StrategyLatestBacktestSummary[]> => {
+  if (strategyIds.length === 0) {
+    return [];
+  }
+  const response = await apiClient.get<ApiResponse<StrategyLatestBacktestSummary[]>>(
+    '/api/strategies/backtests/latest-summaries',
+    {
+      params: { strategyIds: strategyIds.join(',') },
+    },
   );
   return response.data.data;
 };

@@ -6,24 +6,40 @@ import com.atm.domain.broker.dto.kis.*;
 import com.atm.domain.broker.dto.request.BrokerKeyRegisterRequest;
 import com.atm.domain.broker.dto.response.*;
 import com.atm.domain.broker.entity.UserBrokerKey;
+import com.atm.domain.broker.enums.TradingMode;
 import com.atm.domain.broker.exception.BrokerErrorCode;
 import com.atm.domain.broker.repository.UserBrokerKeyRepository;
 import com.atm.global.exception.BusinessException;
+import com.atm.integration.kis.dto.response.KisCurrentPriceResponse;
+import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.redisson.api.RRateLimiter;
+import org.redisson.api.RateIntervalUnit;
+import org.redisson.api.RateType;
+import org.redisson.api.RedissonClient;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestClient;
 
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
 
 @Slf4j
 @Service
@@ -32,20 +48,24 @@ import java.util.concurrent.ConcurrentHashMap;
 public class BrokerService {
 
     // ── 토큰 캐시 ───────────────────────────────────────────────
-    private static class KisTokenInfo {
-        final String token;
-        final long   expiryTimeMs;
-        KisTokenInfo(String token, long expiryTimeMs) {
-            this.token        = token;
-            this.expiryTimeMs = expiryTimeMs;
-        }
+    private record KisTokenInfo(
+            String token,
+            long expiryTimeMs
+    ) {
     }
     private final Map<String, KisTokenInfo> tokenCache = new ConcurrentHashMap<>();
+
+    private record HolidayOpenDayCache(
+            LocalDate baseDate,
+            boolean marketOpenDay
+    ) {
+    }
+    private volatile HolidayOpenDayCache holidayOpenDayCache;
 
     // ── KIS API 컨텍스트 (메서드 간 공유 파싱 결과) ─────────────
     /**
      * KIS API 호출에 필요한 모든 파라미터를 담은 내부 컨텍스트.
-     * {@link #buildContext(Long, String)} 에서 생성되며,
+     * {@link #buildContext(Long, TradingMode)} 에서 생성되며,
      * 계좌번호 파싱 / 호스트 추출 등 중복 로직을 한 곳에서 처리한다.
      */
     private record KisApiContext(
@@ -58,17 +78,62 @@ public class BrokerService {
             int    port
     ) {}
 
+    /**
+     * 주문 API 호출용 컨텍스트.
+     * - 민감 정보(appKey/appSecret/token)는 DB 암호화 컬럼에서 복호화된 값이 담긴다.
+     * - 호출자는 외부로 노출하지 않고 서버 내부에서만 사용해야 한다.
+     */
+    public record KisOrderContext(
+            String baseUrl,
+            String token,
+            String appKey,
+            String appSecret,
+            String cano,
+            String prdtCd
+    ) {}
+
     // ── 상수 ───────────────────────────────────────────────────
     private static final String     KIS_TOKEN_PATH   = "/oauth2/tokenP";
+    private static final String     KIS_HOLIDAY_PATH = "/uapi/domestic-stock/v1/quotations/chk-holiday";
+    private static final String     KIS_CURRENT_PRICE_PATH = "/uapi/domestic-stock/v1/quotations/inquire-price";
+    private static final String     KIS_CURRENT_PRICE_TR_ID = "FHKST01010100";
     private static final String     DEFAULT_BROKER   = "KIS";
-    private static final Set<String> VALID_MODES     = Set.of("PAPER", "LIVE");
 
     private static final String KIS_LIVE_BASE  = "https://openapi.koreainvestment.com:9443";
     private static final String KIS_PAPER_BASE = "https://openapivts.koreainvestment.com:29443";
+    private static final String REDIS_QUOTE_KEY_PREFIX = "broker:quote:v1:";
+    private static final String REDIS_QUOTE_LOCK_KEY_PREFIX = "broker:quote:lock:v1:";
+    private static final String REDIS_BALANCE_KEY_PREFIX = "broker:balance:v1:";
+    private static final String REDIS_BALANCE_LOCK_KEY_PREFIX = "broker:balance:lock:v1:";
+    private static final String REDIS_TOKEN_LOCK_KEY_PREFIX = "broker:token:lock:v1:";
+    private static final String REDIS_TOKEN_ISSUE_LIMIT_KEY_PREFIX = "broker:token:issue:limit:v1:";
+    private static final long TOKEN_USABLE_BUFFER_MS = 300_000L;
+    private static final long QUOTE_CACHE_TTL_MS = 3_000L;
+    private static final long QUOTE_CACHE_JITTER_MS = 500L;
+    private static final long QUOTE_LOCK_TTL_MS = 2_000L;
+    private static final long QUOTE_LOCK_WAIT_MS = 300L;
+    private static final long QUOTE_LOCK_RETRY_INTERVAL_MS = 40L;
+    private static final long BALANCE_CACHE_TTL_MS = 2_000L;
+    private static final long BALANCE_CACHE_JITTER_MS = 300L;
+    private static final long BALANCE_LOCK_TTL_MS = 1_500L;
+    private static final long BALANCE_LOCK_WAIT_MS = 400L;
+    private static final long BALANCE_LOCK_RETRY_INTERVAL_MS = 40L;
+    private static final long TOKEN_LOCK_TTL_MS = 3_000L;
+    private static final long TOKEN_LOCK_WAIT_MS = 1_000L;
+    private static final long TOKEN_LOCK_RETRY_INTERVAL_MS = 50L;
+    private static final long TOKEN_ISSUE_LIMIT_PER_MINUTE = 1L;
+    private static final DefaultRedisScript<Long> REDIS_UNLOCK_SCRIPT = createUnlockScript();
 
     private final UserBrokerKeyRepository userBrokerKeyRepository;
     private final RestClient              restClient;
     private final KisApiRateLimiter       rateLimiter;
+    private final StringRedisTemplate     stringRedisTemplate;
+    private final RedissonClient          redissonClient;
+    private final EntityManager           entityManager;
+    private static final ZoneId KST_ZONE = ZoneId.of("Asia/Seoul");
+    private static final DateTimeFormatter CONNECTED_AT_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+    private static final DateTimeFormatter TOKEN_EXPIRES_AT_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+    private static final DateTimeFormatter BASS_DATE_FMT = DateTimeFormatter.BASIC_ISO_DATE;
 
     // ==========================================================
     // Public API
@@ -77,13 +142,19 @@ public class BrokerService {
     /** KIS API 키 검증 후 저장 (upsert). */
     @Transactional
     public void registerKey(Long userId, BrokerKeyRegisterRequest request) {
-        String mode = toUpperMode(request.tradingMode());
-        validateKisApiKey(request.appKey(), request.appSecret(), mode);
+        TradingMode mode = request.tradingMode();
+        KisTokenInfo issuedToken = validateAndIssueKisToken(request.appKey(), request.appSecret(), mode);
 
         UserBrokerKey brokerKey = userBrokerKeyRepository
                 .findByUserIdAndBrokerAndTradingMode(userId, DEFAULT_BROKER, mode)
                 .map(existing -> {
+                    tokenCache.remove(existing.getAppKey());
                     existing.updateKeys(request.appKey(), request.appSecret(), request.accountNumber());
+                    OffsetDateTime expiresAt = OffsetDateTime.ofInstant(
+                            java.time.Instant.ofEpochMilli(issuedToken.expiryTimeMs()),
+                            KST_ZONE
+                    );
+                    existing.updateTokenInfo(issuedToken.token(), expiresAt);
                     return existing;
                 })
                 .orElseGet(() -> UserBrokerKey.builder()
@@ -95,17 +166,30 @@ public class BrokerService {
                         .accountNo(request.accountNumber())
                         .build());
 
+        if (brokerKey.getTokenExpiresAt() == null) {
+            OffsetDateTime expiresAt = OffsetDateTime.ofInstant(
+                    java.time.Instant.ofEpochMilli(issuedToken.expiryTimeMs()),
+                    KST_ZONE
+            );
+            brokerKey.updateTokenInfo(issuedToken.token(), expiresAt);
+        }
+
         userBrokerKeyRepository.save(brokerKey);
-        log.info("Broker key registered for userId={}, mode={}", userId, mode);
+        tokenCache.put(request.appKey(), issuedToken);
+        log.info("Broker key registered for userId={}, mode={}, tokenExpiresAt={}",
+                userId,
+                mode,
+                OffsetDateTime.ofInstant(java.time.Instant.ofEpochMilli(issuedToken.expiryTimeMs()), KST_ZONE));
     }
 
     /** KIS API 키 연동 해제 (삭제). */
     @Transactional
-    public void deleteKey(Long userId, String tradingMode) {
-        String mode = toUpperMode(tradingMode);
+    public void deleteKey(Long userId, TradingMode tradingMode) {
+        TradingMode mode = tradingMode;
         userBrokerKeyRepository.findByUserIdAndBrokerAndTradingMode(userId, DEFAULT_BROKER, mode)
                 .ifPresentOrElse(
                         key -> {
+                            tokenCache.remove(key.getAppKey());
                             userBrokerKeyRepository.delete(key);
                             log.info("Broker key deleted for userId={}, mode={}", userId, mode);
                         },
@@ -113,27 +197,113 @@ public class BrokerService {
                 );
     }
 
+    @Transactional
+    public void deleteKey(Long userId, String tradingMode) {
+        deleteKey(userId, parseTradingMode(tradingMode));
+    }
+
     /** 연동 상태 조회. */
-    public BrokerKeyStatusResponse getStatus(Long userId, String tradingMode) {
-        String mode = tradingMode.toUpperCase();
+    @Transactional
+    public BrokerKeyStatusResponse getStatus(Long userId, TradingMode tradingMode) {
+        TradingMode mode = tradingMode;
         return userBrokerKeyRepository
                 .findByUserIdAndBrokerAndTradingMode(userId, DEFAULT_BROKER, mode)
-                .map(key -> new BrokerKeyStatusResponse(
-                        true,
-                        key.getUpdatedAt() != null
-                                ? key.getUpdatedAt().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
-                                : LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
-                ))
-                .orElse(new BrokerKeyStatusResponse(false, null));
+                .map(key -> {
+                    KisTokenInfo tokenInfo = resolveTokenInfoSafely(key, mode);
+                    MarketStatusSnapshot marketStatus = resolveMarketStatus(userId, key, mode);
+                    return new BrokerKeyStatusResponse(
+                            true,
+                            key.getUpdatedAt() != null
+                                    ? key.getUpdatedAt().format(CONNECTED_AT_FMT)
+                                    : LocalDateTime.now().format(CONNECTED_AT_FMT),
+                            key.getAccountNo(),
+                            tokenInfo != null ? "발급됨" : "미발급",
+                            tokenInfo != null ? formatTokenExpiresAt(tokenInfo.expiryTimeMs()) : null,
+                            marketStatus.marketOpen(),
+                            marketStatus.marketStatus()
+                    );
+                })
+                .orElseGet(() -> {
+                    MarketStatusSnapshot marketStatus = resolveMarketStatus(userId, null, mode);
+                    return new BrokerKeyStatusResponse(
+                            false,
+                            null,
+                            null,
+                            "미발급",
+                            null,
+                            marketStatus.marketOpen(),
+                        marketStatus.marketStatus()
+                    );
+                });
+    }
+
+    @Transactional
+    public BrokerKeyStatusResponse getStatus(Long userId, String tradingMode) {
+        return getStatus(userId, parseTradingMode(tradingMode));
+    }
+
+    /**
+     * 주문 API 호출에 필요한 인증/계좌 컨텍스트 조회.
+     * 내부적으로 토큰 만료를 검사하고 필요 시 재발급/DB 갱신한다.
+     */
+    @Transactional
+    public KisOrderContext getOrderContext(Long userId, TradingMode tradingMode) {
+        TradingMode mode = tradingMode;
+        KisApiContext ctx = buildContext(userId, mode);
+        return new KisOrderContext(
+                getBaseUrl(mode),
+                ctx.token(),
+                ctx.appKey(),
+                ctx.appSecret(),
+                ctx.cano(),
+                ctx.prdtCd()
+        );
+    }
+
+    @Transactional
+    public KisOrderContext getOrderContext(Long userId, String tradingMode) {
+        return getOrderContext(userId, parseTradingMode(tradingMode));
+    }
+
+    /** 사용자별 KIS 호출 토큰 버킷을 소비한다. */
+    public void acquireApiRatePermit(Long userId) {
+        rateLimiter.acquire(userId);
     }
 
     /** 예수금(매수가능금액) 조회. */
-    public BrokerAccountBalanceResponse getAccountBalance(Long userId, String tradingMode) {
-        String mode = toUpperMode(tradingMode);
+    @Transactional
+    public BrokerAccountBalanceResponse getAccountBalance(Long userId, TradingMode tradingMode) {
+        TradingMode mode = tradingMode;
+        String cacheKey = buildBalanceKey(userId, mode);
+        String cachedBalance = readCachedBalance(cacheKey);
+        if (cachedBalance != null) {
+            return new BrokerAccountBalanceResponse(cachedBalance);
+        }
+
         KisApiContext ctx = buildContext(userId, mode);
-        String trId = KisTrId.of(KisTrId.INQUIRE_PSBL_ORDER_PAPER, KisTrId.INQUIRE_PSBL_ORDER_LIVE, mode);
+        String trId = KisTrId.of(KisTrId.INQUIRE_PSBL_ORDER_PAPER, KisTrId.INQUIRE_PSBL_ORDER_LIVE, mode.name());
+        String lockKey = buildBalanceLockKey(userId, mode);
+        String lockValue = UUID.randomUUID().toString();
+        boolean lockAcquired = acquireRedisLock(lockKey, lockValue, BALANCE_LOCK_TTL_MS);
 
         try {
+            if (!lockAcquired) {
+                long deadline = System.currentTimeMillis() + BALANCE_LOCK_WAIT_MS;
+                while (System.currentTimeMillis() < deadline) {
+                    sleepQuietly(BALANCE_LOCK_RETRY_INTERVAL_MS);
+                    String waited = readCachedBalance(cacheKey);
+                    if (waited != null) {
+                        return new BrokerAccountBalanceResponse(waited);
+                    }
+                }
+                return new BrokerAccountBalanceResponse("-");
+            }
+
+            String doubleChecked = readCachedBalance(cacheKey);
+            if (doubleChecked != null) {
+                return new BrokerAccountBalanceResponse(doubleChecked);
+            }
+
             rateLimiter.acquire(userId);
             KisPsblOrderResponse resp = restClient.get()
                     .uri(uriBuilder -> uriBuilder
@@ -155,25 +325,52 @@ public class BrokerService {
                     .body(KisPsblOrderResponse.class);
 
             if (resp != null && resp.output() != null && resp.output().orderAvailableCash() != null) {
+                cacheBalance(cacheKey, resp.output().orderAvailableCash());
                 return new BrokerAccountBalanceResponse(resp.output().orderAvailableCash());
             }
+            cacheBalance(cacheKey, "0");
             return new BrokerAccountBalanceResponse("0");
 
         } catch (org.springframework.web.client.RestClientResponseException e) {
-            log.error("Failed to get account balance. KIS API Response: {}", e.getResponseBodyAsString());
+            String body = e.getResponseBodyAsString();
+            if (body != null && body.contains("EGW00201")) {
+                String fallback = readCachedBalance(cacheKey);
+                if (fallback != null) {
+                    log.warn("[BrokerBalance] per-second limit exceeded. using cached balance - userId={}, mode={}", userId, mode);
+                    return new BrokerAccountBalanceResponse(fallback);
+                }
+                log.warn("[BrokerBalance] per-second limit exceeded and no cache - userId={}, mode={}, body={}",
+                        userId, mode, body);
+            } else {
+                log.error("Failed to get account balance. KIS API Response: {}", body);
+            }
             return new BrokerAccountBalanceResponse("-");
         } catch (Exception e) {
             log.error("Failed to get account balance. Exception: {}", e.getMessage(), e);
+            String fallback = readCachedBalance(cacheKey);
+            if (fallback != null) {
+                return new BrokerAccountBalanceResponse(fallback);
+            }
             return new BrokerAccountBalanceResponse("-");
+        } finally {
+            if (lockAcquired) {
+                releaseRedisLock(lockKey, lockValue);
+            }
         }
+    }
+
+    @Transactional
+    public BrokerAccountBalanceResponse getAccountBalance(Long userId, String tradingMode) {
+        return getAccountBalance(userId, parseTradingMode(tradingMode));
     }
 
     /**
      * 대시보드용 계좌 요약 조회.
      * KIS inquire-balance output2 를 기반으로 예수금 / 주식평가금액 / 총자산 / 오늘 손익 / 수익률을 반환한다.
      */
-    public BrokerBalanceSummaryResponse getBalanceSummary(Long userId, String tradingMode) {
-        String mode = toUpperMode(tradingMode);
+    @Transactional
+    public BrokerBalanceSummaryResponse getBalanceSummary(Long userId, TradingMode tradingMode) {
+        TradingMode mode = tradingMode;
         KisApiContext ctx = buildContext(userId, mode);
 
         KisBalanceResponse balance = callInquireBalance(userId, ctx, mode);
@@ -181,7 +378,7 @@ public class BrokerService {
 
         if (output2 == null || output2.isEmpty()) {
             log.warn("[Dashboard] KIS inquire-balance output2 없음 - userId={}", userId);
-            return new BrokerBalanceSummaryResponse("0", "0", "0", "0", "0", mode);
+            return new BrokerBalanceSummaryResponse("0", "0", "0", "0", "0", mode.name());
         }
 
         KisBalanceOutput2 summary = output2.get(0);
@@ -191,16 +388,22 @@ public class BrokerService {
                 nvl(summary.totalEvalAmount()),
                 nvl(summary.todayPnl()),
                 nvl(summary.todayPnlRate()),
-                mode
+                mode.name()
         );
+    }
+
+    @Transactional
+    public BrokerBalanceSummaryResponse getBalanceSummary(Long userId, String tradingMode) {
+        return getBalanceSummary(userId, parseTradingMode(tradingMode));
     }
 
     /**
      * 보유 종목 목록 조회.
      * KIS inquire-balance output1 기반. 보유수량 0인 항목은 제외한다.
      */
-    public List<BrokerHoldingResponse> getHoldings(Long userId, String tradingMode) {
-        String mode = toUpperMode(tradingMode);
+    @Transactional
+    public List<BrokerHoldingResponse> getHoldings(Long userId, TradingMode tradingMode) {
+        TradingMode mode = tradingMode;
         KisApiContext ctx = buildContext(userId, mode);
 
         try {
@@ -211,15 +414,31 @@ public class BrokerService {
 
             return output1.stream()
                     .filter(item -> parseLong(item.holdingQty()) > 0)
-                    .map(item -> new BrokerHoldingResponse(
-                            item.symbolCode(),
-                            item.symbolName(),
-                            parseLong(item.holdingQty()),
-                            parseDouble(item.avgBuyPrice()),
-                            parseLong(item.currentPrice()),
-                            parseDouble(item.pnlRate()),
-                            parseLong(item.evaluationAmount())
-                    ))
+                    .map(item -> {
+                        long holdingQty = parseLong(item.holdingQty());
+                        double avgBuyPrice = parseDouble(item.avgBuyPrice());
+                        long fallbackCurrentPrice = parseLong(item.currentPrice());
+                        long currentPrice = resolveCurrentPriceWithCache(
+                                userId,
+                                ctx,
+                                nvl(item.symbolCode()),
+                                fallbackCurrentPrice
+                        );
+                        double pnlRate = avgBuyPrice > 0
+                                ? (currentPrice - avgBuyPrice) / avgBuyPrice * 100.0
+                                : parseDouble(item.pnlRate());
+                        long evaluationAmount = currentPrice * holdingQty;
+
+                        return new BrokerHoldingResponse(
+                                item.symbolCode(),
+                                item.symbolName(),
+                                holdingQty,
+                                avgBuyPrice,
+                                currentPrice,
+                                pnlRate,
+                                evaluationAmount
+                        );
+                    })
                     .toList();
 
         } catch (Exception e) {
@@ -228,16 +447,22 @@ public class BrokerService {
         }
     }
 
+    @Transactional
+    public List<BrokerHoldingResponse> getHoldings(Long userId, String tradingMode) {
+        return getHoldings(userId, parseTradingMode(tradingMode));
+    }
+
     /**
      * 최근 거래 내역 조회.
      * KIS inquire-daily-ccld output1 기반. 미체결(수량 0) 항목은 제외한다.
      *
      * @param fromDate 조회 시작일 (null 이면 오늘 기준 30일 전)
      */
-    public List<BrokerTradeResponse> getTrades(Long userId, String tradingMode, LocalDate fromDate) {
-        String mode = toUpperMode(tradingMode);
+    @Transactional
+    public List<BrokerTradeResponse> getTrades(Long userId, TradingMode tradingMode, LocalDate fromDate) {
+        TradingMode mode = tradingMode;
         KisApiContext ctx = buildContext(userId, mode);
-        String trId = KisTrId.of(KisTrId.INQUIRE_CCLD_PAPER, KisTrId.INQUIRE_CCLD_LIVE, mode);
+        String trId = KisTrId.of(KisTrId.INQUIRE_CCLD_PAPER, KisTrId.INQUIRE_CCLD_LIVE, mode.name());
 
         LocalDate endDate   = LocalDate.now();
         LocalDate startDate = fromDate != null ? fromDate : endDate.minusDays(30);
@@ -258,7 +483,7 @@ public class BrokerService {
                             .queryParam("SLL_BUY_DVSN_CD",  "00")   // 00=전체
                             .queryParam("INQR_DVSN",        "00")   // 00=역순
                             .queryParam("PDNO",             "")
-                            .queryParam("CCL_DVSN",         "01")   // 01=체결만
+                            .queryParam("CCLD_DVSN",        "01")   // 01=체결만
                             .queryParam("ORD_GNO_BRNO",     "")
                             .queryParam("ODNO",             "")
                             .queryParam("INQR_DVSN_3",      "00")
@@ -300,6 +525,7 @@ public class BrokerService {
 
                         return new BrokerTradeResponse(
                                 formattedDate, formattedTime,
+                                nvl(item.orderNo()),
                                 nvl(item.symbolCode()),
                                 nvl(item.symbolName()),
                                 side, qty, price, amount, pnlRate
@@ -313,6 +539,11 @@ public class BrokerService {
         }
     }
 
+    @Transactional
+    public List<BrokerTradeResponse> getTrades(Long userId, String tradingMode, LocalDate fromDate) {
+        return getTrades(userId, parseTradingMode(tradingMode), fromDate);
+    }
+
     // ==========================================================
     // Private helpers
     // ==========================================================
@@ -322,12 +553,12 @@ public class BrokerService {
      * {@code getHoldings}, {@code getBalanceSummary}, {@code getTrades}, {@code getAccountBalance}
      * 모두 이 메서드로 공통 컨텍스트를 생성한다.
      */
-    private KisApiContext buildContext(Long userId, String mode) {
+    private KisApiContext buildContext(Long userId, TradingMode mode) {
         UserBrokerKey key = userBrokerKeyRepository
                 .findByUserIdAndBrokerAndTradingMode(userId, DEFAULT_BROKER, mode)
                 .orElseThrow(() -> new BusinessException(BrokerErrorCode.BROKER_KEY_NOT_FOUND));
 
-        String token     = getKisToken(key.getAppKey(), key.getAppSecret(), mode);
+        String token     = getKisToken(key, mode);
         String accountNo = key.getAccountNo();
         String cano      = accountNo.length() >= 8 ? accountNo.substring(0, 8) : accountNo;
         String prdtCd    = accountNo.contains("-") ? accountNo.split("-")[1] : "01";
@@ -342,8 +573,8 @@ public class BrokerService {
      * KIS inquire-balance 호출 공통 메서드.
      * {@link #getBalanceSummary} (output2 사용)와 {@link #getHoldings} (output1 사용) 가 공유한다.
      */
-    private KisBalanceResponse callInquireBalance(Long userId, KisApiContext ctx, String mode) {
-        String trId = KisTrId.of(KisTrId.INQUIRE_BALANCE_PAPER, KisTrId.INQUIRE_BALANCE_LIVE, mode);
+    private KisBalanceResponse callInquireBalance(Long userId, KisApiContext ctx, TradingMode mode) {
+        String trId = KisTrId.of(KisTrId.INQUIRE_BALANCE_PAPER, KisTrId.INQUIRE_BALANCE_LIVE, mode.name());
         rateLimiter.acquire(userId);
 
         KisBalanceResponse resp = restClient.get()
@@ -372,21 +603,226 @@ public class BrokerService {
         return resp != null ? resp : new KisBalanceResponse(Collections.emptyList(), Collections.emptyList());
     }
 
-    /** KIS OAuth 토큰 발급 및 캐시 관리 (5분 버퍼 포함). */
-    private String getKisToken(String appKey, String appSecret, String tradingMode) {
-        KisTokenInfo cached = tokenCache.get(appKey);
-        if (cached != null && System.currentTimeMillis() < cached.expiryTimeMs - 300_000) {
-            return cached.token;
+    private long resolveCurrentPriceWithCache(
+            Long userId,
+            KisApiContext ctx,
+            String symbolCode,
+            long fallbackPrice
+    ) {
+        try {
+            String normalized = normalizeSymbol(symbolCode);
+            if (normalized == null) {
+                return fallbackPrice;
+            }
+
+            String quoteKey = buildQuoteKey(normalized);
+            String cachedPrice = stringRedisTemplate.opsForValue().get(quoteKey);
+            if (cachedPrice != null && !cachedPrice.isBlank()) {
+                long parsed = parseLong(cachedPrice);
+                if (parsed > 0) {
+                    return parsed;
+                }
+            }
+
+            String lockKey = buildQuoteLockKey(normalized);
+            String lockValue = UUID.randomUUID().toString();
+            if (acquireRedisLock(lockKey, lockValue, QUOTE_LOCK_TTL_MS)) {
+                try {
+                    String doubleChecked = stringRedisTemplate.opsForValue().get(quoteKey);
+                    if (doubleChecked != null && !doubleChecked.isBlank()) {
+                        long parsed = parseLong(doubleChecked);
+                        if (parsed > 0) {
+                            return parsed;
+                        }
+                    }
+
+                    Long fetched = fetchCurrentPriceFromKis(userId, ctx, normalized);
+                    if (fetched != null && fetched > 0) {
+                        long ttlMs = QUOTE_CACHE_TTL_MS + ThreadLocalRandom.current().nextLong(QUOTE_CACHE_JITTER_MS + 1);
+                        stringRedisTemplate.opsForValue().set(quoteKey, String.valueOf(fetched), ttlMs, TimeUnit.MILLISECONDS);
+                        return fetched;
+                    }
+                } finally {
+                    releaseRedisLock(lockKey, lockValue);
+                }
+            } else {
+                long deadline = System.currentTimeMillis() + QUOTE_LOCK_WAIT_MS;
+                while (System.currentTimeMillis() < deadline) {
+                    sleepQuietly(QUOTE_LOCK_RETRY_INTERVAL_MS);
+                    String waited = stringRedisTemplate.opsForValue().get(quoteKey);
+                    if (waited != null && !waited.isBlank()) {
+                        long parsed = parseLong(waited);
+                        if (parsed > 0) {
+                            return parsed;
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            log.warn("[BrokerQuote] cache read-through failed - symbol={}, message={}", symbolCode, e.getMessage());
         }
 
-        // KIS OAuth 토큰 발급은 모의/실전 상관없이 항상 실전 도메인(9443)을 사용한다.
+        return fallbackPrice;
+    }
+
+    private Long fetchCurrentPriceFromKis(Long userId, KisApiContext ctx, String symbolCode) {
+        try {
+            rateLimiter.acquire(userId);
+            KisCurrentPriceResponse response = restClient.get()
+                    .uri(uriBuilder -> uriBuilder
+                            .scheme("https")
+                            .host(ctx.host())
+                            .port(ctx.port())
+                            .path(KIS_CURRENT_PRICE_PATH)
+                            .queryParam("FID_COND_MRKT_DIV_CODE", "J")
+                            .queryParam("FID_INPUT_ISCD", symbolCode)
+                            .build())
+                    .header("authorization", "Bearer " + ctx.token())
+                    .header("appkey", ctx.appKey())
+                    .header("appsecret", ctx.appSecret())
+                    .header("tr_id", KIS_CURRENT_PRICE_TR_ID)
+                    .retrieve()
+                    .body(KisCurrentPriceResponse.class);
+
+            if (response == null || response.getOutput() == null) {
+                return null;
+            }
+            if (response.getRt_cd() != null && !"0".equals(response.getRt_cd())) {
+                log.warn("[BrokerQuote] KIS current price failed - symbol={}, msgCd={}, msg={}",
+                        symbolCode, response.getMsg_cd(), response.getMsg1());
+                return null;
+            }
+            long price = parseLong(response.getOutput().getStckPrpr());
+            return price > 0 ? price : null;
+        } catch (Exception e) {
+            log.warn("[BrokerQuote] current price fetch failed - symbol={}, message={}",
+                    symbolCode, e.getMessage());
+            return null;
+        }
+    }
+
+    private String buildQuoteKey(String symbolCode) {
+        return REDIS_QUOTE_KEY_PREFIX + symbolCode;
+    }
+
+    private String buildQuoteLockKey(String symbolCode) {
+        return REDIS_QUOTE_LOCK_KEY_PREFIX + symbolCode;
+    }
+
+    private String buildBalanceKey(Long userId, TradingMode tradingMode) {
+        return REDIS_BALANCE_KEY_PREFIX + userId + ":" + tradingMode;
+    }
+
+    private String buildBalanceLockKey(Long userId, TradingMode tradingMode) {
+        return REDIS_BALANCE_LOCK_KEY_PREFIX + userId + ":" + tradingMode;
+    }
+
+    private String buildTokenLockKey(Long userId, TradingMode tradingMode) {
+        return REDIS_TOKEN_LOCK_KEY_PREFIX + userId + ":" + tradingMode;
+    }
+
+    private String normalizeSymbol(String symbolCode) {
+        if (symbolCode == null) {
+            return null;
+        }
+        String normalized = symbolCode.trim().toUpperCase();
+        return normalized.isEmpty() ? null : normalized;
+    }
+
+    private String readCachedBalance(String cacheKey) {
+        try {
+            String cached = stringRedisTemplate.opsForValue().get(cacheKey);
+            if (cached == null || cached.isBlank()) {
+                return null;
+            }
+            return cached;
+        } catch (Exception e) {
+            log.warn("[BrokerBalance] cache read failed - key={}, message={}", cacheKey, e.getMessage());
+            return null;
+        }
+    }
+
+    private void cacheBalance(String cacheKey, String balance) {
+        try {
+            long ttlMs = BALANCE_CACHE_TTL_MS + ThreadLocalRandom.current().nextLong(BALANCE_CACHE_JITTER_MS + 1);
+            stringRedisTemplate.opsForValue().set(cacheKey, balance, ttlMs, TimeUnit.MILLISECONDS);
+        } catch (Exception e) {
+            log.warn("[BrokerBalance] cache write failed - key={}, message={}", cacheKey, e.getMessage());
+        }
+    }
+
+    /** KIS OAuth 토큰 조회 (메모리 → DB → 재발급). */
+    private String getKisToken(UserBrokerKey brokerKey, TradingMode tradingMode) {
+        String appKey = brokerKey.getAppKey();
+
+        KisTokenInfo inMemory = tokenCache.get(appKey);
+        if (isTokenUsable(inMemory)) {
+            return inMemory.token();
+        }
+
+        KisTokenInfo inDb = toTokenInfo(brokerKey.getAccessToken(), brokerKey.getTokenExpiresAt());
+        if (isTokenUsable(inDb)) {
+            tokenCache.put(appKey, inDb);
+            return inDb.token();
+        }
+
+        KisTokenInfo refreshed = refreshTokenWithLock(brokerKey, tradingMode);
+        tokenCache.put(appKey, refreshed);
+        return refreshed.token();
+    }
+
+    private KisTokenInfo refreshTokenWithLock(UserBrokerKey brokerKey, TradingMode tradingMode) {
+        String lockKey = buildTokenLockKey(brokerKey.getUserId(), tradingMode);
+        long deadline = System.currentTimeMillis() + TOKEN_LOCK_WAIT_MS;
+
+        while (System.currentTimeMillis() < deadline) {
+            String lockValue = UUID.randomUUID().toString();
+            if (acquireRedisLock(lockKey, lockValue, TOKEN_LOCK_TTL_MS)) {
+                try {
+                    KisTokenInfo reloaded = reloadTokenInfoFromDb(brokerKey);
+                    if (isTokenUsable(reloaded)) {
+                        return reloaded;
+                    }
+                    return refreshTokenAndPersist(brokerKey, tradingMode);
+                } finally {
+                    releaseRedisLock(lockKey, lockValue);
+                }
+            }
+
+            KisTokenInfo reloaded = reloadTokenInfoFromDb(brokerKey);
+            if (isTokenUsable(reloaded)) {
+                return reloaded;
+            }
+            sleepQuietly(TOKEN_LOCK_RETRY_INTERVAL_MS);
+        }
+
+        log.warn("[BrokerToken] lock wait timeout - userId={}, mode={}. Refreshing without lock.",
+                brokerKey.getUserId(), tradingMode);
+        return refreshTokenAndPersist(brokerKey, tradingMode);
+    }
+
+    private KisTokenInfo refreshTokenAndPersist(UserBrokerKey brokerKey, TradingMode tradingMode) {
+        KisTokenResponse resp = requestKisToken(brokerKey.getAppKey(), brokerKey.getAppSecret());
+        long expiryMs = calculateExpiryMs(resp);
+        OffsetDateTime expiresAt = OffsetDateTime.ofInstant(java.time.Instant.ofEpochMilli(expiryMs), KST_ZONE);
+        brokerKey.updateTokenInfo(resp.accessToken(), expiresAt);
+        userBrokerKeyRepository.save(brokerKey);
+        log.info("KIS token refreshed and saved - userId={}, mode={}, expiresAt={}",
+                brokerKey.getUserId(), tradingMode, expiresAt);
+        return new KisTokenInfo(resp.accessToken(), expiryMs);
+    }
+
+    /** KIS OAuth 토큰 발급 원호출 (항상 실전 도메인). */
+    private KisTokenResponse requestKisToken(String appKey, String appSecret) {
+        acquireTokenIssuePermit(appKey);
+
         KisTokenResponse resp = restClient.post()
                 .uri(KIS_LIVE_BASE + KIS_TOKEN_PATH)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(Map.of(
                         "grant_type", "client_credentials",
-                        "appkey",     appKey,
-                        "appsecret",  appSecret
+                        "appkey", appKey,
+                        "appsecret", appSecret
                 ))
                 .retrieve()
                 .body(KisTokenResponse.class);
@@ -394,17 +830,100 @@ public class BrokerService {
         if (resp == null || resp.accessToken() == null) {
             throw new RuntimeException("KIS 토큰 발급 실패: 응답이 비어 있습니다");
         }
-
-        long expiryMs = System.currentTimeMillis()
-                + (resp.expiresIn() != null ? resp.expiresIn() * 1_000 : 86_400_000L);
-        tokenCache.put(appKey, new KisTokenInfo(resp.accessToken(), expiryMs));
-        return resp.accessToken();
+        return resp;
     }
 
-    private void validateKisApiKey(String appKey, String appSecret, String tradingMode) {
+    private void acquireTokenIssuePermit(String appKey) {
+        String limiterKey = REDIS_TOKEN_ISSUE_LIMIT_KEY_PREFIX + appKey;
         try {
-            getKisToken(appKey, appSecret, tradingMode);
+            RRateLimiter limiter = redissonClient.getRateLimiter(limiterKey);
+            limiter.trySetRate(RateType.OVERALL, TOKEN_ISSUE_LIMIT_PER_MINUTE, 1, RateIntervalUnit.MINUTES);
+            boolean allowed = limiter.tryAcquire(1);
+            if (!allowed) {
+                throw new BusinessException(BrokerErrorCode.KIS_TOKEN_ISSUE_RATE_LIMITED);
+            }
+        } catch (BusinessException e) {
+            throw e;
+        } catch (Exception e) {
+            log.error("[BrokerToken] redisson token issue limiter failed - message={}", e.getMessage(), e);
+            throw new BusinessException(BrokerErrorCode.KIS_TOKEN_ISSUE_RATE_LIMITED);
+        }
+    }
+
+    private long calculateExpiryMs(KisTokenResponse tokenResponse) {
+        return System.currentTimeMillis()
+                + (tokenResponse.expiresIn() != null ? tokenResponse.expiresIn() * 1_000 : 86_400_000L);
+    }
+
+    private boolean isTokenUsable(KisTokenInfo tokenInfo) {
+        return tokenInfo != null && System.currentTimeMillis() < tokenInfo.expiryTimeMs() - TOKEN_USABLE_BUFFER_MS;
+    }
+
+    private KisTokenInfo toTokenInfo(String token, OffsetDateTime expiresAt) {
+        if (token == null || token.isBlank() || expiresAt == null) {
+            return null;
+        }
+        long expiryMs = expiresAt.toInstant().toEpochMilli();
+        return new KisTokenInfo(token, expiryMs);
+    }
+
+    private KisTokenInfo reloadTokenInfoFromDb(UserBrokerKey brokerKey) {
+        try {
+            if (!entityManager.contains(brokerKey)) {
+                brokerKey = entityManager.merge(brokerKey);
+            }
+            entityManager.refresh(brokerKey);
+            KisTokenInfo tokenInfo = toTokenInfo(brokerKey.getAccessToken(), brokerKey.getTokenExpiresAt());
+            if (isTokenUsable(tokenInfo)) {
+                tokenCache.put(brokerKey.getAppKey(), tokenInfo);
+            }
+            return tokenInfo;
+        } catch (Exception e) {
+            log.warn("[BrokerToken] failed to reload token info from DB - userId={}, message={}",
+                    brokerKey.getUserId(), e.getMessage());
+            return null;
+        }
+    }
+
+    private boolean acquireRedisLock(String lockKey, String lockValue, long ttlMs) {
+        try {
+            Boolean locked = stringRedisTemplate.opsForValue().setIfAbsent(lockKey, lockValue, ttlMs, TimeUnit.MILLISECONDS);
+            return Boolean.TRUE.equals(locked);
+        } catch (Exception e) {
+            log.warn("[BrokerLock] lock acquire failed - key={}, message={}", lockKey, e.getMessage());
+            return false;
+        }
+    }
+
+    private void releaseRedisLock(String lockKey, String lockValue) {
+        try {
+            stringRedisTemplate.execute(REDIS_UNLOCK_SCRIPT, List.of(lockKey), lockValue);
+        } catch (Exception e) {
+            log.warn("[BrokerLock] unlock failed - key={}, message={}", lockKey, e.getMessage());
+        }
+    }
+
+    private static DefaultRedisScript<Long> createUnlockScript() {
+        DefaultRedisScript<Long> script = new DefaultRedisScript<>();
+        script.setResultType(Long.class);
+        script.setScriptText("if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end");
+        return script;
+    }
+
+    private void sleepQuietly(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private KisTokenInfo validateAndIssueKisToken(String appKey, String appSecret, TradingMode tradingMode) {
+        try {
+            KisTokenResponse tokenResponse = requestKisToken(appKey, appSecret);
+            long expiryMs = calculateExpiryMs(tokenResponse);
             log.info("KIS API key validation succeeded for mode: {}", tradingMode);
+            return new KisTokenInfo(tokenResponse.accessToken(), expiryMs);
         } catch (org.springframework.web.client.RestClientResponseException e) {
             log.warn("KIS API key validation failed (Status {}): {}", e.getStatusCode(), e.getResponseBodyAsString());
             throw new BusinessException(BrokerErrorCode.KIS_API_VALIDATION_FAILED);
@@ -414,16 +933,145 @@ public class BrokerService {
         }
     }
 
-    private String getBaseUrl(String mode) {
-        return "PAPER".equalsIgnoreCase(mode) ? KIS_PAPER_BASE : KIS_LIVE_BASE;
+    private String getBaseUrl(TradingMode mode) {
+        return mode == TradingMode.PAPER ? KIS_PAPER_BASE : KIS_LIVE_BASE;
     }
 
-    private String toUpperMode(String mode) {
-        String upper = mode.toUpperCase();
-        if (!VALID_MODES.contains(upper)) {
-            throw new BusinessException(BrokerErrorCode.INVALID_TRADING_MODE);
+    private TradingMode parseTradingMode(String mode) {
+        return TradingMode.from(mode);
+    }
+
+    private KisTokenInfo resolveTokenInfoSafely(UserBrokerKey brokerKey, TradingMode mode) {
+        try {
+            KisTokenInfo inMemory = tokenCache.get(brokerKey.getAppKey());
+            if (isTokenUsable(inMemory)) {
+                return inMemory;
+            }
+
+            KisTokenInfo inDb = toTokenInfo(brokerKey.getAccessToken(), brokerKey.getTokenExpiresAt());
+            if (isTokenUsable(inDb)) {
+                tokenCache.put(brokerKey.getAppKey(), inDb);
+                return inDb;
+            }
+
+            getKisToken(brokerKey, mode);
+            return tokenCache.get(brokerKey.getAppKey());
+        } catch (Exception e) {
+            log.warn("[BrokerStatus] token info resolve failed - mode={}, message={}", mode, e.getMessage());
+            return null;
         }
-        return upper;
+    }
+
+    private String formatTokenExpiresAt(long expiryTimeMs) {
+        return java.time.Instant.ofEpochMilli(expiryTimeMs)
+                .atZone(KST_ZONE)
+                .format(TOKEN_EXPIRES_AT_FMT) + " KST";
+    }
+
+    private MarketStatusSnapshot resolveMarketStatus(Long userId, UserBrokerKey brokerKey, TradingMode mode) {
+        ZonedDateTime now = ZonedDateTime.now(KST_ZONE);
+        boolean openDay = resolveOpenDay(userId, brokerKey, mode, now.toLocalDate(), now.getDayOfWeek());
+        LocalTime currentTime = now.toLocalTime();
+        LocalTime marketOpenTime = LocalTime.of(9, 0);
+        LocalTime marketCloseTime = LocalTime.of(15, 30);
+
+        boolean isOpenHours = !currentTime.isBefore(marketOpenTime) && !currentTime.isAfter(marketCloseTime);
+        boolean marketOpen = openDay && isOpenHours;
+
+        return new MarketStatusSnapshot(marketOpen, marketOpen ? "개장 중" : "휴장");
+    }
+
+    private boolean resolveOpenDay(
+            Long userId,
+            UserBrokerKey brokerKey,
+            TradingMode mode,
+            LocalDate baseDate,
+            DayOfWeek dayOfWeek
+    ) {
+        Boolean openDayFromApi = resolveOpenDayFromHolidayApi(userId, brokerKey, mode, baseDate);
+        if (openDayFromApi != null) {
+            return openDayFromApi;
+        }
+        boolean isWeekend = dayOfWeek == DayOfWeek.SATURDAY || dayOfWeek == DayOfWeek.SUNDAY;
+        return !isWeekend;
+    }
+
+    private synchronized Boolean resolveOpenDayFromHolidayApi(
+            Long userId,
+            UserBrokerKey brokerKey,
+            TradingMode mode,
+            LocalDate baseDate
+    ) {
+        if (mode == TradingMode.PAPER) {
+            return null;
+        }
+        HolidayOpenDayCache cached = holidayOpenDayCache;
+        if (cached != null && cached.baseDate().equals(baseDate)) {
+            return cached.marketOpenDay();
+        }
+        if (brokerKey == null) {
+            return null;
+        }
+
+        try {
+            String token = getKisToken(brokerKey, mode);
+            rateLimiter.acquire(userId);
+            KisHolidayResponse response = restClient.get()
+                    .uri(uriBuilder -> uriBuilder
+                            .scheme("https")
+                            .host("openapi.koreainvestment.com")
+                            .port(9443)
+                            .path(KIS_HOLIDAY_PATH)
+                            .queryParam("BASS_DT", baseDate.format(BASS_DATE_FMT))
+                            .queryParam("CTX_AREA_NK", "")
+                    .queryParam("CTX_AREA_FK", "")
+                    .build())
+                    .header("authorization", "Bearer " + token)
+                    .header("appkey", brokerKey.getAppKey())
+                    .header("appsecret", brokerKey.getAppSecret())
+                    .header("tr_id", KisTrId.CHECK_HOLIDAY_LIVE.getValue())
+                    .header("custtype", "P")
+                    .retrieve()
+                    .body(KisHolidayResponse.class);
+
+            Boolean openDay = extractOpenDay(response, baseDate);
+            if (openDay != null) {
+                holidayOpenDayCache = new HolidayOpenDayCache(baseDate, openDay);
+            }
+            return openDay;
+        } catch (Exception e) {
+            log.warn("[BrokerStatus] chk-holiday 호출 실패 - date={}, mode={}, message={}",
+                    baseDate, mode, e.getMessage());
+            return null;
+        }
+    }
+
+    private Boolean extractOpenDay(KisHolidayResponse response, LocalDate baseDate) {
+        if (response == null || response.output() == null || response.output().isEmpty()) {
+            return null;
+        }
+        if (response.rtCd() != null && !"0".equals(response.rtCd())) {
+            log.warn("[BrokerStatus] chk-holiday 비정상 응답 - rtCd={}, msgCd={}, msg={}",
+                    response.rtCd(), response.msgCd(), response.msg1());
+            return null;
+        }
+
+        String targetDate = baseDate.format(BASS_DATE_FMT);
+        KisHolidayOutput target = response.output().stream()
+                .filter(item -> targetDate.equals(item.baseDate()))
+                .findFirst()
+                .orElse(response.output().get(0));
+        String openYn = target.marketOpenYn();
+        if (openYn == null || openYn.isBlank()) {
+            return null;
+        }
+        return "Y".equalsIgnoreCase(openYn.trim());
+    }
+
+    private record MarketStatusSnapshot(
+            boolean marketOpen,
+            String marketStatus
+    ) {
     }
 
     // ── 숫자 파싱 헬퍼 ────────────────────────────────────────

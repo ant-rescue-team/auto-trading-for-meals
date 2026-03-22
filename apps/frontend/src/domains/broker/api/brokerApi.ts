@@ -7,9 +7,14 @@ interface BrokerKeyRegisterPayload {
   tradingMode: 'PAPER' | 'LIVE';
 }
 
-interface BrokerKeyStatusResponse {
+export interface BrokerKeyStatusResponse {
   isConnected: boolean;
   lastConnected: string | null;
+  accountNumber: string | null;
+  tokenStatus: string;
+  tokenExpiresAt: string | null;
+  marketOpen: boolean;
+  marketStatus: string;
 }
 
 /** API 키 검증 + 등록 */

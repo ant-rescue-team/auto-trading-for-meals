@@ -11,10 +11,14 @@ import {
 export type InvestmentMode = 'paper' | 'live';
 export type ConnectionStatusType = 'disconnected' | 'connecting' | 'connected' | 'error';
 
-interface ModeConnectionState {
+export interface ModeConnectionState {
   connectionStatus: ConnectionStatusType;
   lastConnected: string | null;
+  accountNumber: string | null;
   tokenStatus: string;
+  tokenExpiresAt: string | null;
+  marketOpen: boolean;
+  marketStatus: string;
   errorMessage: string | null;
   balance: string | null;
 }
@@ -58,7 +62,11 @@ interface BrokerState {
 const defaultConnectionState: ModeConnectionState = {
   connectionStatus: 'disconnected',
   lastConnected: null,
+  accountNumber: null,
   tokenStatus: '미발급',
+  tokenExpiresAt: null,
+  marketOpen: false,
+  marketStatus: '휴장',
   errorMessage: null,
   balance: null,
 };
@@ -104,9 +112,8 @@ export const useBrokerStore = create<BrokerState>()((set, get) => ({
 
     set({
       [connectionKey]: {
+        ...state[connectionKey],
         connectionStatus: 'connecting',
-        lastConnected: state[connectionKey].lastConnected,
-        tokenStatus: state[connectionKey].tokenStatus,
         errorMessage: null,
       },
     });
@@ -118,6 +125,7 @@ export const useBrokerStore = create<BrokerState>()((set, get) => ({
           ...state[connectionKey],
           connectionStatus: 'connected',
           lastConnected: new Date().toLocaleString('ko-KR'),
+          accountNumber,
           tokenStatus: '발급됨',
           errorMessage: null,
         },
@@ -131,8 +139,8 @@ export const useBrokerStore = create<BrokerState>()((set, get) => ({
         'API 키 연결에 실패했습니다. 키를 다시 확인해주세요.';
       set({
         [connectionKey]: {
+          ...state[connectionKey],
           connectionStatus: 'error',
-          lastConnected: state[connectionKey].lastConnected,
           tokenStatus: '미발급',
           errorMessage: message,
         },
@@ -190,8 +198,27 @@ export const useBrokerStore = create<BrokerState>()((set, get) => ({
             ...state[connectionKey],
             connectionStatus: 'connected',
             lastConnected: status.lastConnected,
-            tokenStatus: '발급됨',
+            accountNumber: status.accountNumber,
+            tokenStatus: status.tokenStatus,
+            tokenExpiresAt: status.tokenExpiresAt,
+            marketOpen: status.marketOpen,
+            marketStatus: status.marketStatus,
             balance,
+          },
+        });
+      } else {
+        set({
+          [connectionKey]: {
+            ...state[connectionKey],
+            connectionStatus: 'disconnected',
+            lastConnected: null,
+            accountNumber: null,
+            tokenStatus: status.tokenStatus ?? '미발급',
+            tokenExpiresAt: null,
+            marketOpen: status.marketOpen,
+            marketStatus: status.marketStatus,
+            balance: null,
+            errorMessage: null,
           },
         });
       }
@@ -217,8 +244,27 @@ export const useBrokerStore = create<BrokerState>()((set, get) => ({
             ...state.paperConnection,
             connectionStatus: 'connected',
             lastConnected: paperStatus.lastConnected,
-            tokenStatus: '발급됨',
+            accountNumber: paperStatus.accountNumber,
+            tokenStatus: paperStatus.tokenStatus,
+            tokenExpiresAt: paperStatus.tokenExpiresAt,
+            marketOpen: paperStatus.marketOpen,
+            marketStatus: paperStatus.marketStatus,
             balance,
+          },
+        }));
+      } else {
+        set((state) => ({
+          paperConnection: {
+            ...state.paperConnection,
+            connectionStatus: 'disconnected',
+            lastConnected: null,
+            accountNumber: null,
+            tokenStatus: paperStatus.tokenStatus ?? '미발급',
+            tokenExpiresAt: null,
+            marketOpen: paperStatus.marketOpen,
+            marketStatus: paperStatus.marketStatus,
+            balance: null,
+            errorMessage: null,
           },
         }));
       }
@@ -243,8 +289,27 @@ export const useBrokerStore = create<BrokerState>()((set, get) => ({
             ...state.liveConnection,
             connectionStatus: 'connected',
             lastConnected: liveStatus.lastConnected,
-            tokenStatus: '발급됨',
+            accountNumber: liveStatus.accountNumber,
+            tokenStatus: liveStatus.tokenStatus,
+            tokenExpiresAt: liveStatus.tokenExpiresAt,
+            marketOpen: liveStatus.marketOpen,
+            marketStatus: liveStatus.marketStatus,
             balance,
+          },
+        }));
+      } else {
+        set((state) => ({
+          liveConnection: {
+            ...state.liveConnection,
+            connectionStatus: 'disconnected',
+            lastConnected: null,
+            accountNumber: null,
+            tokenStatus: liveStatus.tokenStatus ?? '미발급',
+            tokenExpiresAt: null,
+            marketOpen: liveStatus.marketOpen,
+            marketStatus: liveStatus.marketStatus,
+            balance: null,
+            errorMessage: null,
           },
         }));
       }

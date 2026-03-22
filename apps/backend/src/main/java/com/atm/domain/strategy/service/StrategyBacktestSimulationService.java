@@ -179,15 +179,30 @@ public class StrategyBacktestSimulationService {
                 ? (Math.pow((double) finalAsset / backtest.getCapital(), 1.0 / years) - 1.0) * 100.0
                 : totalReturn;
         double dailyAverage = dayReturns.stream().mapToDouble(Double::doubleValue).average().orElse(0.0);
+        double winRate = portfolio.closedTradeCount > 0
+                ? ((double) portfolio.winningTradeCount / portfolio.closedTradeCount) * 100.0
+                : 0.0;
 
-        backtest.markCompleted(dailyAverage, totalReturn, cagr, Math.abs(maxDrawdown), profit, finalAsset, OffsetDateTime.now());
+        backtest.markCompleted(
+                dailyAverage,
+                totalReturn,
+                cagr,
+                Math.abs(maxDrawdown),
+                winRate,
+                profit,
+                finalAsset,
+                OffsetDateTime.now()
+        );
 
-        log.info("[StrategyBacktest] one-year simulation done backtestId={} strategyId={} finalAsset={} profit={} totalReturn={} traded={}",
+        log.info("[StrategyBacktest] one-year simulation done backtestId={} strategyId={} finalAsset={} profit={} totalReturn={} winRate={} closedTrades={} winningTrades={} traded={}",
                 backtest.getPublicId(),
                 draft.getId(),
                 finalAsset,
                 profit,
                 round(totalReturn),
+                round(winRate),
+                portfolio.closedTradeCount,
+                portfolio.winningTradeCount,
                 tradedSymbols.values().stream().map(Symbol::getCode).collect(Collectors.joining(", ")));
     }
 
@@ -467,6 +482,10 @@ public class StrategyBacktestSimulationService {
         double gross = safeQuantity * sellPrice;
         double fee = gross * backtest.getFeeRate();
         portfolio.cash += gross - fee;
+        portfolio.closedTradeCount++;
+        if (sellPrice > position.avgBuyPrice) {
+            portfolio.winningTradeCount++;
+        }
 
         long remaining = position.quantity - safeQuantity;
         if (remaining > 0) {
@@ -821,6 +840,8 @@ public class StrategyBacktestSimulationService {
     private static class PortfolioState {
         private double cash;
         private final Map<Long, PositionState> holdings = new LinkedHashMap<>();
+        private long closedTradeCount;
+        private long winningTradeCount;
 
         private PortfolioState(long cash) {
             this.cash = cash;
