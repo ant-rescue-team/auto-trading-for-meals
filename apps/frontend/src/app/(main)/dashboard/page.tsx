@@ -16,7 +16,6 @@ import { ArrowUpRight, ArrowDownRight, Link, Terminal, ChevronRight } from 'luci
 import { StrategyOverview } from '@/domains/dashboard/components/StrategyOverview';
 import { DashboardTopBar } from '@/domains/dashboard/components/DashboardTopBar';
 import { StrategyKpiPanel } from '@/domains/dashboard/components/StrategyKpiPanel';
-import { StopModal } from '@/domains/dashboard/components/StopModal';
 import { ExecutionLogModal } from '@/domains/dashboard/components/ExecutionLogModal';
 import { HoldingsModal } from '@/domains/dashboard/components/HoldingsModal';
 import { TradesModal } from '@/domains/dashboard/components/TradesModal';
@@ -83,16 +82,10 @@ export default function DashboardPage() {
     isPaused,
     isLoading,
     chartTimeframe,
-    showStopModal,
     elapsedTime,
     setActiveStrategyId,
     setIsConnected,
     setChartTimeframe,
-    setShowStopModal,
-    onStart,
-    onPause,
-    onResume,
-    handleStop,
   } = useDashboard();
 
   const [showLogModal, setShowLogModal] = useState(false);
@@ -135,14 +128,9 @@ export default function DashboardPage() {
       {/* ── Top bar ─────────────────────────────────────────── */}
       <DashboardTopBar
         strategy={strategy}
-        isConnected={isConnected}
         isTrading={isTrading}
         isPaused={isPaused}
         elapsedTime={elapsedTime}
-        onStart={onStart}
-        onPause={onPause}
-        onResume={onResume}
-        onStop={() => setShowStopModal(true)}
       />
 
       {/* ── Scrollable content ──────────────────────────────── */}
@@ -467,8 +455,6 @@ export default function DashboardPage() {
       </div>
 
       {/* ── Modals ───────────────────────────────────────────── */}
-
-      {showStopModal && <StopModal onClose={() => setShowStopModal(false)} onStop={handleStop} />}
 
       {showLogModal && (
         <ExecutionLogModal

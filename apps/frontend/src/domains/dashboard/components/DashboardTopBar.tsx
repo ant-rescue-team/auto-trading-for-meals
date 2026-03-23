@@ -1,7 +1,7 @@
 'use client';
 
-import { Clock, FlaskConical, Play, Pause, RotateCcw } from 'lucide-react';
-import { SettingsMenu } from './SettingsMenu';
+import { Clock, FlaskConical, TrendingUp } from 'lucide-react';
+import Link from 'next/link';
 import { StrategyDef, ElapsedTime } from '../types';
 import { useMarketStatus } from '../hooks/useMarketStatus';
 
@@ -15,14 +15,9 @@ function pad(n: number) {
 
 interface DashboardTopBarProps {
   strategy: StrategyDef | null;
-  isConnected: boolean;
   isTrading: boolean;
   isPaused: boolean;
   elapsedTime: ElapsedTime;
-  onStart: () => void;
-  onPause: () => void;
-  onResume: () => void;
-  onStop: () => void;
 }
 
 /** 시장 상태 배지 */
@@ -57,14 +52,9 @@ function MarketStatusBadge() {
 
 export function DashboardTopBar({
   strategy,
-  isConnected,
   isTrading,
   isPaused,
   elapsedTime,
-  onStart,
-  onPause,
-  onResume,
-  onStop,
 }: DashboardTopBarProps) {
   const isActive = isTrading || isPaused;
 
@@ -126,41 +116,15 @@ export function DashboardTopBar({
           {/* 시장 개장 상태 배지 */}
           <MarketStatusBadge />
 
-          {/* 매매 제어 버튼 */}
+          {/* 매매 제어 버튼 대신 자동매매 탭 이동 버튼 */}
           <div className="flex gap-1.5">
-            {!isActive ? (
-              /* 시작 */
-              <button
-                disabled={!isConnected}
-                onClick={onStart}
-                className="flex h-8 items-center gap-1.5 rounded-md bg-[#16a34a] px-3 text-xs font-medium text-white transition-colors hover:bg-[#15803d] disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <Play className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">시작</span>
-              </button>
-            ) : isPaused ? (
-              /* 일시정지 상태 → 재개 버튼 */
-              <button
-                onClick={onResume}
-                className="flex h-8 items-center gap-1.5 rounded-md bg-[#16a34a] px-3 text-xs font-medium text-white transition-colors hover:bg-[#15803d]"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">재개</span>
-              </button>
-            ) : (
-              /* 실행 중 → 일시정지 버튼 */
-              <button
-                onClick={onPause}
-                className="flex h-8 items-center gap-1.5 rounded-md border border-amber-400/50 bg-amber-50 px-3 text-xs font-medium text-amber-700 transition-colors hover:bg-amber-100"
-              >
-                <Pause className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">일시정지</span>
-              </button>
-            )}
-
-            <div className="relative">
-              <SettingsMenu isTrading={isActive} onStop={onStop} />
-            </div>
+            <Link
+              href="/broker"
+              className="flex h-8 items-center gap-1.5 rounded-md bg-[#16a34a] px-3 text-xs font-medium text-white transition-colors hover:bg-[#15803d]"
+            >
+              <TrendingUp className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">자동매매 하러 가기</span>
+            </Link>
           </div>
         </div>
       </div>

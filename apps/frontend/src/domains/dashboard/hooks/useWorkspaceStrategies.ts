@@ -93,7 +93,7 @@ export function useWorkspaceStrategies() {
       if (!workspace?.strategies.length) return [];
       return workspace.strategies.map(draftToStrategyDef);
     },
-    staleTime: 60_000,
+    staleTime: 0,
     placeholderData: [] as StrategyDef[],
   });
 }
