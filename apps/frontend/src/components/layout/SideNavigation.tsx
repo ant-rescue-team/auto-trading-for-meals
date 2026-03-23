@@ -12,6 +12,7 @@ import {
   Settings,
   MessageCircle,
   Trophy,
+  BookOpen,
 } from 'lucide-react';
 import Image from 'next/image';
 
@@ -22,6 +23,7 @@ const NAV_ITEMS = [
   { name: '커뮤니티', href: '/community', icon: MessageCircle },
   { name: '리더보드', href: '/leaderboard', icon: Trophy },
   { name: '자동매매', href: '/broker', icon: LinkIcon },
+  { name: '용어집', href: '/glossary', icon: BookOpen },
 ];
 
 const SideNavigation = () => {

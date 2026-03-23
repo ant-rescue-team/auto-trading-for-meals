@@ -1,0 +1,37 @@
+'use client';
+
+import React from 'react';
+import GlossarySidebar from './GlossarySidebar';
+import GlossarySearch from './GlossarySearch';
+import GlossaryCardGrid from './GlossaryCardGrid';
+import GlossaryDetailPanel from './GlossaryDetailPanel';
+import { useGlossaryStore } from '../store/glossaryStore';
+
+const GlossaryPage = () => {
+  const { selectedTermId } = useGlossaryStore();
+
+  return (
+    <div className="flex h-full min-h-[calc(100vh-64px)]">
+      {/* Left Sidebar */}
+      <GlossarySidebar />
+
+      {/* Main Content */}
+      <div className="flex flex-1 flex-col overflow-hidden">
+        {/* Search Bar */}
+        <div className="flex items-center justify-end border-b border-[#e8e0c8] px-6 py-3">
+          <GlossarySearch />
+        </div>
+
+        {/* Card Grid */}
+        <div className="flex-1 overflow-y-auto p-6">
+          <GlossaryCardGrid />
+        </div>
+      </div>
+
+      {/* Right Detail Panel */}
+      {selectedTermId && <GlossaryDetailPanel />}
+    </div>
+  );
+};
+
+export default GlossaryPage;
