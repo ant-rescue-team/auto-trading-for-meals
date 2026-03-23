@@ -29,15 +29,24 @@ public class MarketDataCollectionOrchestrationService {
     private final MarketDataFundamentalSyncService marketDataFundamentalSyncService;
 
     public CollectAllOrchestrationResult collectAllBySymbol(Long startId, LocalDate anchorDate) {
+        return collectAllBySymbolInternal(startId, anchorDate, false);
+    }
+
+    public CollectAllOrchestrationResult collectOneYearBySymbol(Long startId, LocalDate anchorDate) {
+        return collectAllBySymbolInternal(startId, anchorDate, true);
+    }
+
+    private CollectAllOrchestrationResult collectAllBySymbolInternal(Long startId, LocalDate anchorDate, boolean oneYearOnly) {
         Long safeStartId = (startId == null || startId < 1) ? 1L : startId;
         LocalDate endDate = anchorDate == null ? LocalDate.now(KST) : anchorDate;
-        LocalDate fromDate = endDate.isBefore(DAILY_FETCH_FROM_DATE) ? endDate : DAILY_FETCH_FROM_DATE;
+        LocalDate fromDate = resolveFromDate(endDate, oneYearOnly);
 
         marketDataCommonIndexService.ensureCommonIndexDailyCandles(fromDate, endDate);
 
         List<Symbol> symbols = symbolRepository.findActiveSymbolsByStartId(safeStartId);
-        log.info("[MarketDataCollectionOrchestration] fetch-all/all start. startId={} symbols={} from={} to={}",
-                safeStartId, symbols.size(), fromDate, endDate);
+        String scope = oneYearOnly ? "fetch-all/all-1y" : "fetch-all/all";
+        log.info("[MarketDataCollectionOrchestration] {} start. startId={} symbols={} from={} to={}",
+                scope, safeStartId, symbols.size(), fromDate, endDate);
 
         int annualTarget = 0;
         int annualSymbolsWithRows = 0;
@@ -63,10 +72,13 @@ public class MarketDataCollectionOrchestrationService {
             Symbol symbol = symbols.get(i);
             try {
                 marketDataFetchService.fetchBySymbolId(symbol.getId(), fromDate, endDate);
-                marketDataFetchService.fetchRecentMinuteBySymbolId(symbol.getId());
+                if (!oneYearOnly) {
+                    marketDataFetchService.fetchRecentMinuteBySymbolId(symbol.getId());
+                }
 
-                AnnualHistorySyncResult annualResult =
-                        marketDataAnnualFundamentalSyncService.collectSixYearsForSingleSymbolId(symbol.getId(), endDate);
+                AnnualHistorySyncResult annualResult = oneYearOnly
+                        ? marketDataAnnualFundamentalSyncService.collectOneYearForSingleSymbolId(symbol.getId(), endDate)
+                        : marketDataAnnualFundamentalSyncService.collectSixYearsForSingleSymbolId(symbol.getId(), endDate);
                 annualTarget += annualResult.targetSymbols();
                 annualSymbolsWithRows += annualResult.symbolsWithRows();
                 annualRows += annualResult.annualRows();
@@ -74,8 +86,9 @@ public class MarketDataCollectionOrchestrationService {
                 annualFailed += annualResult.failed();
                 annualApiCalls += annualResult.apiCalls();
 
-                HalfHistorySyncResult halfResult =
-                        marketDataHalfFundamentalSyncService.collectFiveYearsForSingleSymbolId(symbol.getId(), endDate);
+                HalfHistorySyncResult halfResult = oneYearOnly
+                        ? emptyHalfHistorySyncResult(endDate)
+                        : marketDataHalfFundamentalSyncService.collectFiveYearsForSingleSymbolId(symbol.getId(), endDate);
                 halfTarget += halfResult.targetSymbols();
                 halfSymbolsWithRows += halfResult.symbolsWithRows();
                 halfRows += halfResult.halfRows();
@@ -83,8 +96,9 @@ public class MarketDataCollectionOrchestrationService {
                 halfFailed += halfResult.failed();
                 halfApiCalls += halfResult.apiCalls();
 
-                IndicatorHistorySyncResult dailyResult =
-                        marketDataFundamentalSyncService.collectTwoYearsForSingleSymbolId(symbol.getId(), endDate);
+                IndicatorHistorySyncResult dailyResult = oneYearOnly
+                        ? marketDataFundamentalSyncService.collectOneYearForSingleSymbolId(symbol.getId(), endDate)
+                        : marketDataFundamentalSyncService.collectTwoYearsForSingleSymbolId(symbol.getId(), endDate);
                 dailyTarget += dailyResult.targetSymbols();
                 dailySymbolsWithRows += dailyResult.symbolsWithRows();
                 dailyRows += dailyResult.snapshotRows();
@@ -128,8 +142,8 @@ public class MarketDataCollectionOrchestrationService {
                 dailySkipped,
                 dailyFailed);
 
-        log.info("[MarketDataCollectionOrchestration] fetch-all/all done. startId={} symbols={} annualRows={} halfRows={} snapshotRows={}",
-                safeStartId, symbols.size(), annualRows, halfRows, dailyRows);
+        log.info("[MarketDataCollectionOrchestration] {} done. startId={} symbols={} annualRows={} halfRows={} snapshotRows={}",
+                scope, safeStartId, symbols.size(), annualRows, halfRows, dailyRows);
 
         return new CollectAllOrchestrationResult(
                 safeStartId,
@@ -138,6 +152,30 @@ public class MarketDataCollectionOrchestrationService {
                 annualResult,
                 halfResult,
                 dailyResult);
+    }
+
+    private HalfHistorySyncResult emptyHalfHistorySyncResult(LocalDate anchorDate) {
+        int baseYear = (anchorDate == null ? LocalDate.now(KST) : anchorDate).getYear() - 1;
+        return new HalfHistorySyncResult(
+                baseYear,
+                baseYear,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0);
+    }
+
+    private LocalDate resolveFromDate(LocalDate endDate, boolean oneYearOnly) {
+        if (endDate.isBefore(DAILY_FETCH_FROM_DATE)) {
+            return endDate;
+        }
+        if (!oneYearOnly) {
+            return DAILY_FETCH_FROM_DATE;
+        }
+        LocalDate oneYearAgo = endDate.minusYears(1);
+        return oneYearAgo.isBefore(DAILY_FETCH_FROM_DATE) ? DAILY_FETCH_FROM_DATE : oneYearAgo;
     }
 
     public record CollectAllOrchestrationResult(

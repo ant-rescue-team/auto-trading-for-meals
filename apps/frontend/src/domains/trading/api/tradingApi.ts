@@ -19,6 +19,7 @@ export interface TradingOrderActivity {
   sessionId: number;
   strategyId: number;
   tradingMode: TradingMode;
+  symbolId?: number | null;
   symbolCode: string;
   symbolName: string;
   side: 'BUY' | 'SELL';

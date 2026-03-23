@@ -145,6 +145,17 @@ public class MarketDataFundamentalSyncService {
         return collectSnapshots(List.of(symbol), fromDate, safeAnchorDate, "symbolId=" + symbolId);
     }
 
+    public IndicatorHistorySyncResult collectOneYearForSingleSymbolId(Long symbolId, LocalDate anchorDate) {
+        if (symbolId == null || symbolId <= 0) {
+            throw new IllegalArgumentException("symbolId is required");
+        }
+        LocalDate safeAnchorDate = anchorDate == null ? LocalDate.now(KST) : anchorDate;
+        LocalDate fromDate = resolveHistoryFromDateForYears(safeAnchorDate, 1);
+        Symbol symbol = symbolRepository.findById(symbolId)
+                .orElseThrow(() -> new IllegalArgumentException("Symbol not found: " + symbolId));
+        return collectSnapshots(List.of(symbol), fromDate, safeAnchorDate, "symbolId=" + symbolId + " lookbackYears=1");
+    }
+
     private IndicatorSyncResult sync(List<Symbol> symbols, LocalDate tradeDate, String context) {
         int quoteUpserts = 0;
         int snapshotUpserts = 0;
@@ -327,6 +338,15 @@ public class MarketDataFundamentalSyncService {
             return HISTORY_FROM_DATE;
         }
         return anchorDate.isBefore(HISTORY_FROM_DATE) ? anchorDate : HISTORY_FROM_DATE;
+    }
+
+    private LocalDate resolveHistoryFromDateForYears(LocalDate anchorDate, int lookbackYears) {
+        if (anchorDate == null) {
+            return HISTORY_FROM_DATE;
+        }
+        int safeLookbackYears = Math.max(1, lookbackYears);
+        LocalDate candidate = anchorDate.minusYears(safeLookbackYears);
+        return candidate.isBefore(HISTORY_FROM_DATE) ? HISTORY_FROM_DATE : candidate;
     }
 
     private void upsertSymbolQuote(Long symbolId, KisCurrentPriceResponse.Output output, Instant now) {

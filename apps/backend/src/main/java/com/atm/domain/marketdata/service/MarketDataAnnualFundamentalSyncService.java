@@ -103,6 +103,18 @@ public class MarketDataAnnualFundamentalSyncService {
         return collectAnnualRows(List.of(symbol), fromYear, toYear, "symbolId=" + symbolId);
     }
 
+    public AnnualHistorySyncResult collectOneYearForSingleSymbolId(Long symbolId, LocalDate anchorDate) {
+        if (symbolId == null || symbolId <= 0) {
+            throw new IllegalArgumentException("symbolId is required");
+        }
+        int toYear = resolveAnchorYear(anchorDate);
+        int fromYear = resolveFromYearForLookback(toYear, 1);
+
+        Symbol symbol = symbolRepository.findById(symbolId)
+                .orElseThrow(() -> new IllegalArgumentException("Symbol not found: " + symbolId));
+        return collectAnnualRows(List.of(symbol), fromYear, toYear, "symbolId=" + symbolId + " lookbackYears=1");
+    }
+
     private AnnualHistorySyncResult collectAnnualRows(
             List<Symbol> symbols,
             int fromYear,
@@ -544,6 +556,12 @@ public class MarketDataAnnualFundamentalSyncService {
 
     private int resolveFromYear(int toYear) {
         return Math.min(HISTORY_FROM_YEAR, toYear);
+    }
+
+    private int resolveFromYearForLookback(int toYear, int lookbackYears) {
+        int safeLookbackYears = Math.max(1, lookbackYears);
+        int candidate = toYear - (safeLookbackYears - 1);
+        return Math.max(HISTORY_FROM_YEAR, candidate);
     }
 
     private void logSourceSnapshotByYear(

@@ -94,13 +94,17 @@ public class MarketDataCollectionController {
         MarketDataCollectionOrchestrationService.CollectAllOrchestrationResult orchestrationResult =
                 marketDataCollectionOrchestrationService.collectAllBySymbol(startId, parseTradeDate(anchorDate));
 
-        return ApiResponse.success(new CollectAllByStartIdResult(
-                orchestrationResult.startId(),
-                orchestrationResult.fromDate().toString(),
-                orchestrationResult.toDate().toString(),
-                orchestrationResult.annualResult(),
-                orchestrationResult.halfResult(),
-                orchestrationResult.dailyResult()));
+        return ApiResponse.success(toCollectAllByStartIdResult(orchestrationResult));
+    }
+
+    @PostMapping("/fetch-all/all-1y")
+    public ApiResponse<CollectAllByStartIdResult> fetchAllRequiredOneYear(
+            @RequestParam(defaultValue = "1") Long startId,
+            @RequestParam(required = false) String anchorDate) {
+        MarketDataCollectionOrchestrationService.CollectAllOrchestrationResult orchestrationResult =
+                marketDataCollectionOrchestrationService.collectOneYearBySymbol(startId, parseTradeDate(anchorDate));
+
+        return ApiResponse.success(toCollectAllByStartIdResult(orchestrationResult));
     }
 
     @PostMapping("/fetch-common-index/daily-candle")
@@ -201,6 +205,17 @@ public class MarketDataCollectionController {
             return DAILY_FETCH_FROM_DATE;
         }
         return endDate.isBefore(DAILY_FETCH_FROM_DATE) ? endDate : DAILY_FETCH_FROM_DATE;
+    }
+
+    private CollectAllByStartIdResult toCollectAllByStartIdResult(
+            MarketDataCollectionOrchestrationService.CollectAllOrchestrationResult orchestrationResult) {
+        return new CollectAllByStartIdResult(
+                orchestrationResult.startId(),
+                orchestrationResult.fromDate().toString(),
+                orchestrationResult.toDate().toString(),
+                orchestrationResult.annualResult(),
+                orchestrationResult.halfResult(),
+                orchestrationResult.dailyResult());
     }
 
     public record CollectAllByStartIdResult(

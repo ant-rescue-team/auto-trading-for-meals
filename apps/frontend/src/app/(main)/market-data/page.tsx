@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { useQuery } from '@tanstack/react-query';
 import SymbolSummary from '@/domains/market-data/components/SymbolSummary';
 import MainChart from '@/domains/market-data/components/MainChart';
 import VolumeChart from '@/domains/market-data/components/VolumeChart';
@@ -16,6 +17,7 @@ import ChartControlBar from '@/domains/market-data/components/ChartControlBar';
 import { CustomCandle } from '@/domains/market-data/components/MainChart';
 import { useCandles } from '@/domains/market-data/hooks/useCandles';
 import { useRealtimePrice } from '@/domains/market-data/hooks/useRealtimePrice';
+import { getSymbolById } from '@/domains/market-data/api/symbolApi';
 import { useAuthStore } from '@/domains/auth/store/authStore';
 
 const DEFAULT_SYMBOL_ID = 782;
@@ -50,7 +52,16 @@ function MarketDataPageContent() {
   const symbolIdParam = Number(searchParams.get('symbol_id') ?? searchParams.get('id'));
   const symbolId =
     Number.isFinite(symbolIdParam) && symbolIdParam > 0 ? symbolIdParam : fallbackSymbolId;
-  const symbolCodeParam = searchParams.get('symbol') ?? searchParams.get('code') ?? '005930';
+  const symbolCodeParam = searchParams.get('symbol') ?? searchParams.get('code');
+  const normalizedSymbolCodeParam = symbolCodeParam?.trim().toUpperCase() ?? '';
+  const { data: symbolInfo } = useQuery({
+    queryKey: ['market-data-symbol-info', symbolId],
+    queryFn: () => getSymbolById(symbolId),
+    enabled: Number.isFinite(symbolId) && symbolId > 0,
+    staleTime: 5 * 60 * 1000,
+  });
+  const apiSymbolCode = symbolInfo?.code?.trim().toUpperCase() ?? '';
+  const resolvedSymbolCode = apiSymbolCode || normalizedSymbolCodeParam || null;
   const symbolNameParam = searchParams.get('name') ?? undefined;
   const [timeframe, setTimeframe] = useState<TimeframeType>('1D');
   const {
@@ -58,7 +69,7 @@ function MarketDataPageContent() {
     isLoading: isCandlesLoading,
     isFetching: isCandlesFetching,
   } = useCandles(symbolId, timeframe);
-  const { data: realtimePrice } = useRealtimePrice(symbolCodeParam);
+  const { data: realtimePrice } = useRealtimePrice(resolvedSymbolCode);
   const isCandlesPending = isCandlesLoading || isCandlesFetching;
   const realtimeCurrentPrice = realtimePrice?.currentPrice ?? null;
 
@@ -252,7 +263,7 @@ function MarketDataPageContent() {
           <React.Suspense fallback={<div className="h-[200px] w-full animate-pulse bg-gray-100" />}>
             <SymbolSummary
               symbolId={symbolId}
-              symbolCode={symbolCodeParam}
+              symbolCode={resolvedSymbolCode ?? undefined}
               symbolName={symbolNameParam}
               show52w={!isChartPending}
             />

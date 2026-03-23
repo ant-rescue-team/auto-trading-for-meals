@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import React, { useEffect, useState } from 'react';
 import { type ModeConnectionState, useBrokerStore } from '@/domains/broker/store/brokerStore';
 import InvestmentModeSelector from '@/domains/broker/components/InvestmentModeSelector';
@@ -11,9 +12,15 @@ import IntegrationGuide from '@/domains/broker/components/IntegrationGuide';
 import InfoTooltip from '@/components/ui/InfoTooltip';
 import { getBrokerHoldings, type BrokerHolding } from '@/domains/broker/api/brokerApi';
 import { useAuthStore } from '@/domains/auth/store/authStore';
+import { querySymbols } from '@/domains/market-data/api/symbolApi';
+import { useRealtimePrice } from '@/domains/market-data/hooks/useRealtimePrice';
 import { fetchStrategyWorkspace } from '@/domains/strategy/api/strategyWorkspaceApi';
 import { fetchLatestStrategyBacktestSummaries } from '@/domains/strategy/api/strategyBacktestApi';
-import { type BatchBacktestParams, type StrategyDraftJson } from '@/domains/strategy/contracts/strategyContract';
+import {
+  type BatchBacktestParams,
+  type RebalanceCycle,
+  type StrategyDraftJson,
+} from '@/domains/strategy/contracts/strategyContract';
 import {
   startTrading,
   pauseTrading,
@@ -48,6 +55,7 @@ type StrategyTrust = {
   paramSummary: string;
   slippageAssumption: string;
   feeAssumption: string;
+  rebalanceCycle: RebalanceCycle | null;
   keyHighlights: string[];
 };
 
@@ -106,12 +114,13 @@ type OrderRow = {
   orderId: number;
   time: string;
   symbol: string;
+  symbolId?: number;
   name: string;
   side: 'BUY' | 'SELL';
   qty: number;
   filledQty: number;
   price: number | null;
-  status: '주문요청' | '접수' | '부분체결' | '체결완료' | '취소' | '거부';
+  status: '주문예정' | '주문요청' | '접수' | '부분체결' | '체결완료' | '취소' | '거부';
   reason?: string;
   canRetry: boolean;
 };
@@ -183,6 +192,84 @@ const BROKER_REBALANCE_LABELS: Record<string, string> = {
   '1개월': '1개월',
 };
 
+const normalizeRebalanceCycle = (value: string | null | undefined): RebalanceCycle | null => {
+  const normalized = value?.trim().toUpperCase();
+  if (!normalized) {
+    return null;
+  }
+  switch (normalized) {
+    case 'WEEKLY':
+    case '1주':
+      return 'WEEKLY';
+    case 'BIWEEKLY':
+    case 'SEMI_MONTHLY':
+    case '2주':
+      return 'BIWEEKLY';
+    case 'MONTHLY':
+    case '1개월':
+      return 'MONTHLY';
+    case 'EVERY_2_MONTHS':
+    case 'BIMONTHLY':
+    case '2개월':
+      return 'EVERY_2_MONTHS';
+    case 'QUARTERLY':
+    case '3개월':
+      return 'QUARTERLY';
+    default:
+      return null;
+  }
+};
+
+const extractRebalanceCycleFromText = (value: string | null | undefined): RebalanceCycle | null => {
+  if (!value) {
+    return null;
+  }
+  const match = value.match(
+    /(WEEKLY|BIWEEKLY|SEMI_MONTHLY|MONTHLY|EVERY_2_MONTHS|BIMONTHLY|QUARTERLY|1주|2주|1개월|2개월|3개월)/i,
+  );
+  return normalizeRebalanceCycle(match?.[1]);
+};
+
+const addDays = (base: Date, days: number) => {
+  const next = new Date(base);
+  next.setDate(next.getDate() + days);
+  return next;
+};
+
+const addMonths = (base: Date, months: number) => {
+  const next = new Date(base);
+  next.setMonth(next.getMonth() + months);
+  return next;
+};
+
+const addByRebalanceCycle = (base: Date, cycle: RebalanceCycle): Date => {
+  switch (cycle) {
+    case 'WEEKLY':
+      return addDays(base, 7);
+    case 'BIWEEKLY':
+    case 'SEMI_MONTHLY':
+      return addDays(base, 14);
+    case 'MONTHLY':
+      return addMonths(base, 1);
+    case 'EVERY_2_MONTHS':
+    case 'BIMONTHLY':
+      return addMonths(base, 2);
+    case 'QUARTERLY':
+      return addMonths(base, 3);
+    default:
+      return addDays(base, 7);
+  }
+};
+
+const normalizeToOpenDayNine = (base: Date): Date => {
+  const next = new Date(base);
+  next.setHours(9, 0, 0, 0);
+  while (next.getDay() === 0 || next.getDay() === 6) {
+    next.setDate(next.getDate() + 1);
+  }
+  return next;
+};
+
 const buildStrategyHighlights = (
   draft: StrategyDraftJson,
   defaults: BatchBacktestParams | null | undefined,
@@ -242,7 +329,52 @@ const formatDuration = (ms: number) => {
   return `${hh}:${mm}:${ss}`;
 };
 
+const parseRealtimeNumber = (value: string | null | undefined) => {
+  if (!value) return null;
+  const parsed = Number(value.replaceAll(',', '').trim());
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
+function OrderRealtimeQuoteCells({ symbolCode }: { symbolCode: string }) {
+  const { data } = useRealtimePrice(symbolCode);
+  const currentPrice = parseRealtimeNumber(data?.currentPrice);
+  const changeRate = parseRealtimeNumber(data?.changeRate);
+  const sign = data?.changeSign ?? '';
+  const isPositive = sign === '1' || sign === '2' || (sign === '' && (changeRate ?? 0) > 0);
+  const isNegative = sign === '4' || sign === '5' || (sign === '' && (changeRate ?? 0) < 0);
+  const changePrefix = isPositive ? '+' : isNegative ? '-' : '';
+  const changeClass = isPositive
+    ? 'text-[var(--color-positive)]'
+    : isNegative
+      ? 'text-[var(--color-negative)]'
+      : 'text-zinc-500';
+
+  return (
+    <>
+      <td className="px-3 py-2 text-right font-mono text-zinc-700">
+        {currentPrice != null ? fmt(Math.round(currentPrice)) : '-'}
+      </td>
+      <td className={`px-3 py-2 text-right font-mono ${changeClass}`}>
+        {changeRate != null ? `${changePrefix}${Math.abs(changeRate).toFixed(2)}%` : '-'}
+      </td>
+    </>
+  );
+}
+
+const isFutureScheduledOrder = (order: TradingOrderActivity) => {
+  if (
+    order.status !== 'PENDING' ||
+    order.orderType !== 'OPENING_BUY' ||
+    !order.scheduledAt
+  ) {
+    return false;
+  }
+  const scheduledAtMs = new Date(order.scheduledAt).getTime();
+  return Number.isFinite(scheduledAtMs) && scheduledAtMs > Date.now();
+};
+
 const mapOrderStatusToLabel = (order: TradingOrderActivity): OrderRow['status'] => {
+  if (isFutureScheduledOrder(order)) return '주문예정';
   if (order.status === 'FILLED') return '체결완료';
   if (order.status === 'CANCELED') return '취소';
   if (order.status === 'FAILED') return '거부';
@@ -251,12 +383,28 @@ const mapOrderStatusToLabel = (order: TradingOrderActivity): OrderRow['status'] 
   return '주문요청';
 };
 
+const ORDER_TYPE_REASON_LABELS: Record<string, string> = {
+  OPENING_BUY: '초기 매수',
+  REBALANCE_BUY: '리밸런싱 매수',
+  REBALANCE_SELL: '리밸런싱 매도',
+  STOP_LOSS: '손절 주문',
+  FORCE_LIQUIDATION: '강제 청산',
+  MANUAL: '수동 주문',
+};
+
 const buildOrderReason = (order: TradingOrderActivity) => {
   if (order.status === 'FAILED') {
     return order.failReason ?? '주문 실패';
   }
   if (order.status === 'PENDING' && order.retryCount > 0 && order.nextRetryAt) {
     return `재시도 대기 (${order.retryCount}/${order.maxRetry}) ${formatTime(order.nextRetryAt)}`;
+  }
+  if (isFutureScheduledOrder(order)) {
+    return '초기 매수(익일 시가 예정)';
+  }
+  const typeReason = ORDER_TYPE_REASON_LABELS[order.orderType];
+  if (typeReason) {
+    return typeReason;
   }
   return undefined;
 };
@@ -272,6 +420,7 @@ const toOrderRows = (orders: TradingOrderActivity[]): OrderRow[] =>
       orderId: order.orderId,
       time: formatTime(effectiveTime),
       symbol: order.symbolCode,
+      symbolId: order.symbolId ?? undefined,
       name: order.symbolName,
       side: order.side,
       qty: order.quantity,
@@ -532,8 +681,7 @@ function IntradayFeedbackPanel({
   marketStatus,
   untilCloseLabel,
   nextDayOrderCount,
-  nextDayOrderAt,
-  nextDayOrderPreview,
+  rebalanceCycleLabel,
   feeAssumption,
   slippageAssumption,
 }: {
@@ -542,8 +690,7 @@ function IntradayFeedbackPanel({
   marketStatus: string;
   untilCloseLabel: string;
   nextDayOrderCount: number;
-  nextDayOrderAt: string | null;
-  nextDayOrderPreview: string[];
+  rebalanceCycleLabel: string;
   feeAssumption: string;
   slippageAssumption: string;
 }) {
@@ -569,14 +716,6 @@ function IntradayFeedbackPanel({
           <div className="font-semibold text-zinc-800">{stageLabel}</div>
           <div className="mt-1 text-zinc-600">{buyPolicy}</div>
         </div>
-        <div className="rounded-lg bg-zinc-50 px-3 py-2">
-          <div className="mb-1 text-zinc-400">계산 결과 미리보기</div>
-          <div className="font-semibold text-zinc-800">
-            {nextDayOrderPreview.length > 0
-              ? nextDayOrderPreview.join(' · ')
-              : '아직 산출된 종목이 없습니다.'}
-          </div>
-        </div>
         <div className="rounded-lg bg-sky-50 px-3 py-2 text-zinc-700">
           <div className="mb-1 text-zinc-500">익일 주문 계산 방식</div>
           <div>기준가 = 전일 종가 × (1 + 갭버퍼 1.0% + 수수료 {feeAssumption} + 슬리피지 {slippageAssumption})</div>
@@ -597,8 +736,8 @@ function IntradayFeedbackPanel({
             <div className="font-semibold text-zinc-800">{nextDayOrderCount}건</div>
           </div>
           <div className="rounded-lg bg-zinc-50 px-3 py-2">
-            <div className="text-zinc-400">다음 예정 시각</div>
-            <div className="font-semibold text-zinc-800">{nextDayOrderAt ?? '-'}</div>
+            <div className="text-zinc-400">리밸런스 주기</div>
+            <div className="font-semibold text-zinc-800">{rebalanceCycleLabel}</div>
           </div>
         </div>
       </div>
@@ -704,13 +843,13 @@ function SessionStatusPanel({
   status,
   startedAt,
   lastRebalanceAt,
-  nextExecutionAt,
+  nextRebalanceAt,
   lastError,
 }: {
   status: SessionStatus;
   startedAt: string | null;
   lastRebalanceAt: string | null;
-  nextExecutionAt: string | null;
+  nextRebalanceAt: string | null;
   lastError: string | null;
 }) {
   const statusConfig: Record<SessionStatus, { label: string; color: string; icon: React.ReactNode }> = {
@@ -739,8 +878,8 @@ function SessionStatusPanel({
           <div className="font-semibold text-zinc-800">{formatDateTime(lastRebalanceAt)}</div>
         </div>
         <div className="rounded-lg bg-zinc-50 px-3 py-2">
-          <div className="text-zinc-400">다음 실행 예정</div>
-          <div className="font-semibold text-zinc-800">{formatDateTime(nextExecutionAt)}</div>
+          <div className="text-zinc-400">다음 리밸런스 예정</div>
+          <div className="font-semibold text-zinc-800">{formatDateTime(nextRebalanceAt)}</div>
         </div>
         <div className="rounded-lg bg-zinc-50 px-3 py-2">
           <div className="text-zinc-400">최근 오류</div>
@@ -884,14 +1023,17 @@ function OrdersPanel({
   errorMessage,
   onRetry,
   retryingOrderId,
+  onMoveToMarketData,
 }: {
   orders: OrderRow[];
   isLoading: boolean;
   errorMessage: string | null;
   onRetry: (orderId: number) => void;
   retryingOrderId: number | null;
+  onMoveToMarketData: (order: OrderRow) => Promise<void>;
 }) {
   const statusStyle: Record<string, string> = {
+    '주문예정': 'bg-violet-100 text-violet-700',
     '주문요청': 'bg-zinc-100 text-zinc-600',
     '접수': 'bg-sky-100 text-sky-700',
     '부분체결': 'bg-amber-100 text-amber-700',
@@ -917,6 +1059,8 @@ function OrdersPanel({
               <th className="px-3 py-2 text-right font-medium">수량</th>
               <th className="px-3 py-2 text-right font-medium">체결</th>
               <th className="px-3 py-2 text-right font-medium">가격</th>
+              <th className="px-3 py-2 text-right font-medium">현재가</th>
+              <th className="px-3 py-2 text-right font-medium">전일대비</th>
               <th className="px-3 py-2 text-center font-medium">상태</th>
               <th className="px-4 py-2 text-left font-medium">사유</th>
             </tr>
@@ -924,7 +1068,7 @@ function OrdersPanel({
           <tbody>
             {isLoading && (
               <tr>
-                <td colSpan={8} className="px-4 py-8 text-center text-zinc-500">
+                <td colSpan={10} className="px-4 py-8 text-center text-zinc-500">
                   <span className="inline-flex items-center gap-2">
                     <Loader2 size={14} className="animate-spin" />
                     주문/체결 불러오는 중...
@@ -934,14 +1078,14 @@ function OrdersPanel({
             )}
             {!isLoading && errorMessage && (
               <tr>
-                <td colSpan={8} className="px-4 py-4 text-center text-rose-600">
+                <td colSpan={10} className="px-4 py-4 text-center text-rose-600">
                   {errorMessage}
                 </td>
               </tr>
             )}
             {!isLoading && !errorMessage && orders.length === 0 && (
               <tr>
-                <td colSpan={8} className="px-4 py-8 text-center text-zinc-400">
+                <td colSpan={10} className="px-4 py-8 text-center text-zinc-400">
                   주문/체결 내역이 없습니다.
                 </td>
               </tr>
@@ -950,7 +1094,16 @@ function OrdersPanel({
               <tr key={order.id} className="border-b border-zinc-50 transition hover:bg-zinc-50/50">
                 <td className="px-4 py-2 font-mono text-zinc-500">{order.time}</td>
                 <td className="px-3 py-2">
-                  <span className="font-semibold text-zinc-800">{order.name}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void onMoveToMarketData(order);
+                    }}
+                    className="font-semibold text-zinc-800 underline-offset-2 transition hover:text-[var(--color-oatmeal-brown)] hover:underline"
+                    title="시장데이터로 이동"
+                  >
+                    {order.name}
+                  </button>
                 </td>
                 <td className="px-3 py-2 text-center">
                   <span className={`inline-flex items-center gap-0.5 font-bold ${order.side === 'BUY' ? 'text-[var(--color-positive)]' : 'text-[var(--color-negative)]'}`}>
@@ -961,6 +1114,14 @@ function OrdersPanel({
                 <td className="px-3 py-2 text-right text-zinc-700">{order.qty}</td>
                 <td className="px-3 py-2 text-right font-medium text-zinc-800">{order.filledQty}</td>
                 <td className="px-3 py-2 text-right text-zinc-600">{order.price != null ? fmt(order.price) : '-'}</td>
+                {order.status === '주문예정' ? (
+                  <OrderRealtimeQuoteCells symbolCode={order.symbol} />
+                ) : (
+                  <>
+                    <td className="px-3 py-2 text-right font-mono text-zinc-400">-</td>
+                    <td className="px-3 py-2 text-right font-mono text-zinc-400">-</td>
+                  </>
+                )}
                 <td className="px-3 py-2 text-center">
                   <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${statusStyle[order.status] ?? ''}`}>
                     {order.status}
@@ -1083,6 +1244,7 @@ function KillSwitchModal({ onConfirm, onCancel }: { onConfirm: () => void; onCan
 // ═══════════════════════════════════════════════════════════════════
 
 export default function BrokerPage() {
+  const router = useRouter();
   const investmentMode = useBrokerStore((s) => s.investmentMode);
   const initConnections = useBrokerStore((s) => s.initConnections);
   const paperConnection = useBrokerStore((s) => s.paperConnection);
@@ -1108,6 +1270,7 @@ export default function BrokerPage() {
   const [controlSubmitting, setControlSubmitting] = useState(false);
   const [controlError, setControlError] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [symbolIdByCode, setSymbolIdByCode] = useState<Record<string, number>>({});
 
   const currentConnection = investmentMode === 'paper' ? paperConnection : liveConnection;
   const isCurrentModeConnected = currentConnection.connectionStatus === 'connected';
@@ -1149,6 +1312,7 @@ export default function BrokerPage() {
         const workspace = await fetchStrategyWorkspace();
         const drafts = workspace?.strategies ?? [];
         const backtestDefaults = workspace?.backtestDefaults ?? null;
+        const workspaceRebalanceCycle = normalizeRebalanceCycle(backtestDefaults?.rebalanceCycle);
         if (!mounted || drafts.length === 0) {
           return;
         }
@@ -1167,6 +1331,9 @@ export default function BrokerPage() {
             (acc, sectionRules) => acc + sectionRules.filter((rule) => rule.enabled).length,
             0,
           );
+          const rebalanceCycle =
+            workspaceRebalanceCycle
+            ?? extractRebalanceCycleFromText(draft.description);
           const scopeLabel = draft.scope.targetMode === 'symbols' ? '종목 지정' : '유니버스';
           const priorityLabel = draft.buyPriority.primaryCode ?? '기본 우선순위';
 
@@ -1180,6 +1347,7 @@ export default function BrokerPage() {
             paramSummary: `${scopeLabel} · 규칙 ${enabledRules}개 · ${priorityLabel}`,
             slippageAssumption,
             feeAssumption,
+            rebalanceCycle,
             keyHighlights: buildStrategyHighlights(draft, backtestDefaults),
           };
         });
@@ -1474,9 +1642,59 @@ export default function BrokerPage() {
     }
   };
 
+  const resolveSymbolId = async (symbolCode: string) => {
+    const normalizedCode = symbolCode.trim();
+    if (!normalizedCode) {
+      return null;
+    }
+
+    if (symbolIdByCode[normalizedCode]) {
+      return symbolIdByCode[normalizedCode];
+    }
+
+    try {
+      const response = await querySymbols({
+        keyword: normalizedCode,
+        page: 0,
+        size: 20,
+      });
+      const normalizedCodeWithoutPrefix = normalizedCode.replace(/^A/i, '');
+      const exact = response.content.find((item) => {
+        const itemCodeWithoutPrefix = item.code.replace(/^A/i, '');
+        return item.code === normalizedCode || itemCodeWithoutPrefix === normalizedCodeWithoutPrefix;
+      });
+
+      if (exact?.id && exact.id > 0) {
+        setSymbolIdByCode((prev) => ({ ...prev, [normalizedCode]: exact.id }));
+        return exact.id;
+      }
+    } catch (error) {
+      console.error('[BrokerPage] 종목코드 -> symbol_id 조회 실패:', error);
+    }
+
+    return null;
+  };
+
+  const handleMoveToMarketData = async (order: OrderRow) => {
+    const params = new URLSearchParams();
+    params.set('symbol', order.symbol);
+    params.set('name', order.name);
+
+    const symbolId = order.symbolId ?? (await resolveSymbolId(order.symbol));
+    if (symbolId && symbolId > 0) {
+      params.set('symbol_id', String(symbolId));
+    }
+
+    router.push(`/market-data?${params.toString()}`);
+  };
+
   const positionRows: PositionRow[] = toPositionRowsFromHoldings(holdings);
   const selectedStrategyName = strategies.find((strategy) => strategy.id === selectedStrategy)?.name ?? null;
   const selectedStrategyInfo = strategies.find((strategy) => strategy.id === selectedStrategy) ?? null;
+  const effectiveRebalanceCycle = selectedStrategyInfo?.rebalanceCycle ?? strategies[0]?.rebalanceCycle ?? null;
+  const effectiveRebalanceCycleLabel = effectiveRebalanceCycle
+    ? (BROKER_REBALANCE_LABELS[effectiveRebalanceCycle] ?? effectiveRebalanceCycle)
+    : (strategies.length > 0 ? '전략 설정 확인 필요' : '전략 없음');
   const selectedStrategyId = Number(selectedStrategy);
   const canApplyStrategy = Boolean(
     activeSession
@@ -1495,13 +1713,6 @@ export default function BrokerPage() {
       && Boolean(order.scheduledAt),
   );
   const nextDayOrderCount = nextDayOpeningBuyOrders.length;
-  const nextDayOrderAt = nextDayOpeningBuyOrders
-    .map((order) => order.scheduledAt as string)
-    .sort((a, b) => toMs(a) - toMs(b))[0] ?? null;
-  const nextDayOrderPreview = nextDayOpeningBuyOrders
-    .map((order) => `${order.symbolName}(${order.symbolCode})`)
-    .filter((value, index, array) => array.indexOf(value) === index)
-    .slice(0, 4);
 
   const untilCloseLabel = (() => {
     const now = new Date(nowMs);
@@ -1522,14 +1733,30 @@ export default function BrokerPage() {
     return rebalanceTimeCandidates.sort((a, b) => new Date(b).getTime() - new Date(a).getTime())[0];
   })();
 
-  const nextExecutionAt = (() => {
-    const nowMs = Date.now();
-    const retryTimes = scopedOrderActivities
-      .filter((order) => order.status === 'PENDING' && Boolean(order.nextRetryAt))
-      .map((order) => order.nextRetryAt as string)
-      .filter((time) => new Date(time).getTime() > nowMs)
-      .sort((a, b) => new Date(a).getTime() - new Date(b).getTime());
-    return retryTimes[0] ?? null;
+  const nextRebalanceAt = (() => {
+    const cycle = effectiveRebalanceCycle;
+    if (!cycle) {
+      return null;
+    }
+
+    const baseTime = lastRebalanceAt ?? activeSession?.startedAt ?? null;
+    if (!baseTime) {
+      return null;
+    }
+    const baseDate = new Date(baseTime);
+    if (Number.isNaN(baseDate.getTime())) {
+      return null;
+    }
+
+    let candidate = normalizeToOpenDayNine(baseDate);
+    const now = new Date(nowMs);
+    let safety = 0;
+    while (candidate.getTime() <= now.getTime() && safety < 120) {
+      candidate = normalizeToOpenDayNine(addByRebalanceCycle(candidate, cycle));
+      safety += 1;
+    }
+
+    return Number.isNaN(candidate.getTime()) ? null : candidate.toISOString();
   })();
 
   const lastError = (() => {
@@ -1638,6 +1865,7 @@ export default function BrokerPage() {
             errorMessage={isCurrentModeConnected ? ordersError : null}
             onRetry={handleRetryOrder}
             retryingOrderId={retryingOrderId}
+            onMoveToMarketData={handleMoveToMarketData}
           />
 
           {/* ⑨ 이벤트/감사 로그 */}
@@ -1668,8 +1896,7 @@ export default function BrokerPage() {
             marketStatus={currentConnection.marketStatus}
             untilCloseLabel={untilCloseLabel}
             nextDayOrderCount={nextDayOrderCount}
-            nextDayOrderAt={nextDayOrderAt ? formatDateTime(nextDayOrderAt) : null}
-            nextDayOrderPreview={nextDayOrderPreview}
+            rebalanceCycleLabel={effectiveRebalanceCycleLabel}
             feeAssumption={selectedStrategyInfo?.feeAssumption ?? '0.1%'}
             slippageAssumption={selectedStrategyInfo?.slippageAssumption ?? '0.05%'}
           />
@@ -1692,7 +1919,7 @@ export default function BrokerPage() {
             status={sessionStatus}
             startedAt={activeSession?.startedAt ?? null}
             lastRebalanceAt={lastRebalanceAt}
-            nextExecutionAt={nextExecutionAt}
+            nextRebalanceAt={nextRebalanceAt}
             lastError={lastError}
           />
         </aside>

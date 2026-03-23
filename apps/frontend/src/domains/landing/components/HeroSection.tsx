@@ -1,17 +1,24 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Button } from '@/components/ui/Button';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/domains/auth/store/authStore';
 
 export const HeroSection = () => {
   const router = useRouter();
-  const { isLoggedIn } = useAuthStore();
+  const { isLoggedIn, user } = useAuthStore();
+  const hasNickname = !!user?.nickname?.trim();
+
+  useEffect(() => {
+    if (isLoggedIn && hasNickname) {
+      router.replace('/dashboard');
+    }
+  }, [isLoggedIn, hasNickname, router]);
 
   const handleStartClick = () => {
-    if (isLoggedIn) {
-      router.push('/market-data');
+    if (isLoggedIn && hasNickname) {
+      router.push('/dashboard');
     } else {
       router.push('/login');
     }
