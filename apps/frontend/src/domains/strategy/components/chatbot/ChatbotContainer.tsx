@@ -19,6 +19,14 @@ interface ChatbotContainerProps {
   templateOptions?: Record<string, import('@/domains/strategy/types').FilterTemplateOption[]>;
 }
 
+type DragState = {
+  startX: number;
+  startY: number;
+  startPosX: number;
+  startPosY: number;
+  hasMoved: boolean;
+};
+
 export const ChatbotContainer: React.FC<ChatbotContainerProps> = ({
   strategyId,
   strategyContext,
@@ -42,17 +50,12 @@ export const ChatbotContainer: React.FC<ChatbotContainerProps> = ({
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const [position, setPosition] = useState({ x: 40, y: 120 });
-  const [modalPosition, setModalPosition] = useState({ x: 40, y: 120 });
+  const [position, setPosition] = useState({ x: 40, y: 40 });
+  const [modalPosition, setModalPosition] = useState({ x: 40, y: 40 });
   const [isDragging, setIsDragging] = useState(false);
-  const dragRef = useRef<{
-    startX: number;
-    startY: number;
-    startPosX: number;
-    startPosY: number;
-    hasMoved: boolean;
-  } | null>(null);
+  const dragRef = useRef<DragState | null>(null);
   const startRequestRef = useRef(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   const handleStart = React.useCallback(
     async (targetId?: string) => {
@@ -62,6 +65,10 @@ export const ChatbotContainer: React.FC<ChatbotContainerProps> = ({
       startRequestRef.current = true;
       setIsPending(true);
       setLastStrategyId(idToUse);
+
+      abortControllerRef.current?.abort();
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
 
       const msgId = Math.random().toString(36).substring(7);
       addMessage({
@@ -85,6 +92,7 @@ export const ChatbotContainer: React.FC<ChatbotContainerProps> = ({
             updateStreamingMessage(msgId, '', true, strategy);
           },
           (error) => {
+            if (error.name === 'AbortError') return;
             console.error('Chatbot Start Error:', error);
             updateStreamingMessage(
               msgId,
@@ -97,6 +105,8 @@ export const ChatbotContainer: React.FC<ChatbotContainerProps> = ({
             setIsPending(false);
             startRequestRef.current = false;
           },
+          false,
+          controller.signal,
         );
       } catch (error) {
         console.error('Chatbot Start Error:', error);
@@ -127,6 +137,10 @@ export const ChatbotContainer: React.FC<ChatbotContainerProps> = ({
 
     setIsPending(true);
 
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     const msgId = Math.random().toString(36).substring(7);
     addMessage({
       id: msgId,
@@ -150,6 +164,7 @@ export const ChatbotContainer: React.FC<ChatbotContainerProps> = ({
           updateStreamingMessage(msgId, '', true, strategy);
         },
         (error) => {
+          if (error.name === 'AbortError') return;
           console.error('Chatbot Send Error:', error);
           setIsPending(false);
           updateStreamingMessage(msgId, '\n오류가 발생했습니다. 잠시 후 다시 시도해 주세요.', true);
@@ -157,6 +172,8 @@ export const ChatbotContainer: React.FC<ChatbotContainerProps> = ({
         () => {
           setIsPending(false);
         },
+        false,
+        controller.signal,
       );
     } catch (error) {
       console.error('Chatbot Send Error:', error);
@@ -176,7 +193,13 @@ export const ChatbotContainer: React.FC<ChatbotContainerProps> = ({
     return () => clearTimeout(timer);
   }, [messages, isPending, isOpen]);
 
-  // Window-level listeners for smooth dragging
+  useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort();
+    };
+  }, []);
+
+  // 드래그 이벤트 리스너
   useEffect(() => {
     if (!isDragging) return;
 
@@ -204,8 +227,7 @@ export const ChatbotContainer: React.FC<ChatbotContainerProps> = ({
         setPosition((prev) => {
           if (typeof window !== 'undefined') {
             const clampedX = Math.max(20, Math.min(prev.x, window.innerWidth - 420));
-            // 600px max height + 70px FAB height + 20px padding = 690px
-            const clampedY = Math.max(20, Math.min(prev.y, window.innerHeight - 690));
+            const clampedY = Math.max(20, Math.min(prev.y, window.innerHeight - 790));
             return { x: clampedX, y: clampedY };
           }
           return prev;
@@ -284,8 +306,7 @@ export const ChatbotContainer: React.FC<ChatbotContainerProps> = ({
             if (!isOpen) {
               if (typeof window !== 'undefined') {
                 const clampedX = Math.max(20, Math.min(position.x, window.innerWidth - 420));
-                // 600px max height + 70px FAB height + 20px padding = 690px
-                const clampedY = Math.max(20, Math.min(position.y, window.innerHeight - 690));
+                const clampedY = Math.max(20, Math.min(position.y, window.innerHeight - 790));
                 setPosition({ x: clampedX, y: clampedY });
               }
             }
@@ -393,7 +414,7 @@ export const ChatbotContainer: React.FC<ChatbotContainerProps> = ({
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
                   if (input.trim() && !isPending) {
-                    handleSend();
+                    void handleSend();
                     setTimeout(() => {
                       if (textareaRef.current) {
                         textareaRef.current.style.height = 'auto';
@@ -408,7 +429,7 @@ export const ChatbotContainer: React.FC<ChatbotContainerProps> = ({
               style={{ maxHeight: '68px', minHeight: '44px' }}
             />
             <button
-              onClick={handleSend}
+              onClick={() => void handleSend()}
               disabled={!input.trim() || isPending}
               className="absolute right-1 flex h-10 w-10 items-center justify-center rounded-full text-slate-800 transition-all hover:bg-slate-100 disabled:opacity-30"
             >

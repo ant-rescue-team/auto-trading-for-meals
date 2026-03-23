@@ -56,7 +56,8 @@ export const chatbotApi = {
     onStrategy: (strategy: RecommendedStrategy) => void,
     onError: (error: Error) => void,
     onComplete: () => void,
-    _isRetry: boolean = false,
+    isRetry: boolean = false,
+    signal?: AbortSignal,
   ): Promise<void> => {
     try {
       const BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080';
@@ -70,11 +71,11 @@ export const chatbotApi = {
         },
         credentials: 'include',
         body: JSON.stringify(request),
+        signal,
       });
 
-      if (response.status === 401 && !_isRetry) {
+      if (response.status === 401 && !isRetry) {
         try {
-          // Attempt to refresh the token using apiClient directly
           const refreshRes = await apiClient.post<{ data: { accessToken: string } }>(
             '/api/auth/refresh',
           );
@@ -82,7 +83,6 @@ export const chatbotApi = {
           if (newToken) {
             setAccessToken(newToken);
           }
-          // Retry the stream call ONCE (it will re-read the new token from getAccessToken)
           return chatbotApi.sendStreamMessage(
             request,
             onMessage,
@@ -90,6 +90,7 @@ export const chatbotApi = {
             onError,
             onComplete,
             true,
+            signal,
           );
         } catch (refreshErr) {
           console.error('Failed to refresh token during stream:', refreshErr);
@@ -133,7 +134,8 @@ export const chatbotApi = {
             if (line.startsWith('event:')) {
               eventType = line.substring(6).trim();
             } else if (line.startsWith('data:')) {
-              eventData += line.substring(5).trim() + '\n';
+              eventData +=
+                (line.startsWith('data: ') ? line.substring(6) : line.substring(5)) + '\n';
             }
           }
 

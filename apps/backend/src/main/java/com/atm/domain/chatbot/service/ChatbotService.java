@@ -94,7 +94,10 @@ public class ChatbotService {
         } else if ("TALK".equalsIgnoreCase(purpose)) {
             return handleStreamTalk(context, request);
         } else {
-            return Flux.error(new BusinessException(ChatbotErrorCode.INVALID_PURPOSE_TYPE));
+            return Flux.just(ServerSentEvent.<String>builder()
+                    .event("error")
+                    .data(ChatbotErrorCode.INVALID_PURPOSE_TYPE.getMessage())
+                    .build());
         }
     }
 
@@ -209,7 +212,7 @@ public class ChatbotService {
                 .doOnNext(fullResponseBuilder::append)
                 .map(content -> ServerSentEvent.<String>builder()
                         .event("message")
-                        .data(content.replace("\n", "\\n")) // SSE 다중 줄바꿈 이슈 방지
+                        .data(content.replace("\n", "\\n"))
                         .build())
                 .concatWith(Flux.defer(() -> {
                     String fullResponse = fullResponseBuilder.toString();
@@ -235,6 +238,12 @@ public class ChatbotService {
                 }))
                 .onErrorResume(e -> {
                     log.error("Gemini AI API Stream Error: {}", e.getMessage(), e);
+                    String partialResponse = fullResponseBuilder.toString();
+                    if (!partialResponse.isBlank()) {
+                        String partialClean = removeJsonBlock(partialResponse).trim();
+                        context.addMessage("ASSISTANT", partialClean);
+                        sessionManager.saveContext(context);
+                    }
                     return Flux.just(ServerSentEvent.<String>builder()
                             .event("error")
                             .data("에러가 발생했습니다.")
