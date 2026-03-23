@@ -1,4 +1,4 @@
-﻿import axios from 'axios';
+import axios from 'axios';
 import { clearAccessToken, getAccessToken, setAccessToken } from './authToken';
 
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080';
@@ -48,6 +48,7 @@ apiClient.interceptors.response.use(
         if (typeof window !== 'undefined') {
           window.location.href = '/login';
         }
+        return Promise.reject(error);
       }
     }
 

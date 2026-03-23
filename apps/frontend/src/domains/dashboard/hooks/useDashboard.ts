@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { ElapsedTime } from '../types';
 import { ChartTimeframe } from '../constants';
 import { useQuery } from '@tanstack/react-query';
@@ -18,11 +18,27 @@ export function useDashboard() {
     seconds: 0,
   });
 
+  // 백엔드 활성 세션 폴링 및 탭 포커스 시 동기화
+  const { data: activeSessions } = useQuery({
+    queryKey: ['active-sessions'],
+    queryFn: getActiveSessions,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+  });
+
+  const activeSession = activeSessions?.[0];
+
   // 백엔드 동기화용 자동매매 상태
-  const [tradingStatus, setTradingStatus] = useState<'idle' | 'running' | 'paused' | 'stopping'>(
-    'idle',
-  );
-  const [tradingStartedAt, setTradingStartedAt] = useState<Date | null>(null);
+  const tradingStatus = useMemo(() => {
+    if (!activeSession) return 'idle';
+    if (activeSession.status === 'RUNNING') return 'running';
+    if (activeSession.status === 'PAUSED') return 'paused';
+    return 'idle';
+  }, [activeSession]);
+
+  const tradingStartedAt = useMemo(() => {
+    return activeSession?.startedAt ? new Date(activeSession.startedAt) : null;
+  }, [activeSession]);
 
   const isTrading = tradingStatus === 'running';
   const isPaused = tradingStatus === 'paused';
@@ -37,35 +53,15 @@ export function useDashboard() {
     return d;
   });
 
-  // 백엔드 활성 세션 폴링 및 탭 포커스 시 동기화
-  const { data: activeSessions } = useQuery({
-    queryKey: ['active-sessions'],
-    queryFn: getActiveSessions,
-    staleTime: 0,
-    refetchOnWindowFocus: true,
-  });
-
   useEffect(() => {
-    if (activeSessions && activeSessions.length > 0) {
-      const s = activeSessions[0];
-
+    // 자동매매 세션이 있으면서 아무런 전략도 선택하지 않은 초기 상태일 때만 세션의 전략을 따라갑니다.
+    // 기존에는 activeSession이 갱신될 때마다 강제로 화면을 덮어씌워 유저가 다른 전략을 보지 못하게 막혔습니다.
+    if (activeSession?.strategyId && !activeStrategyId) {
       queueMicrotask(() => {
-        // 이미 명시적으로 선택한 상황이 아니라면, 또는 실행 중인 전략 위주로 보여주기 위해
-        setActiveStrategyId(String(s.strategyId));
-
-        if (s.status === 'RUNNING') {
-          setTradingStatus('running');
-          setTradingStartedAt(new Date(s.startedAt));
-        } else if (s.status === 'PAUSED') {
-          setTradingStatus('paused');
-          setTradingStartedAt(new Date(s.startedAt));
-        } else {
-          setTradingStatus('idle');
-          setTradingStartedAt(null);
-        }
+        setActiveStrategyId(String(activeSession.strategyId));
       });
     }
-  }, [activeSessions]);
+  }, [activeSession?.strategyId, activeStrategyId]);
 
   // 경과 시간 타이머 — 실행 중 또는 일시정지 중 둘 다 표시
   useEffect(() => {
