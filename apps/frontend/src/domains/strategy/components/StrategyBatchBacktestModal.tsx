@@ -16,7 +16,7 @@ const REBALANCE_OPTIONS: Array<{ value: RebalanceCycle; label: string }> = [
   { value: 'MONTHLY', label: '1개월' },
 ];
 const RANGE_MODE_OPTIONS: Array<{ value: BacktestRangeMode; label: string; description: string }> = [
-  { value: 'TO_TODAY', label: '시작일~오늘', description: '시작일부터 오늘까지 전체 구간을 검증합니다.' },
+  { value: 'FIVE_YEARS', label: '안정 5년', description: '시작일부터 최대 5년(오늘 이전까지)만 검증합니다.' },
   { value: 'ONE_YEAR', label: '빠른 1년', description: '시작일부터 최대 1년(오늘 이전까지)만 검증합니다.' },
 ];
 
@@ -58,9 +58,10 @@ const normalizeBacktestRangeMode = (value: string): BacktestRangeMode => {
   switch (value?.trim().toUpperCase()) {
     case 'ONE_YEAR':
       return 'ONE_YEAR';
+    case 'FIVE_YEARS':
     case 'TO_TODAY':
     default:
-      return 'TO_TODAY';
+      return 'FIVE_YEARS';
   }
 };
 
@@ -188,7 +189,7 @@ export function StrategyBatchBacktestModal({
             <div className="mt-1 text-[11px] leading-snug text-zinc-400">
               {backtestRangeMode === 'ONE_YEAR'
                 ? '투자 종료일은 시작일 기준 최대 1년이며, 오늘을 넘지 않습니다.'
-                : '투자 종료일은 오늘입니다.'}
+                : '투자 종료일은 시작일 기준 최대 5년이며, 오늘을 넘지 않습니다.'}
             </div>
           </label>
           <div className="text-xs text-zinc-500">

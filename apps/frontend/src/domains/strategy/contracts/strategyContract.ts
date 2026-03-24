@@ -17,7 +17,7 @@ export type RebalanceCycle =
   | 'BIMONTHLY'
   | 'QUARTERLY';
 
-export type BacktestRangeMode = 'ONE_YEAR' | 'TO_TODAY';
+export type BacktestRangeMode = 'ONE_YEAR' | 'FIVE_YEARS';
 
 export type BatchBacktestParams = {
   startDate: string;

@@ -20,6 +20,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -39,11 +41,12 @@ public class StrategyBacktestRequestService {
 
     private static final String DEFAULT_PROVIDER = "GOOGLE";
     private static final String DEFAULT_SOCIAL_ID = "dev-default-user";
-    private static final Duration BACKTEST_LOCK_TTL = Duration.ofMinutes(5);
+    private static final Duration BACKTEST_LOCK_TTL = Duration.ofMinutes(30);
+    private static final int MAX_BACKTEST_YEARS = 5;
 
     private final StrategyBacktestRepository strategyBacktestRepository;
     private final StrategyDraftRepository strategyDraftRepository;
-    private final StrategyBacktestSimulationService strategyBacktestSimulationService;
+    private final StrategyBacktestAsyncService strategyBacktestAsyncService;
     private final UserRepository userRepository;
     private final StringRedisTemplate stringRedisTemplate;
     @Value("${strategy.backtest.reuse-result-enabled:true}")
@@ -71,7 +74,7 @@ public class StrategyBacktestRequestService {
             var existing = strategyBacktestRepository.findTopByUserIdAndRequestHashAndStatusInOrderByRequestedAtDesc(
                     user.getId(),
                     requestHash,
-                    List.of("RECEIVED", "PREPARED", "COMPLETED")
+                    List.of("RECEIVED", "RUNNING", "PREPARED", "COMPLETED")
             );
             if (existing.isPresent()) {
                 StrategyBacktest cached = existing.get();
@@ -93,42 +96,68 @@ public class StrategyBacktestRequestService {
             throw new BusinessException(StrategyErrorCode.BACKTEST_ALREADY_RUNNING);
         }
 
+        String publicId = UUID.randomUUID().toString();
+        OffsetDateTime requestedAt = OffsetDateTime.now();
+        LocalDate computedEndDate = resolveEndDate(runRequest);
+
+        StrategyBacktest backtest = strategyBacktestRepository.save(StrategyBacktest.builder()
+                .publicId(publicId)
+                .strategyDraft(draft)
+                .user(user)
+                .status("RECEIVED")
+                .startDate(runRequest.getStartDate())
+                .endDate(computedEndDate)
+                .capital(runRequest.getCapital())
+                .feeRate(runRequest.getFeeRate().doubleValue())
+                .slippageRate(runRequest.getSlippageRate().doubleValue())
+                .rebalanceCycle(runRequest.getRebalanceCycle().name())
+                .maxHoldings(runRequest.getMaxHoldings())
+                .principal(runRequest.getCapital())
+                .requestedAt(requestedAt)
+                .requestHash(requestHash)
+                .strategySnapshotJson(buildStrategySnapshotJson(draft, runRequest, computedEndDate))
+                .build());
+
+        registerAsyncSimulation(backtest.getId(), lockKey);
+
+        log.info("[StrategyBacktest] request accepted (async) userId={} strategyId={} feeRate={} slippageRate={} rangeMode={} endDate={} backtestId={}",
+                user.getId(),
+                runRequest.getStrategyId(),
+                runRequest.getFeeRate(),
+                runRequest.getSlippageRate(),
+                runRequest.getBacktestRangeMode(),
+                computedEndDate,
+                backtest.getPublicId());
+
+        return toResponse(backtest, false);
+    }
+
+    private void registerAsyncSimulation(Long backtestId, String lockKey) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    dispatchAsyncSimulation(backtestId, lockKey);
+                }
+
+                @Override
+                public void afterCompletion(int status) {
+                    if (status != TransactionSynchronization.STATUS_COMMITTED) {
+                        stringRedisTemplate.delete(lockKey);
+                    }
+                }
+            });
+            return;
+        }
+        dispatchAsyncSimulation(backtestId, lockKey);
+    }
+
+    private void dispatchAsyncSimulation(Long backtestId, String lockKey) {
         try {
-            String publicId = UUID.randomUUID().toString();
-            OffsetDateTime requestedAt = OffsetDateTime.now();
-            LocalDate computedEndDate = resolveEndDate(runRequest);
-
-            StrategyBacktest backtest = strategyBacktestRepository.save(StrategyBacktest.builder()
-                    .publicId(publicId)
-                    .strategyDraft(draft)
-                    .user(user)
-                    .status("RECEIVED")
-                    .startDate(runRequest.getStartDate())
-                    .endDate(computedEndDate)
-                    .capital(runRequest.getCapital())
-                    .feeRate(runRequest.getFeeRate().doubleValue())
-                    .slippageRate(runRequest.getSlippageRate().doubleValue())
-                    .rebalanceCycle(runRequest.getRebalanceCycle().name())
-                    .maxHoldings(runRequest.getMaxHoldings())
-                    .principal(runRequest.getCapital())
-                    .requestedAt(requestedAt)
-                    .requestHash(requestHash)
-                    .strategySnapshotJson(buildStrategySnapshotJson(draft, runRequest, computedEndDate))
-                    .build());
-
-            strategyBacktestSimulationService.simulateOneYear(backtest);
-
-            log.info("[StrategyBacktest] request accepted userId={} strategyId={} feeRate={} slippageRate={} rangeMode={} endDate={}",
-                    user.getId(),
-                    runRequest.getStrategyId(),
-                    runRequest.getFeeRate(),
-                    runRequest.getSlippageRate(),
-                    runRequest.getBacktestRangeMode(),
-                    computedEndDate);
-
-            return toResponse(backtest, false);
-        } finally {
-            stringRedisTemplate.delete(lockKey);
+            strategyBacktestAsyncService.simulateAsync(backtestId, lockKey);
+        } catch (Exception exception) {
+            log.error("[StrategyBacktest] failed to dispatch async simulation - backtestId={}", backtestId, exception);
+            strategyBacktestAsyncService.markFailedAndReleaseLock(backtestId, lockKey);
         }
     }
 
@@ -137,7 +166,12 @@ public class StrategyBacktestRequestService {
     }
 
     private StrategyBacktestRangeMode resolveRangeMode(StrategyBacktestRangeMode rangeMode) {
-        return rangeMode != null ? rangeMode : StrategyBacktestRangeMode.TO_TODAY;
+        if (rangeMode == null) {
+            return StrategyBacktestRangeMode.FIVE_YEARS;
+        }
+        return rangeMode == StrategyBacktestRangeMode.TO_TODAY
+                ? StrategyBacktestRangeMode.FIVE_YEARS
+                : rangeMode;
     }
 
     private LocalDate resolveEndDate(StrategyBacktestRunRequest runRequest) {
@@ -154,7 +188,9 @@ public class StrategyBacktestRequestService {
             LocalDate oneYearLater = startDate.plusYears(1);
             return oneYearLater.isAfter(today) ? today : oneYearLater;
         }
-        return today;
+
+        LocalDate fiveYearsLater = startDate.plusYears(MAX_BACKTEST_YEARS);
+        return fiveYearsLater.isAfter(today) ? today : fiveYearsLater;
     }
 
     private String buildStrategySnapshotJson(

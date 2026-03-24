@@ -65,6 +65,7 @@ services:
     environment:
       - DB_HOST=postgres
       - REDIS_HOST=redis
+      - JAVA_TOOL_OPTIONS=-Xms1g -Xmx6g -XX:+UseG1GC -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/tmp
     depends_on:
       - postgres
       - redis

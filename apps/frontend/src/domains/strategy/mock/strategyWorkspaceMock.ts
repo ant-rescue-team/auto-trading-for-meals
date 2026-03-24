@@ -5,7 +5,7 @@ export const STRATEGY_WORKSPACE_MOCK: StrategyWorkspaceJson = {
   backtestDefaults: {
     startDate: '2015-01-01',
     endDate: '2026-03-01',
-    backtestRangeMode: 'TO_TODAY',
+    backtestRangeMode: 'FIVE_YEARS',
     fee: '0.1%',
     slippage: '0.00%',
     capital: '50000000',

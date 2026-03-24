@@ -6,10 +6,13 @@ import com.atm.domain.strategy.entity.*;
 import com.atm.domain.strategy.exception.StrategyErrorCode;
 import com.atm.domain.strategy.repository.StrategyBacktestDefaultsRepository;
 import com.atm.domain.strategy.repository.StrategyDraftRepository;
+import com.atm.domain.trading.entity.LiveTradingSession;
+import com.atm.domain.trading.repository.LiveTradingSessionRepository;
 import com.atm.domain.user.entity.User;
 import com.atm.domain.user.repository.UserRepository;
 import com.atm.global.exception.BusinessException;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,6 +21,7 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
+@Slf4j
 @RequiredArgsConstructor
 @Transactional
 public class StrategyWorkspaceService {
@@ -28,7 +32,7 @@ public class StrategyWorkspaceService {
 
     private static final String DEFAULT_START_DATE = "2015-01-01";
     private static final String DEFAULT_END_DATE = "2026-03-01";
-    private static final String DEFAULT_BACKTEST_RANGE_MODE = "TO_TODAY";
+    private static final String DEFAULT_BACKTEST_RANGE_MODE = "FIVE_YEARS";
     private static final String DEFAULT_FEE = "0.1%";
     private static final String DEFAULT_SLIPPAGE = "0.05%";
     private static final String DEFAULT_CAPITAL = "50000000";
@@ -36,9 +40,11 @@ public class StrategyWorkspaceService {
     private static final String DEFAULT_MAX_HOLDINGS = "10";
     private static final String IMPLICIT_TRADABLE_STATUS_TEMPLATE_CODE = "entry-tradable-status";
     private static final String IMPLICIT_TRADABLE_STATUS_EXPRESSION = "관리종목제외=1AND거래정지제외=1";
+    private static final List<String> ACTIVE_SESSION_STATUSES = List.of("RUNNING", "PAUSED");
 
     private final StrategyBacktestDefaultsRepository strategyBacktestDefaultsRepository;
     private final StrategyDraftRepository strategyDraftRepository;
+    private final LiveTradingSessionRepository liveTradingSessionRepository;
     private final UserRepository userRepository;
 
     public StrategyWorkspacePayload getWorkspace(Long userId) {
@@ -66,9 +72,72 @@ public class StrategyWorkspaceService {
         User user = resolveOrCreateUser(userId);
         user = userRepository.findByIdForUpdate(user.getId())
                 .orElseThrow(() -> new BusinessException(StrategyErrorCode.STRATEGY_DRAFT_NOT_FOUND));
+        validateActiveSessionStrategyMutation(user.getId(), workspace.getStrategies());
         upsertBacktestDefaults(user, workspace.getBacktestDefaults());
         saveDrafts(user, workspace.getStrategies());
         return getWorkspace(user.getId());
+    }
+
+    private void validateActiveSessionStrategyMutation(
+            Long userId,
+            List<StrategyWorkspacePayload.StrategyDraftPayload> incomingDrafts
+    ) {
+        List<LiveTradingSession> activeSessions =
+                liveTradingSessionRepository.findByUserIdAndStatusIn(userId, ACTIVE_SESSION_STATUSES);
+        if (activeSessions.isEmpty()) {
+            return;
+        }
+
+        Map<Long, List<String>> modesByStrategyId = activeSessions.stream()
+                .filter(session -> session.getStrategyId() != null)
+                .collect(Collectors.groupingBy(
+                        LiveTradingSession::getStrategyId,
+                        LinkedHashMap::new,
+                        Collectors.collectingAndThen(
+                                Collectors.mapping(LiveTradingSession::getTradingMode, Collectors.toCollection(TreeSet::new)),
+                                ArrayList::new
+                        )
+                ));
+        if (modesByStrategyId.isEmpty()) {
+            return;
+        }
+
+        Map<Long, StrategyDraft> existingById = strategyDraftRepository.findByUserIdOrderByDisplayOrderAsc(userId)
+                .stream()
+                .filter(draft -> draft.getId() != null)
+                .collect(Collectors.toMap(StrategyDraft::getId, draft -> draft, (left, right) -> left, LinkedHashMap::new));
+
+        Map<Long, StrategyWorkspacePayload.StrategyDraftPayload> incomingById = safeList(incomingDrafts).stream()
+                .filter(draft -> draft.getId() != null)
+                .collect(Collectors.toMap(
+                        StrategyWorkspacePayload.StrategyDraftPayload::getId,
+                        draft -> draft,
+                        (left, right) -> left,
+                        LinkedHashMap::new
+                ));
+
+        for (Map.Entry<Long, List<String>> entry : modesByStrategyId.entrySet()) {
+            Long strategyId = entry.getKey();
+            StrategyDraft existingDraft = existingById.get(strategyId);
+            if (existingDraft == null) {
+                continue;
+            }
+
+            StrategyWorkspacePayload.StrategyDraftPayload incomingDraft = incomingById.get(strategyId);
+            if (incomingDraft == null) {
+                log.warn("[StrategyWorkspace] blocked mutation for active strategy - userId={}, strategyId={}, modes={}, reason=deleted-from-payload",
+                        userId, strategyId, entry.getValue());
+                throw new BusinessException(StrategyErrorCode.STRATEGY_DRAFT_IN_USE);
+            }
+
+            LockedStrategySignature before = toLockedStrategySignature(toDraftPayload(existingDraft));
+            LockedStrategySignature after = toLockedStrategySignature(incomingDraft);
+            if (!before.equals(after)) {
+                log.warn("[StrategyWorkspace] blocked mutation for active strategy - userId={}, strategyId={}, modes={}",
+                        userId, strategyId, entry.getValue());
+                throw new BusinessException(StrategyErrorCode.STRATEGY_DRAFT_IN_USE);
+            }
+        }
     }
 
     private void saveDrafts(User user, List<StrategyWorkspacePayload.StrategyDraftPayload> incomingDrafts) {
@@ -234,6 +303,93 @@ public class StrategyWorkspaceService {
         return rules;
     }
 
+    private LockedStrategySignature toLockedStrategySignature(StrategyWorkspacePayload.StrategyDraftPayload payload) {
+        StrategyWorkspacePayload.ScopePayload scope = payload.getScope() != null
+                ? payload.getScope()
+                : new StrategyWorkspacePayload.ScopePayload();
+        StrategyWorkspacePayload.BuyPriorityPayload buyPriority = payload.getBuyPriority() != null
+                ? payload.getBuyPriority()
+                : new StrategyWorkspacePayload.BuyPriorityPayload();
+
+        List<String> markets = distinct(scope.getUniverseMarkets()).stream()
+                .sorted()
+                .toList();
+        List<String> symbols = safeList(scope.getSymbols()).stream()
+                .map(symbol -> String.join("|",
+                        String.valueOf(symbol.getSymbolId()),
+                        normalize(symbol.getCode(), ""),
+                        normalize(symbol.getName(), ""),
+                        normalize(symbol.getMarket(), ""),
+                        normalize(symbol.getSectorMajor(), ""),
+                        normalize(symbol.getSector(), "")
+                ))
+                .sorted()
+                .toList();
+        List<String> sectorMajors = distinct(scope.getSectorMajors()).stream()
+                .sorted()
+                .toList();
+        List<String> sectors = safeList(scope.getSectors()).stream()
+                .filter(item -> hasText(item.getSectorMajor()) && hasText(item.getSector()))
+                .map(item -> item.getSectorMajor().trim() + "|" + item.getSector().trim())
+                .distinct()
+                .sorted()
+                .toList();
+
+        Map<String, List<StrategyWorkspacePayload.RulePayload>> safeRules = payload.getRulesBySection() == null
+                ? Map.of()
+                : payload.getRulesBySection();
+        List<LockedRuleSignature> ruleSignatures = new ArrayList<>();
+        for (String section : SECTION_ORDER) {
+            List<StrategyWorkspacePayload.RulePayload> sectionRules = safeList(safeRules.get(section));
+            int fallbackOrder = 1;
+            for (StrategyWorkspacePayload.RulePayload rulePayload : sectionRules) {
+                if (isImplicitSystemRule(rulePayload)) {
+                    continue;
+                }
+                int ruleOrder = rulePayload.getOrder() > 0 ? rulePayload.getOrder() : fallbackOrder;
+                fallbackOrder = ruleOrder + 1;
+
+                List<LockedRuleParamSignature> params = new ArrayList<>();
+                int fallbackParamOrder = 1;
+                for (StrategyWorkspacePayload.RuleParamPayload paramPayload : safeList(rulePayload.getParams())) {
+                    int paramOrder = paramPayload.getOrder() > 0 ? paramPayload.getOrder() : fallbackParamOrder;
+                    fallbackParamOrder = paramOrder + 1;
+                    params.add(new LockedRuleParamSignature(
+                            paramOrder,
+                            normalize(paramPayload.getKey(), ""),
+                            normalize(paramPayload.getType(), "string"),
+                            stringifyValue(paramPayload.getValue()),
+                            normalize(paramPayload.getUnit(), "")
+                    ));
+                }
+
+                ruleSignatures.add(new LockedRuleSignature(
+                        section,
+                        ruleOrder,
+                        normalize(rulePayload.getTemplateCode(), ""),
+                        normalize(rulePayload.getExpression(), ""),
+                        rulePayload.isEnabled(),
+                        params
+                ));
+            }
+        }
+
+        return new LockedStrategySignature(
+                normalize(payload.getName(), ""),
+                normalize(payload.getDescription(), ""),
+                normalize(scope.getTargetMode(), "universe"),
+                normalize(buyPriority.getPrimaryCode(), ""),
+                normalize(buyPriority.getPrimaryDirection(), ""),
+                normalize(buyPriority.getSecondaryCode(), ""),
+                normalize(buyPriority.getSecondaryDirection(), ""),
+                markets,
+                symbols,
+                sectorMajors,
+                sectors,
+                ruleSignatures
+        );
+    }
+
     private StrategyWorkspacePayload.StrategyDraftPayload toDraftPayload(StrategyDraft draft) {
         StrategyWorkspacePayload.StrategyDraftPayload payload = new StrategyWorkspacePayload.StrategyDraftPayload();
         payload.setId(draft.getId());
@@ -367,8 +523,14 @@ public class StrategyWorkspaceService {
 
     private String normalizeBacktestRangeMode(String value) {
         String normalized = normalize(value, DEFAULT_BACKTEST_RANGE_MODE).toUpperCase(Locale.ROOT);
+        if ("TO_TODAY".equals(normalized)) {
+            return StrategyBacktestRangeMode.FIVE_YEARS.name();
+        }
         try {
-            return StrategyBacktestRangeMode.valueOf(normalized).name();
+            StrategyBacktestRangeMode parsed = StrategyBacktestRangeMode.valueOf(normalized);
+            return parsed == StrategyBacktestRangeMode.TO_TODAY
+                    ? StrategyBacktestRangeMode.FIVE_YEARS.name()
+                    : parsed.name();
         } catch (IllegalArgumentException exception) {
             return DEFAULT_BACKTEST_RANGE_MODE;
         }
@@ -600,4 +762,36 @@ public class StrategyWorkspaceService {
     private <T> List<T> safeList(List<T> values) {
         return values == null ? List.of() : values;
     }
+
+    private record LockedStrategySignature(
+            String name,
+            String description,
+            String targetMode,
+            String primaryBuyPriorityCode,
+            String primaryBuyPriorityDirection,
+            String secondaryBuyPriorityCode,
+            String secondaryBuyPriorityDirection,
+            List<String> universeMarkets,
+            List<String> symbols,
+            List<String> sectorMajors,
+            List<String> sectors,
+            List<LockedRuleSignature> rules
+    ) {}
+
+    private record LockedRuleSignature(
+            String section,
+            int order,
+            String templateCode,
+            String expression,
+            boolean enabled,
+            List<LockedRuleParamSignature> params
+    ) {}
+
+    private record LockedRuleParamSignature(
+            int order,
+            String key,
+            String type,
+            String value,
+            String unit
+    ) {}
 }

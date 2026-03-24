@@ -52,9 +52,10 @@ const normalizeBacktestRangeMode = (value: string): BacktestRangeMode => {
   switch (value?.trim().toUpperCase()) {
     case 'ONE_YEAR':
       return 'ONE_YEAR';
+    case 'FIVE_YEARS':
     case 'TO_TODAY':
     default:
-      return 'TO_TODAY';
+      return 'FIVE_YEARS';
   }
 };
 
@@ -88,7 +89,7 @@ export const DEFAULT_STRATEGY_WORKSPACE: StrategyWorkspaceJson = {
   backtestDefaults: {
     startDate: '2015-01-01',
     endDate: '2026-03-01',
-    backtestRangeMode: 'TO_TODAY',
+    backtestRangeMode: 'FIVE_YEARS',
     fee: '0.1%',
     slippage: '0.05%',
     capital: '50000000',
