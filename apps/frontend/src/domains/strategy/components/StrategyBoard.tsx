@@ -473,6 +473,7 @@ export type StrategyBoardProps = {
   onRemoveTemplateLine: (dataId: string, section: Section, templateCode: string) => void;
   onReopenEditMode: (dataId: string, section?: Section) => void;
   setViewportRef: (dataId: string, el: HTMLDivElement | null) => void;
+  lockedStrategyInfoByDataId?: Record<string, { modes: string[] }>;
 };
 
 export function StrategyBoard({
@@ -502,6 +503,7 @@ export function StrategyBoard({
   onRemoveTemplateLine,
   onReopenEditMode,
   setViewportRef,
+  lockedStrategyInfoByDataId,
 }: StrategyBoardProps) {
   const [infoOpenDataId, setInfoOpenDataId] = useState<string | null>(null);
   const [scopeOpenDataId, setScopeOpenDataId] = useState<string | null>(null);
@@ -543,8 +545,13 @@ export function StrategyBoard({
           >;
           const rowStrategy = normalizeStrategy(safeStrategies[block.id] ?? emptyStrategy());
           const rowCount = sections.reduce((sum, key) => sum + rowStrategy[key].length, 0);
+          const lockInfo = lockedStrategyInfoByDataId?.[block.id];
+          const isStrategyLocked = Boolean(lockInfo);
+          const lockLabel = lockInfo
+            ? `자동매매 ${lockInfo.modes.join('/')} 사용 중`
+            : null;
           const canEditInBoard =
-            isSidebarOpen && selectedDataId === block.id && block.mode === 'custom';
+            isSidebarOpen && selectedDataId === block.id && block.mode === 'custom' && !isStrategyLocked;
           const isCompact = Boolean(block.isCompleted) && !canEditInBoard;
           const isAnyBlockEditing = visibleBlocks.some(
             (b) =>
@@ -560,9 +567,9 @@ export function StrategyBoard({
                 ref={(el) => {
                   blockContainerRefMap.current[block.id] = el;
                 }}
-                className={`rounded-xl border p-3 transition shadow-sm ${isOtherEditing ? 'pointer-events-none border-zinc-200 bg-zinc-100 opacity-40' : 'cursor-pointer border-zinc-200 bg-white hover:border-zinc-300 hover:shadow-md'}`}
+                className={`rounded-xl border p-3 transition shadow-sm ${isOtherEditing ? 'pointer-events-none border-zinc-200 bg-zinc-100 opacity-40' : isStrategyLocked ? 'cursor-not-allowed border-zinc-200 bg-zinc-100' : 'cursor-pointer border-zinc-200 bg-white hover:border-zinc-300 hover:shadow-md'}`}
                 onClick={() => {
-                  if (!isOtherEditing) {
+                  if (!isOtherEditing && !isStrategyLocked) {
                     onEnterEditMode(block.id);
                   }
                 }}
@@ -573,6 +580,11 @@ export function StrategyBoard({
                       <div className="text-[13px] font-semibold text-zinc-900">
                         {block.strategyName}
                       </div>
+                      {lockLabel && (
+                        <div className="mt-0.5 text-[10px] font-semibold text-rose-600">
+                          {lockLabel}
+                        </div>
+                      )}
                       <div className="mt-0.5 text-[10px] text-zinc-400">
                         우선순위: {formatBuyPrioritySummary(block.buyPriority, buyPriorityOptions)}
                       </div>
@@ -732,9 +744,14 @@ export function StrategyBoard({
                           완료
                         </span>
                       )}
+                      {lockLabel && (
+                        <span className="rounded-md border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[11px] font-semibold text-rose-700">
+                          {lockLabel}
+                        </span>
+                      )}
                     </div>
                     <div className="flex items-center gap-2">
-                      {!canEditInBoard && !hasCompletedOnce && (
+                      {!canEditInBoard && !hasCompletedOnce && !isStrategyLocked && (
                         <button
                           type="button"
                           onClick={(e) => {
@@ -845,7 +862,7 @@ export function StrategyBoard({
                     </span>
                   </div>
 
-                  {replaceDropdownDataId === block.id && !canEditInBoard && (
+                  {replaceDropdownDataId === block.id && !canEditInBoard && !isStrategyLocked && (
                     <div className="mt-2 max-h-40 overflow-y-auto rounded-md border border-zinc-200 bg-zinc-50 p-1 shadow-lg">
                       {selectableStrategies.length === 0 ? (
                         <div className="px-2 py-1 text-xs text-zinc-400">

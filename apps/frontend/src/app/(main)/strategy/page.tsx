@@ -10,6 +10,7 @@ import { StrategyBacktestResultModal } from '@/domains/strategy/components/Strat
 import { requestStrategyBacktest } from '@/domains/strategy/api/strategyBacktestApi';
 import { fetchStrategyBuyPriorityCatalog } from '@/domains/strategy/api/strategyBuyPriorityApi';
 import { fetchStrategyFilterCatalog } from '@/domains/strategy/api/strategyFilterTemplateApi';
+import { getActiveSessions, TradingSession } from '@/domains/trading/api/tradingApi';
 import {
   BacktestState,
   BacktestRunParams,
@@ -464,6 +465,7 @@ export default function StrategyBuilderPage() {
   const [isWorkspaceLoading, setIsWorkspaceLoading] = useState(true);
   const [isWorkspacePersisting, setIsWorkspacePersisting] = useState(false);
   const [workspaceSyncNotice, setWorkspaceSyncNotice] = useState<string | null>(null);
+  const [activeTradingSessions, setActiveTradingSessions] = useState<TradingSession[]>([]);
 
   const viewportRefMap = useRef<Record<string, HTMLDivElement | null>>({});
   const selectedDataIdRef = useRef<string | null>(INITIAL_SELECTED_DATA_ID);
@@ -491,6 +493,34 @@ export default function StrategyBuilderPage() {
   const canCreateDataBlock = dataBlocks.length < MAX_STRATEGY_COUNT;
 
   const visibleBlocks = dataBlocks;
+  const activeModesByStrategyId = useMemo(() => {
+    const next = new Map<number, Set<'PAPER' | 'LIVE'>>();
+    activeTradingSessions.forEach((session) => {
+      if (session.strategyId == null) return;
+      if (session.status !== 'RUNNING' && session.status !== 'PAUSED') return;
+      const mode = session.tradingMode === 'LIVE' ? 'LIVE' : 'PAPER';
+      if (!next.has(session.strategyId)) {
+        next.set(session.strategyId, new Set([mode]));
+        return;
+      }
+      next.get(session.strategyId)?.add(mode);
+    });
+    return next;
+  }, [activeTradingSessions]);
+  const lockedStrategyInfoByDataId = useMemo(() => {
+    const next: Record<string, { modes: string[] }> = {};
+    dataBlocks.forEach((block) => {
+      if (block.strategyId == null) return;
+      const modes = activeModesByStrategyId.get(block.strategyId);
+      if (!modes || modes.size === 0) return;
+      next[block.id] = { modes: Array.from(modes).sort() };
+    });
+    return next;
+  }, [activeModesByStrategyId, dataBlocks]);
+  const isBlockLocked = useCallback(
+    (dataId: string) => Boolean(lockedStrategyInfoByDataId[dataId]),
+    [lockedStrategyInfoByDataId],
+  );
 
   useEffect(() => {
     let isMounted = true;
@@ -498,10 +528,11 @@ export default function StrategyBuilderPage() {
     const loadWorkspace = async () => {
       setIsWorkspaceLoading(true);
       try {
-        const [workspace, catalog, buyPriorityCatalog] = await Promise.all([
+        const [workspace, catalog, buyPriorityCatalog, sessions] = await Promise.all([
           fetchStrategyWorkspace(),
           fetchStrategyFilterCatalog().catch(() => null),
           fetchStrategyBuyPriorityCatalog().catch(() => null),
+          getActiveSessions().catch(() => [] as TradingSession[]),
         ]);
         if (!isMounted) return;
 
@@ -543,6 +574,7 @@ export default function StrategyBuilderPage() {
         setFilterTemplateOptionsBySection(nextTemplateOptionsBySection);
         setBuyPriorityOptions(nextBuyPriorityOptions);
         setSectionPolicies(nextSectionPolicies);
+        setActiveTradingSessions(sessions);
         setSelectedDataId(loadedState.dataBlocks[0]?.id ?? null);
         setActiveItem('universe');
         prefetchStrategyScopeHierarchy(loadedState.dataBlocks);
@@ -569,6 +601,26 @@ export default function StrategyBuilderPage() {
     void loadWorkspace();
     return () => {
       isMounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    const refresh = async () => {
+      try {
+        const sessions = await getActiveSessions();
+        if (!alive) return;
+        setActiveTradingSessions(sessions);
+      } catch {
+        // no-op
+      }
+    };
+    const timerId = window.setInterval(() => {
+      void refresh();
+    }, 15000);
+    return () => {
+      alive = false;
+      window.clearInterval(timerId);
     };
   }, []);
 
@@ -754,6 +806,10 @@ export default function StrategyBuilderPage() {
   };
 
   const cancelStrategyCreation = (dataId: string) => {
+    if (isBlockLocked(dataId)) {
+      setWorkspaceSyncNotice('자동매매에서 사용 중인 전략은 수정/삭제할 수 없습니다.');
+      return;
+    }
     setDataBlocks((prev) => prev.filter((b) => b.id !== dataId));
     setStrategies((prev) => {
       const next = { ...prev };
@@ -778,6 +834,7 @@ export default function StrategyBuilderPage() {
   };
 
   const applyTemplateLine = (dataId: string, section: Section, option: FilterTemplateOption) => {
+    if (isBlockLocked(dataId)) return;
     const base = cloneStrategyMap(strategies[dataId] ?? emptyStrategy());
     const currentRules = normalizeSectionRules(
       section,
@@ -820,6 +877,7 @@ export default function StrategyBuilderPage() {
     templateCode: string,
     nextExpression: string,
   ) => {
+    if (isBlockLocked(dataId)) return;
     const trimmed = nextExpression.trim();
     if (!trimmed) return;
     const base = cloneStrategyMap(strategies[dataId] ?? emptyStrategy());
@@ -846,6 +904,7 @@ export default function StrategyBuilderPage() {
 
   const removeTemplateLine = useCallback(
     (dataId: string, section: Section, templateCode: string) => {
+      if (isBlockLocked(dataId)) return;
       setStrategies((prev) => {
         const base = cloneStrategyMap(prev[dataId] ?? emptyStrategy());
         const matchedOption = (filterTemplateOptionsBySection[section] ?? []).find(
@@ -879,11 +938,15 @@ export default function StrategyBuilderPage() {
         focusSectionInCanvasWithRetry(dataId, section);
       });
     },
-    [filterTemplateOptionsBySection, focusSectionInCanvasWithRetry],
+    [filterTemplateOptionsBySection, focusSectionInCanvasWithRetry, isBlockLocked],
   );
 
   const completeStrategy = useCallback(
     async (dataId: string) => {
+      if (isBlockLocked(dataId)) {
+        setWorkspaceSyncNotice('자동매매에서 사용 중인 전략은 수정할 수 없습니다.');
+        return;
+      }
       const targetStrategy = applyCatalogDefaultsToStrategyMap(
         cloneStrategyMap(strategies[dataId] ?? emptyStrategy()),
         filterTemplateOptionsBySection,
@@ -906,10 +969,18 @@ export default function StrategyBuilderPage() {
       setDataBlocks(completedDataBlocks);
       await persistWorkspace(completedDataBlocks);
     },
-    [dataBlocks, filterTemplateOptionsBySection, persistWorkspace, sectionPolicies, strategies],
+    [
+      dataBlocks,
+      filterTemplateOptionsBySection,
+      isBlockLocked,
+      persistWorkspace,
+      sectionPolicies,
+      strategies,
+    ],
   );
 
   const updateStrategyName = (id: string, strategyName: string) => {
+    if (isBlockLocked(id)) return;
     setDataBlocks((prev) =>
       prev.map((block) =>
         block.id === id
@@ -920,6 +991,7 @@ export default function StrategyBuilderPage() {
   };
 
   const updateDataSummary = (id: string, summary: string) => {
+    if (isBlockLocked(id)) return;
     setDataBlocks((prev) =>
       prev.map((block) =>
         block.id === id
@@ -930,6 +1002,7 @@ export default function StrategyBuilderPage() {
   };
 
   const updateDataScope = useCallback((id: string, scope: DataScope) => {
+    if (isBlockLocked(id)) return;
     setDataBlocks((prev) =>
       prev.map((block) =>
         block.id === id
@@ -947,10 +1020,11 @@ export default function StrategyBuilderPage() {
           : block,
       ),
     );
-  }, []);
+  }, [isBlockLocked]);
 
   const updateDataBuyPriority = useCallback(
     (id: string, buyPriority: DataBlock['buyPriority']) => {
+      if (isBlockLocked(id)) return;
       setDataBlocks((prev) =>
         prev.map((block) =>
           block.id === id
@@ -965,11 +1039,12 @@ export default function StrategyBuilderPage() {
         ),
       );
     },
-    [buyPriorityOptions],
+    [buyPriorityOptions, isBlockLocked],
   );
 
   const reopenEditMode = useCallback(
     (dataId: string, section?: Section) => {
+      if (isBlockLocked(dataId)) return;
       setDataBlocks((prev) =>
         prev.map((item) =>
           item.id === dataId
@@ -984,10 +1059,14 @@ export default function StrategyBuilderPage() {
         focusSectionInCanvasWithRetry(dataId, section);
       });
     },
-    [focusSectionInCanvasWithRetry],
+    [focusSectionInCanvasWithRetry, isBlockLocked],
   );
 
   const enterEditMode = useCallback((dataId: string) => {
+    if (isBlockLocked(dataId)) {
+      setWorkspaceSyncNotice('자동매매에서 사용 중인 전략은 수정할 수 없습니다.');
+      return;
+    }
     setDataBlocks((prev) =>
       prev.map((item) =>
         item.id === dataId
@@ -997,9 +1076,10 @@ export default function StrategyBuilderPage() {
     );
     setSelectedDataId(dataId);
     setActiveItem(null);
-  }, []);
+  }, [isBlockLocked]);
 
   const applySavedStrategyToBlock = (dataId: string, savedId: string) => {
+    if (isBlockLocked(dataId)) return;
     const picked = savedStrategies.find((item) => item.id === savedId);
     if (!picked) return;
     setDataBlocks((prev) =>
@@ -1059,10 +1139,12 @@ export default function StrategyBuilderPage() {
     try {
       setIsBatchBacktestSubmitting(true);
       const result = await requestStrategyBacktest(params);
+      const normalizedStatus = (result.status ?? '').toUpperCase();
+      const isCompleted = normalizedStatus === 'COMPLETED';
 
       setBacktestStateByBlock((prev) => ({
         ...prev,
-        [target.clientId]: 'done',
+        [target.clientId]: isCompleted ? 'done' : (prev[target.clientId] ?? 'none'),
       }));
       setBacktestParams((prev) => ({
         ...prev,
@@ -1075,9 +1157,9 @@ export default function StrategyBuilderPage() {
         rebalanceCycle: params.rebalanceCycle,
         maxHoldings: String(params.maxHoldings),
       }));
-      setLastBatchRunSummary(
-        `요청 완료: ${target.label} · 전략ID ${result.strategyId} · 상태 ${result.status} · 요청ID ${result.requestId} · 소요 ${result.elapsedMs ?? '-'}ms`,
-      );
+      setLastBatchRunSummary(isCompleted
+        ? `요청 완료: ${target.label} · 전략ID ${result.strategyId} · 상태 ${result.status} · 요청ID ${result.requestId} · 소요 ${result.elapsedMs ?? '-'}ms`
+        : `요청 접수: ${target.label} · 전략ID ${result.strategyId} · 상태 ${result.status} · 요청ID ${result.requestId} (백그라운드 실행 중)`);
       setResultBacktestId(result.requestId);
       setResultStrategyLabel(target.label);
       setResultBacktestTiming({
@@ -1190,6 +1272,10 @@ export default function StrategyBuilderPage() {
         setSelectedDataId(finalTargetId!);
       } else if (targetAction === 'overwrite' && targetId) {
         finalTargetId = targetId;
+        if (isBlockLocked(finalTargetId)) {
+          setWorkspaceSyncNotice('자동매매에서 사용 중인 전략은 수정할 수 없습니다.');
+          return;
+        }
         setSelectedDataId(finalTargetId!);
       }
 
@@ -1282,7 +1368,13 @@ export default function StrategyBuilderPage() {
       setWorkspaceSyncNotice('AI 추천 전략이 적용되었습니다.');
       setTimeout(() => setWorkspaceSyncNotice(null), 3000);
     },
-    [selectedDataId, filterTemplateOptionsBySection, dataBlocks, buyPriorityOptions],
+    [
+      selectedDataId,
+      filterTemplateOptionsBySection,
+      dataBlocks,
+      buyPriorityOptions,
+      isBlockLocked,
+    ],
   );
 
   const currentStrategyContext = useMemo(() => {
@@ -1407,6 +1499,7 @@ export default function StrategyBuilderPage() {
           onRemoveTemplateLine: removeTemplateLine,
           onReopenEditMode: reopenEditMode,
           setViewportRef,
+          lockedStrategyInfoByDataId,
         }}
       />
       <StrategyBatchBacktestModal
