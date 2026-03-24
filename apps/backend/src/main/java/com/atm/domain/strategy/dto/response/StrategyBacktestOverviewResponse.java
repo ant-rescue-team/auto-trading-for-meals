@@ -9,6 +9,9 @@ import java.util.List;
 @Builder
 public class StrategyBacktestOverviewResponse {
 
+    private String status;
+    private String requestedAt;
+    private String finishedAt;
     private Summary summary;
     private List<StockItem> stocks;
 

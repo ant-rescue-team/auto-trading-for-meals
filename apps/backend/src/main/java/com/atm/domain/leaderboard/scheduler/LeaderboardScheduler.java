@@ -1,6 +1,7 @@
 package com.atm.domain.leaderboard.scheduler;
 
 import com.atm.domain.leaderboard.service.LeaderboardBatchService;
+import com.atm.domain.leaderboard.service.LeaderboardCashFlowDetectionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -14,6 +15,18 @@ import java.time.LocalDate;
 public class LeaderboardScheduler {
 
     private final LeaderboardBatchService leaderboardBatchService;
+    private final LeaderboardCashFlowDetectionService cashFlowDetectionService;
+
+    // 장 마감 이후(평일 16:10 KST) 외부 입출금 감지 스냅샷 저장
+    @Scheduled(cron = "0 10 16 * * MON-FRI", zone = "Asia/Seoul")
+    public void runDailyCashFlowDetection() {
+        LocalDate today = LocalDate.now();
+        try {
+            cashFlowDetectionService.detectDailyExternalCashFlow(today);
+        } catch (Exception e) {
+            log.error("Error occurred while running cash flow detection batch.", e);
+        }
+    }
 
     // 매일 자정에 실행 (실제 운영 환경에 맞게 조정 가능)
     @Scheduled(cron = "0 0 0 * * ?")

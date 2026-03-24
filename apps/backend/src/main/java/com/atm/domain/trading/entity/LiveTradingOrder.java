@@ -228,6 +228,17 @@ public class LiveTradingOrder {
         this.nextRetryAt = null;
     }
 
+    public void markDispatchDeferred(String errorCode, String reason, OffsetDateTime retryAt) {
+        OffsetDateTime effectiveRetryAt = retryAt != null ? retryAt : OffsetDateTime.now().plusSeconds(5);
+        this.failedAt = OffsetDateTime.now();
+        this.failReason = reason;
+        this.lastErrorCode = errorCode;
+        this.retryCount = (this.retryCount == null ? 0 : this.retryCount) + 1;
+        this.status = STATUS_PENDING;
+        this.scheduledAt = effectiveRetryAt;
+        this.nextRetryAt = effectiveRetryAt;
+    }
+
     public void retryNow() {
         if (!STATUS_FAILED.equals(this.status)) {
             throw new IllegalStateException("only failed orders can be retried");

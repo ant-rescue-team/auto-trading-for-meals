@@ -1,6 +1,7 @@
 package com.atm.domain.trading.service;
 
 import com.atm.domain.broker.dto.response.BrokerAccountBalanceResponse;
+import com.atm.domain.broker.dto.response.BrokerHoldingResponse;
 import com.atm.domain.marketdata.entity.Candle;
 import com.atm.domain.marketdata.entity.CandleTimeframe;
 import com.atm.domain.marketdata.repository.CandleRepository;
@@ -23,9 +24,11 @@ import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -49,7 +52,7 @@ public class LiveTradingOpeningPlanService {
             return 0;
         }
 
-        int canceledCount = orderQueueService.cancelPendingOpeningBuysBySession(
+        int canceledCount = orderQueueService.cancelPendingBatchOpenOrdersBySession(
                 session.getId(),
                 "전략 시작/교체로 익일 주문안 재계산"
         );
@@ -76,24 +79,86 @@ public class LiveTradingOpeningPlanService {
                         maxHoldings,
                         Set.of()
                 );
+        OffsetDateTime scheduledAt = resolveNextMarketOpenAt();
+        List<BrokerHoldingResponse> holdings =
+                brokerService.getHoldingsForLiquidation(userId, session.getTradingMode());
+        Set<String> holdingSymbolCodes = holdings.stream()
+                .filter(holding -> holding.holdingQty() > 0)
+                .map(BrokerHoldingResponse::symbolCode)
+                .map(this::normalizeSymbolCode)
+                .filter(code -> !code.isBlank())
+                .collect(Collectors.toCollection(HashSet::new));
+
+        Set<String> targetSymbolCodes = candidates.stream()
+                .map(candidate -> normalizeSymbolCode(candidate.symbol().getCode()))
+                .filter(code -> !code.isBlank())
+                .collect(Collectors.toCollection(HashSet::new));
+
+        int enqueuedSellCount = 0;
+        for (BrokerHoldingResponse holding : holdings) {
+            String holdingCode = normalizeSymbolCode(holding.symbolCode());
+            if (holding.holdingQty() <= 0 || holdingCode.isBlank()) {
+                continue;
+            }
+            if (targetSymbolCodes.contains(holdingCode)) {
+                continue;
+            }
+
+            orderQueueService.enqueueRebalanceSell(
+                    session.getId(),
+                    userId,
+                    session.getStrategyId(),
+                    session.getTradingMode(),
+                    null,
+                    holdingCode,
+                    resolveSymbolName(holding.symbolName(), holdingCode),
+                    holding.holdingQty(),
+                    scheduledAt
+            );
+            enqueuedSellCount++;
+        }
+
+        List<StrategySelectionService.CandidateSelection> buyCandidates = candidates.stream()
+                .filter(candidate -> !holdingSymbolCodes.contains(normalizeSymbolCode(candidate.symbol().getCode())))
+                .toList();
+
         if (candidates.isEmpty()) {
-            log.info("[OpeningPlan] 후보 없음 - userId={}, sessionId={}, strategyId={}, asOfDate={}, canceled={}",
-                    userId, session.getId(), session.getStrategyId(), asOfDate, canceledCount);
-            return 0;
+            log.info("[OpeningPlan] 후보 없음 - userId={}, sessionId={}, strategyId={}, asOfDate={}, canceled={}, sellEnqueued={}",
+                    userId,
+                    session.getId(),
+                    session.getStrategyId(),
+                    asOfDate,
+                    canceledCount,
+                    enqueuedSellCount);
+            return enqueuedSellCount;
+        }
+
+        if (buyCandidates.isEmpty()) {
+            log.info("[OpeningPlan] 신규 매수 대상 없음 - userId={}, sessionId={}, strategyId={}, candidates={}, heldTargets={}, canceled={}, sellEnqueued={}",
+                    userId,
+                    session.getId(),
+                    session.getStrategyId(),
+                    candidates.size(),
+                    targetSymbolCodes.size(),
+                    canceledCount,
+                    enqueuedSellCount);
+            return enqueuedSellCount;
         }
 
         long availableCash = resolveAvailableCash(userId, session.getTradingMode());
         if (availableCash <= 0) {
-            log.warn("[OpeningPlan] 주문가능 현금 부족/조회실패 - userId={}, sessionId={}, mode={}, canceled={}",
-                    userId, session.getId(), session.getTradingMode(), canceledCount);
-            return 0;
+            log.warn("[OpeningPlan] 주문가능 현금 부족/조회실패 - userId={}, sessionId={}, mode={}, canceled={}, sellEnqueued={}",
+                    userId,
+                    session.getId(),
+                    session.getTradingMode(),
+                    canceledCount,
+                    enqueuedSellCount);
+            return enqueuedSellCount;
         }
 
-        OffsetDateTime scheduledAt = resolveNextMarketOpenAt();
-        long perSymbolBudget = Math.max(1L, availableCash / candidates.size());
-
-        int enqueuedCount = 0;
-        for (StrategySelectionService.CandidateSelection candidate : candidates) {
+        long perSymbolBudget = Math.max(1L, availableCash / buyCandidates.size());
+        int enqueuedBuyCount = 0;
+        for (StrategySelectionService.CandidateSelection candidate : buyCandidates) {
             Symbol symbol = candidate.symbol();
             Long referencePrice = resolveLatestReferencePrice(symbol.getId());
             if (referencePrice == null || referencePrice <= 0) {
@@ -121,15 +186,18 @@ public class LiveTradingOpeningPlanService {
                     quantity,
                     scheduledAt
             );
-            enqueuedCount++;
+            enqueuedBuyCount++;
         }
 
-        log.info("[OpeningPlan] 익일 매수 주문안 갱신 완료 - userId={}, sessionId={}, strategyId={}, candidates={}, enqueued={}, canceled={}, asOfDate={}, scheduledAt={}",
+        int totalEnqueued = enqueuedSellCount + enqueuedBuyCount;
+        log.info("[OpeningPlan] 익일 주문안 갱신 완료 - userId={}, sessionId={}, strategyId={}, candidates={}, buyEnqueued={}, sellEnqueued={}, totalEnqueued={}, canceled={}, asOfDate={}, scheduledAt={}",
                 userId,
                 session.getId(),
                 session.getStrategyId(),
-                candidates.size(),
-                enqueuedCount,
+                buyCandidates.size(),
+                enqueuedBuyCount,
+                enqueuedSellCount,
+                totalEnqueued,
                 canceledCount,
                 asOfDate,
                 scheduledAt);
@@ -139,7 +207,7 @@ public class LiveTradingOpeningPlanService {
                 feeRatio,
                 slippageRatio,
                 priceBufferRatio);
-        return enqueuedCount;
+        return totalEnqueued;
     }
 
     private int resolveMaxHoldings(Long userId) {
@@ -233,5 +301,23 @@ public class LiveTradingOpeningPlanService {
         } catch (NumberFormatException e) {
             return 0L;
         }
+    }
+
+    private String normalizeSymbolCode(String symbolCode) {
+        if (symbolCode == null) {
+            return "";
+        }
+        String normalized = symbolCode.trim().toUpperCase();
+        if (normalized.startsWith("A")) {
+            return normalized.substring(1);
+        }
+        return normalized;
+    }
+
+    private String resolveSymbolName(String symbolName, String fallbackCode) {
+        if (symbolName == null || symbolName.isBlank()) {
+            return fallbackCode;
+        }
+        return symbolName.trim();
     }
 }

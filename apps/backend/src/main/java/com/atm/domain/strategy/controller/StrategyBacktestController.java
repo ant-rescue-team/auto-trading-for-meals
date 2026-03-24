@@ -34,7 +34,7 @@ public class StrategyBacktestController {
             @AuthenticationPrincipal Long userId,
             @Valid @RequestBody StrategyBacktestRequest request
     ) {
-        log.info("[StrategyBacktest] request received userId={} strategyId={} startDate={} capital={} cycle={} maxHoldings={} rangeMode={}",
+        log.debug("[StrategyBacktest] request received userId={} strategyId={} startDate={} capital={} cycle={} maxHoldings={} rangeMode={}",
                 userId,
                 request.getStrategyId(),
                 request.getStartDate(),

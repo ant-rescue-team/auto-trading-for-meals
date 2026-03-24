@@ -15,6 +15,7 @@ import { BacktestEventLog } from './BacktestResult/BacktestEventLog';
 import { BacktestCompositionPie } from './BacktestResult/BacktestCompositionPie';
 
 type ResultTab = 'overview' | 'returns' | 'composition';
+const TERMINAL_BACKTEST_STATUSES = new Set(['COMPLETED', 'FAILED']);
 
 type StrategyBacktestResultModalProps = {
   isOpen: boolean;
@@ -62,23 +63,39 @@ function StrategyBacktestResultModalContent({
 
   useEffect(() => {
     let cancelled = false;
-    void fetchStrategyBacktestOverview(backtestId)
-      .then((data) => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const loadOverview = async () => {
+      try {
+        const data = await fetchStrategyBacktestOverview(backtestId);
         if (cancelled) return;
         setOverview(data);
         setOverviewError(null);
-      })
-      .catch(() => {
+        const status = (data.status ?? '').toUpperCase();
+        if (!TERMINAL_BACKTEST_STATUSES.has(status)) {
+          timer = setTimeout(() => {
+            void loadOverview();
+          }, 2000);
+        }
+      } catch {
         if (cancelled) return;
         setOverviewError('백테스트 개요를 불러오지 못했습니다.');
-      });
+      }
+    };
+
+    void loadOverview();
     return () => {
       cancelled = true;
+      if (timer) {
+        clearTimeout(timer);
+      }
     };
   }, [backtestId]);
 
   useEffect(() => {
     if (activeTab !== 'returns' || returnsData || returnsError) return;
+    const status = (overview?.status ?? '').toUpperCase();
+    if (!TERMINAL_BACKTEST_STATUSES.has(status)) return;
 
     let cancelled = false;
     void fetchStrategyBacktestReturns(backtestId)
@@ -94,10 +111,12 @@ function StrategyBacktestResultModalContent({
     return () => {
       cancelled = true;
     };
-  }, [activeTab, backtestId, returnsData, returnsError]);
+  }, [activeTab, backtestId, returnsData, returnsError, overview?.status]);
 
   useEffect(() => {
     if (activeTab !== 'composition' || eventsData || eventsError) return;
+    const status = (overview?.status ?? '').toUpperCase();
+    if (!TERMINAL_BACKTEST_STATUSES.has(status)) return;
 
     let cancelled = false;
     void fetchStrategyBacktestEvents(backtestId)
@@ -113,9 +132,11 @@ function StrategyBacktestResultModalContent({
     return () => {
       cancelled = true;
     };
-  }, [activeTab, backtestId, eventsData, eventsError]);
+  }, [activeTab, backtestId, eventsData, eventsError, overview?.status]);
 
   const overviewLoading = !overview && !overviewError;
+  const status = (overview?.status ?? '').toUpperCase();
+  const isBacktestRunning = status !== '' && !TERMINAL_BACKTEST_STATUSES.has(status);
   const returnsLoading = activeTab === 'returns' && !returnsData && !returnsError;
   const eventsLoading = activeTab === 'composition' && !eventsData && !eventsError;
 
@@ -237,6 +258,11 @@ function StrategyBacktestResultModalContent({
             activeTab === 'returns' ? 'overflow-hidden' : 'hide-scrollbar overflow-y-auto'
           }`}
         >
+          {isBacktestRunning && (
+            <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs font-medium text-amber-700">
+              백테스트 실행 중입니다. 완료되면 결과가 자동으로 갱신됩니다.
+            </div>
+          )}
           {renderBody()}
         </div>
       </div>

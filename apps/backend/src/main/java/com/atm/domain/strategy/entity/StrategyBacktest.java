@@ -144,6 +144,10 @@ public class StrategyBacktest extends BaseTimeEntity {
         this.finishedAt = finishedAt;
     }
 
+    public void markRunning() {
+        this.status = "RUNNING";
+    }
+
     public void markCompleted(
             Double dailyAvgReturn,
             Double totalReturn,

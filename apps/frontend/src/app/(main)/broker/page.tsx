@@ -16,6 +16,7 @@ import { querySymbols } from '@/domains/market-data/api/symbolApi';
 import { useRealtimePrice } from '@/domains/market-data/hooks/useRealtimePrice';
 import { fetchStrategyWorkspace } from '@/domains/strategy/api/strategyWorkspaceApi';
 import { fetchLatestStrategyBacktestSummaries } from '@/domains/strategy/api/strategyBacktestApi';
+import { fetchStrategyBuyPriorityCatalog } from '@/domains/strategy/api/strategyBuyPriorityApi';
 import {
   type BatchBacktestParams,
   type RebalanceCycle,
@@ -195,6 +196,22 @@ const BROKER_REBALANCE_LABELS: Record<string, string> = {
   '1개월': '1개월',
 };
 
+const BROKER_UNIVERSE_MARKET_LABELS: Record<string, string> = {
+  KOSPI: '코스피',
+  KOSDAQ: '코스닥',
+  KOSPI200: '코스피200',
+};
+
+const formatUniverseMarketSummary = (markets: string[] | null | undefined): string => {
+  if (!Array.isArray(markets) || markets.length === 0) {
+    return '미선택';
+  }
+
+  return markets
+    .map((market) => BROKER_UNIVERSE_MARKET_LABELS[market] ?? market)
+    .join(', ');
+};
+
 const normalizeRebalanceCycle = (value: string | null | undefined): RebalanceCycle | null => {
   const normalized = value?.trim().toUpperCase();
   if (!normalized) {
@@ -364,10 +381,10 @@ function OrderRealtimeQuoteCells({ symbolCode }: { symbolCode: string }) {
   );
 }
 
-const isFutureScheduledOrder = (order: TradingOrderActivity) => {
+const isFutureScheduledBatchOrder = (order: TradingOrderActivity) => {
   if (
     order.status !== 'PENDING' ||
-    order.orderType !== 'OPENING_BUY' ||
+    order.dispatchMode !== 'BATCH_OPEN' ||
     !order.scheduledAt
   ) {
     return false;
@@ -376,8 +393,11 @@ const isFutureScheduledOrder = (order: TradingOrderActivity) => {
   return Number.isFinite(scheduledAtMs) && scheduledAtMs > Date.now();
 };
 
+const isExecuteNowOpeningBuyOrder = (order: TradingOrderActivity) =>
+  order.orderType === 'OPENING_BUY' && isFutureScheduledBatchOrder(order);
+
 const mapOrderStatusToLabel = (order: TradingOrderActivity): OrderRow['status'] => {
-  if (isFutureScheduledOrder(order)) return '주문예정';
+  if (isFutureScheduledBatchOrder(order)) return '주문예정';
   if (order.status === 'FILLED') return '체결완료';
   if (order.status === 'CANCELED') return '취소';
   if (order.status === 'FAILED') return '거부';
@@ -402,8 +422,12 @@ const buildOrderReason = (order: TradingOrderActivity) => {
   if (order.status === 'PENDING' && order.retryCount > 0 && order.nextRetryAt) {
     return `재시도 대기 (${order.retryCount}/${order.maxRetry}) ${formatTime(order.nextRetryAt)}`;
   }
-  if (isFutureScheduledOrder(order)) {
-    return '초기 매수(익일 시가 예정)';
+  if (order.filledQuantity > 0 && order.filledQuantity < order.quantity) {
+    return `부분체결 (${order.filledQuantity}/${order.quantity})`;
+  }
+  if (isFutureScheduledBatchOrder(order)) {
+    const typeReason = ORDER_TYPE_REASON_LABELS[order.orderType];
+    return typeReason ? `${typeReason}(익일 시가 예정)` : '익일 시가 예정 주문';
   }
   const typeReason = ORDER_TYPE_REASON_LABELS[order.orderType];
   if (typeReason) {
@@ -417,7 +441,7 @@ const toOrderRows = (orders: TradingOrderActivity[]): OrderRow[] =>
     const effectiveTime =
       order.filledAt ?? order.failedAt ?? order.sentAt ?? order.queuedAt ?? order.requestedAt;
     const canRetry = order.status === 'FAILED' && order.retryCount <= order.maxRetry;
-    const canExecuteNow = isFutureScheduledOrder(order);
+    const canExecuteNow = isExecuteNowOpeningBuyOrder(order);
 
     return {
       id: `ORD-${order.orderId}`,
@@ -499,6 +523,41 @@ function TopStatusBar({
         </button>
       )}
     </div>
+  );
+}
+
+function SidebarAccordionSection({
+  title,
+  summary,
+  defaultOpen = false,
+  children,
+}: {
+  title: string;
+  summary: string;
+  defaultOpen?: boolean;
+  children: React.ReactNode;
+}) {
+  const [isOpen, setIsOpen] = useState(defaultOpen);
+
+  return (
+    <section className="space-y-2">
+      <button
+        type="button"
+        onClick={() => setIsOpen((prev) => !prev)}
+        aria-expanded={isOpen}
+        className="flex w-full items-center justify-between rounded-xl border border-zinc-200 bg-white px-3 py-2 text-left shadow-sm transition hover:border-zinc-300"
+      >
+        <div className="min-w-0">
+          <div className="text-[10px] font-bold tracking-wider text-zinc-400 uppercase">{title}</div>
+          <div className="mt-0.5 truncate text-[11px] font-medium text-zinc-600">{summary}</div>
+        </div>
+        <ChevronDown
+          size={14}
+          className={`ml-2 flex-shrink-0 text-zinc-500 transition-transform ${isOpen ? 'rotate-180' : ''}`}
+        />
+      </button>
+      {isOpen ? children : null}
+    </section>
   );
 }
 
@@ -737,7 +796,7 @@ function IntradayFeedbackPanel({
             <div className="font-mono font-semibold text-zinc-800">{marketOpen ? untilCloseLabel : '-'}</div>
           </div>
           <div className="rounded-lg bg-zinc-50 px-3 py-2">
-            <div className="text-zinc-400">익일 매수 예정</div>
+            <div className="text-zinc-400">익일 주문 예정</div>
             <div className="font-semibold text-zinc-800">{nextDayOrderCount}건</div>
           </div>
           <div className="rounded-lg bg-zinc-50 px-3 py-2">
@@ -1024,6 +1083,7 @@ function PositionsPanel({
 // ── 주문/체결 패널 ───────────────────────────────────────────────
 function OrdersPanel({
   orders,
+  sessionStatus,
   isLoading,
   errorMessage,
   onRetry,
@@ -1036,6 +1096,7 @@ function OrdersPanel({
   onMoveToMarketData,
 }: {
   orders: OrderRow[];
+  sessionStatus: SessionStatus;
   isLoading: boolean;
   errorMessage: string | null;
   onRetry: (orderId: number) => void;
@@ -1047,10 +1108,12 @@ function OrdersPanel({
   isExecuteNowAllSubmitting: boolean;
   onMoveToMarketData: (order: OrderRow) => Promise<void>;
 }) {
+  const isPaused = sessionStatus === 'PAUSED';
   const statusStyle: Record<string, string> = {
     '주문예정': 'bg-violet-100 text-violet-700',
     '주문요청': 'bg-zinc-100 text-zinc-600',
     '접수': 'bg-sky-100 text-sky-700',
+    '일시정지': 'bg-amber-100 text-amber-700',
     '부분체결': 'bg-amber-100 text-amber-700',
     '체결완료': 'bg-emerald-100 text-emerald-700',
     '취소': 'bg-zinc-200 text-zinc-500',
@@ -1068,10 +1131,12 @@ function OrdersPanel({
           <button
             type="button"
             onClick={onExecuteNowAll}
-            disabled={isExecuteNowAllSubmitting}
+            disabled={isExecuteNowAllSubmitting || isPaused}
             className="rounded border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[10px] font-semibold text-emerald-700 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {isExecuteNowAllSubmitting
+            {isPaused
+              ? '일시정지 중'
+              : isExecuteNowAllSubmitting
               ? '일괄 요청중'
               : `주문예정 전체 시장가 매수 (${executeNowEligibleCount})`}
           </button>
@@ -1133,6 +1198,15 @@ function OrdersPanel({
             )}
             {!isLoading && !errorMessage && orders.map((order) => (
               <tr key={order.id} className="border-b border-zinc-50 transition hover:bg-zinc-50/50">
+                {(() => {
+                  const shouldShowPausedStatus = isPaused
+                    && (order.status === '주문예정' || order.status === '주문요청' || order.status === '접수');
+                  const displayStatus = shouldShowPausedStatus ? '일시정지' : order.status;
+                  const displayReason = shouldShowPausedStatus
+                    ? '세션 일시정지 (재개 시 주문 진행)'
+                    : (order.reason ?? '-');
+                  return (
+                    <>
                 <td className="px-4 py-2 font-mono text-zinc-500">{order.time}</td>
                 <td className="px-3 py-2">
                   <button
@@ -1164,17 +1238,17 @@ function OrdersPanel({
                   </>
                 )}
                 <td className="px-3 py-2 text-center">
-                  <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold whitespace-nowrap ${statusStyle[order.status] ?? ''}`}>
-                    {order.status}
+                  <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold whitespace-nowrap ${statusStyle[displayStatus] ?? ''}`}>
+                    {displayStatus}
                   </span>
                 </td>
                 <td className="px-4 py-2 text-zinc-500">
                   <div className="flex min-w-0 items-center gap-2">
                     <span
                       className="min-w-0 flex-1 truncate"
-                      title={order.reason ?? '-'}
+                      title={displayReason}
                     >
-                      {order.reason ?? '-'}
+                      {displayReason}
                     </span>
                     {order.canRetry && (
                       <button
@@ -1186,7 +1260,7 @@ function OrdersPanel({
                         {retryingOrderId === order.orderId ? '재시도중' : '재시도'}
                       </button>
                     )}
-                    {order.canExecuteNow && (
+                    {order.canExecuteNow && !isPaused && (
                       <button
                         type="button"
                         onClick={() => onExecuteNow(order.orderId)}
@@ -1198,6 +1272,9 @@ function OrdersPanel({
                     )}
                   </div>
                 </td>
+                    </>
+                  );
+                })()}
               </tr>
             ))}
           </tbody>
@@ -1368,7 +1445,10 @@ export default function BrokerPage() {
     let mounted = true;
     const loadWorkspaceStrategies = async () => {
       try {
-        const workspace = await fetchStrategyWorkspace();
+        const [workspace, buyPriorityCatalog] = await Promise.all([
+          fetchStrategyWorkspace(),
+          fetchStrategyBuyPriorityCatalog().catch(() => null),
+        ]);
         const drafts = workspace?.strategies ?? [];
         const backtestDefaults = workspace?.backtestDefaults ?? null;
         const workspaceRebalanceCycle = normalizeRebalanceCycle(backtestDefaults?.rebalanceCycle);
@@ -1381,6 +1461,9 @@ export default function BrokerPage() {
           .filter((id): id is number => typeof id === 'number');
         const latestBacktests = await fetchLatestStrategyBacktestSummaries(strategyIds);
         const latestByStrategyId = new Map(latestBacktests.map((item) => [item.strategyId, item]));
+        const priorityLabelByCode = new Map(
+          (buyPriorityCatalog?.templates ?? []).map((item) => [item.id, item.summaryName]),
+        );
         const slippageAssumption = workspace?.backtestDefaults?.slippage?.trim() || '-';
         const feeAssumption = workspace?.backtestDefaults?.fee?.trim() || '-';
 
@@ -1393,8 +1476,13 @@ export default function BrokerPage() {
           const rebalanceCycle =
             workspaceRebalanceCycle
             ?? extractRebalanceCycleFromText(draft.description);
-          const scopeLabel = draft.scope.targetMode === 'symbols' ? '종목 지정' : '유니버스';
-          const priorityLabel = draft.buyPriority.primaryCode ?? '기본 우선순위';
+          const scopeLabel = draft.scope.targetMode === 'symbols'
+            ? '종목 지정'
+            : `유니버스(${formatUniverseMarketSummary(draft.scope.universeMarkets)})`;
+          const priorityCode = draft.buyPriority.primaryCode;
+          const priorityLabel = priorityCode
+            ? (priorityLabelByCode.get(priorityCode) ?? priorityCode)
+            : '기본 우선순위';
 
           return {
             id: String(draft.id ?? draft.clientId),
@@ -1807,14 +1895,10 @@ export default function BrokerPage() {
     ? orderActivities.filter((order) => order.sessionId === activeSession.sessionId)
     : orderActivities;
 
-  const nextDayOpeningBuyOrders = scopedOrderActivities.filter(
-    (order) =>
-      order.orderType === 'OPENING_BUY'
-      && order.status === 'PENDING'
-      && Boolean(order.scheduledAt),
-  );
+  const nextDayScheduledOrders = scopedOrderActivities.filter((order) => isFutureScheduledBatchOrder(order));
+  const nextDayOpeningBuyOrders = scopedOrderActivities.filter((order) => isExecuteNowOpeningBuyOrder(order));
   const executeNowEligibleCount = nextDayOpeningBuyOrders.length;
-  const nextDayOrderCount = nextDayOpeningBuyOrders.length;
+  const nextDayOrderCount = nextDayScheduledOrders.length;
 
   const untilCloseLabel = (() => {
     const now = new Date(nowMs);
@@ -1876,6 +1960,27 @@ export default function BrokerPage() {
     const reason = latestFailed.failReason ?? latestFailed.lastErrorCode ?? '주문 실패';
     return `${reason} (${formatTime(latestFailed.failedAt ?? latestFailed.requestedAt)})`;
   })();
+
+  const sessionStatusSummaryLabel: Record<SessionStatus, string> = {
+    IDLE: '대기',
+    RUNNING: '운용 중',
+    PAUSED: '일시정지',
+    STOPPED: '중지됨',
+  };
+
+  const orderableCashNumber = toNumber(currentConnection.balance);
+  const hasOrderableCash = orderableCashNumber != null && orderableCashNumber >= 0;
+  const preflightPassedCount = [
+    isCurrentModeConnected,
+    Boolean(selectedStrategyName),
+    hasOrderableCash,
+    currentConnection.marketOpen,
+  ].filter(Boolean).length;
+
+  const preflightSummary = `${preflightPassedCount}/4 통과 · ${hasOrderableCash ? `${fmt(Math.floor(orderableCashNumber))}원` : '현금 조회 필요'}`;
+  const marketStatusSummary = currentConnection.marketStatus?.trim() || (currentConnection.marketOpen ? '개장 중' : '휴장');
+  const intradaySummary = `${marketStatusSummary} · 익일 주문 ${nextDayOrderCount}건`;
+  const sessionSummary = `${sessionStatusSummaryLabel[sessionStatus]} · ${lastError ? '오류 있음' : '오류 없음'}`;
 
   const auditEntries: AuditEntry[] = (() => {
     const userLabel = authUser?.nickname?.trim() || (authUser?.id ? `user#${authUser.id}` : '현재 사용자');
@@ -1963,6 +2068,7 @@ export default function BrokerPage() {
           {/* ⑧ 주문/체결 패널 */}
           <OrdersPanel
             orders={orders}
+            sessionStatus={sessionStatus}
             isLoading={isCurrentModeConnected && ordersLoading}
             errorMessage={isCurrentModeConnected ? ordersError : null}
             onRetry={handleRetryOrder}
@@ -1988,27 +2094,7 @@ export default function BrokerPage() {
             onSelect={setSelectedStrategy}
           />
 
-          {/* ③ Pre-flight */}
-          <PreflightChecklist
-            isConnected={isCurrentModeConnected}
-            strategyName={selectedStrategyName}
-            orderableCash={currentConnection.balance}
-            marketOpen={currentConnection.marketOpen}
-            marketStatus={currentConnection.marketStatus}
-          />
-
-          <IntradayFeedbackPanel
-            sessionStatus={sessionStatus}
-            marketOpen={currentConnection.marketOpen}
-            marketStatus={currentConnection.marketStatus}
-            untilCloseLabel={untilCloseLabel}
-            nextDayOrderCount={nextDayOrderCount}
-            rebalanceCycleLabel={effectiveRebalanceCycleLabel}
-            feeAssumption={selectedStrategyInfo?.feeAssumption ?? '0.1%'}
-            slippageAssumption={selectedStrategyInfo?.slippageAssumption ?? '0.05%'}
-          />
-
-          {/* ④ 실행 제어 */}
+          {/* ③ 실행 제어 */}
           <ExecutionControls
             status={sessionStatus}
             hasStrategy={Boolean(selectedStrategy)}
@@ -2021,14 +2107,49 @@ export default function BrokerPage() {
             onStop={handleStopTrading}
           />
 
+          {/* ④ Pre-flight */}
+          <SidebarAccordionSection
+            title="Pre-flight"
+            summary={preflightSummary}
+          >
+            <PreflightChecklist
+              isConnected={isCurrentModeConnected}
+              strategyName={selectedStrategyName}
+              orderableCash={currentConnection.balance}
+              marketOpen={currentConnection.marketOpen}
+              marketStatus={currentConnection.marketStatus}
+            />
+          </SidebarAccordionSection>
+
+          <SidebarAccordionSection
+            title="장중 실행 안내"
+            summary={intradaySummary}
+          >
+            <IntradayFeedbackPanel
+              sessionStatus={sessionStatus}
+              marketOpen={currentConnection.marketOpen}
+              marketStatus={currentConnection.marketStatus}
+              untilCloseLabel={untilCloseLabel}
+              nextDayOrderCount={nextDayOrderCount}
+              rebalanceCycleLabel={effectiveRebalanceCycleLabel}
+              feeAssumption={selectedStrategyInfo?.feeAssumption ?? '0.1%'}
+              slippageAssumption={selectedStrategyInfo?.slippageAssumption ?? '0.05%'}
+            />
+          </SidebarAccordionSection>
+
           {/* ⑤ 세션 상태 */}
-          <SessionStatusPanel
-            status={sessionStatus}
-            startedAt={activeSession?.startedAt ?? null}
-            lastRebalanceAt={lastRebalanceAt}
-            nextRebalanceAt={nextRebalanceAt}
-            lastError={lastError}
-          />
+          <SidebarAccordionSection
+            title="세션 상태"
+            summary={sessionSummary}
+          >
+            <SessionStatusPanel
+              status={sessionStatus}
+              startedAt={activeSession?.startedAt ?? null}
+              lastRebalanceAt={lastRebalanceAt}
+              nextRebalanceAt={nextRebalanceAt}
+              lastError={lastError}
+            />
+          </SidebarAccordionSection>
         </aside>
       </div>
 

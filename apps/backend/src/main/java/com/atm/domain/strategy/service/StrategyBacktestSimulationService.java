@@ -85,10 +85,10 @@ public class StrategyBacktestSimulationService {
         List<StrategySelectionService.CandidateSelection> initialRanked =
                 strategyRebalancePlanner.rankCandidatesForInitialRebalance(draft, tradingDates.get(0), rebalanceCandidateLimit, Set.of());
         if (initialRanked.isEmpty()) {
-            log.info("[StrategyBacktest][INIT] no initial ranked candidates, start with cash strategyId={} backtestId={} startDate={} primaryPriority={}",
+            log.debug("[StrategyBacktest][INIT] no initial ranked candidates, start with cash strategyId={} backtestId={} startDate={} primaryPriority={}",
                     draft.getId(), backtest.getPublicId(), tradingDates.get(0), draft.getPrimaryBuyPriorityCode());
         } else {
-            log.info("[StrategyBacktest][INIT] ranked candidates backtestId={} date={} count={} topCodes={}",
+            log.debug("[StrategyBacktest][INIT] ranked candidates backtestId={} date={} count={} topCodes={}",
                     backtest.getPublicId(),
                     tradingDates.get(0),
                     initialRanked.size(),
@@ -224,10 +224,10 @@ public class StrategyBacktestSimulationService {
                 sizingConfigs != null ? sizingConfigs.sectorMaxHoldings() : null
         );
         Set<Long> targetIds = selected.stream().map(item -> item.symbol().getId()).collect(Collectors.toCollection(LinkedHashSet::new));
-        log.info("[StrategyBacktest] rebalance backtestId={} date={} targetCount={} holdingsBefore={} cashBefore={}",
+        log.debug("[StrategyBacktest] rebalance backtestId={} date={} targetCount={} holdingsBefore={} cashBefore={}",
                 backtest.getPublicId(), date, targetIds.size(), portfolio.holdings.size(), Math.round(portfolio.cash));
         if (isInitialRebalance) {
-            log.info("[StrategyBacktest][INIT] after sector/max-holdings selection backtestId={} date={} ranked={} selected={} maxHoldings={}",
+            log.debug("[StrategyBacktest][INIT] after sector/max-holdings selection backtestId={} date={} ranked={} selected={} maxHoldings={}",
                     backtest.getPublicId(),
                     date,
                     ranked.size(),
@@ -360,7 +360,7 @@ public class StrategyBacktestSimulationService {
         }
 
         if (isInitialRebalance) {
-            log.info("[StrategyBacktest][INIT] buy execution summary backtestId={} date={} selected={} executedBuys={} newEntries={} entryCap={} skipNoTarget={} skipNoClose={} skipNoDeficit={} skipByEntryCap={} skipQtyDeficit={} skipQtyCash={} cashAfter={}",
+            log.debug("[StrategyBacktest][INIT] buy execution summary backtestId={} date={} selected={} executedBuys={} newEntries={} entryCap={} skipNoTarget={} skipNoClose={} skipNoDeficit={} skipByEntryCap={} skipQtyDeficit={} skipQtyCash={} cashAfter={}",
                     backtest.getPublicId(),
                     date,
                     selected.size(),
@@ -376,7 +376,7 @@ public class StrategyBacktestSimulationService {
                     Math.round(portfolio.cash));
         }
 
-        log.info("[StrategyBacktest] rebalance applied backtestId={} date={} holdingsAfter={} cashAfter={} selected={}",
+        log.debug("[StrategyBacktest] rebalance applied backtestId={} date={} holdingsAfter={} cashAfter={} selected={}",
                 backtest.getPublicId(),
                 date,
                 portfolio.holdings.size(),
@@ -427,7 +427,7 @@ public class StrategyBacktestSimulationService {
                     tradedSymbols,
                     candleCache
             );
-            log.info("[StrategyBacktest] exit triggered backtestId={} date={} symbolId={} code={} eventType={} detail={}",
+            log.debug("[StrategyBacktest] exit triggered backtestId={} date={} symbolId={} code={} eventType={} detail={}",
                     backtest.getPublicId(),
                     date,
                     symbolId,

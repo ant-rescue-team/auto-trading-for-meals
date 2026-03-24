@@ -296,8 +296,18 @@ public class BrokerService {
     }
 
     /** 사용자별 KIS 호출 토큰 버킷을 소비한다. */
+    public void acquireApiRatePermit(Long userId, TradingMode tradingMode) {
+        rateLimiter.acquire(userId, tradingMode);
+    }
+
+    /** 문자열 모드용 오버로드. */
+    public void acquireApiRatePermit(Long userId, String tradingMode) {
+        acquireApiRatePermit(userId, parseTradingMode(tradingMode));
+    }
+
+    /** 하위호환용 오버로드 (mode 미지정 시 LIVE 기본값). */
     public void acquireApiRatePermit(Long userId) {
-        rateLimiter.acquire(userId);
+        acquireApiRatePermit(userId, TradingMode.LIVE);
     }
 
     /** 예수금(매수가능금액) 조회. */
@@ -334,7 +344,7 @@ public class BrokerService {
                 return new BrokerAccountBalanceResponse(doubleChecked);
             }
 
-            KisPsblOrderResponse resp = requestInquirePsblOrder(userId, ctx, trId);
+            KisPsblOrderResponse resp = requestInquirePsblOrder(userId, ctx, trId, mode);
 
             if (resp != null && resp.output() != null && resp.output().orderAvailableCash() != null) {
                 cacheBalance(cacheKey, resp.output().orderAvailableCash());
@@ -350,7 +360,7 @@ public class BrokerService {
                     log.warn("[BrokerBalance] token expired on inquire-psbl-order. refreshing token and retrying - userId={}, mode={}",
                             userId, mode);
                     KisApiContext refreshedCtx = buildContextWithForcedTokenRefresh(userId, mode);
-                    KisPsblOrderResponse retryResp = requestInquirePsblOrder(userId, refreshedCtx, trId);
+                    KisPsblOrderResponse retryResp = requestInquirePsblOrder(userId, refreshedCtx, trId, mode);
                     if (retryResp != null && retryResp.output() != null && retryResp.output().orderAvailableCash() != null) {
                         cacheBalance(cacheKey, retryResp.output().orderAvailableCash());
                         return new BrokerAccountBalanceResponse(retryResp.output().orderAvailableCash());
@@ -433,6 +443,35 @@ public class BrokerService {
      */
     @Transactional
     public List<BrokerHoldingResponse> getHoldings(Long userId, TradingMode tradingMode) {
+        return getHoldingsInternal(userId, tradingMode, true);
+    }
+
+    /**
+     * 강제청산 용 보유 종목 조회.
+     * <p>
+     * 주문 수량 확보가 목적이므로 종목별 현재가 재조회는 생략한다.
+     * (초당 제한(EGW00201) 방지를 위해 output1 기준 값 사용)
+     */
+    @Transactional
+    public List<BrokerHoldingResponse> getHoldingsForLiquidation(Long userId, TradingMode tradingMode) {
+        return getHoldingsInternal(userId, tradingMode, false);
+    }
+
+    @Transactional
+    public List<BrokerHoldingResponse> getHoldings(Long userId, String tradingMode) {
+        return getHoldings(userId, parseTradingMode(tradingMode));
+    }
+
+    @Transactional
+    public List<BrokerHoldingResponse> getHoldingsForLiquidation(Long userId, String tradingMode) {
+        return getHoldingsForLiquidation(userId, parseTradingMode(tradingMode));
+    }
+
+    private List<BrokerHoldingResponse> getHoldingsInternal(
+            Long userId,
+            TradingMode tradingMode,
+            boolean refreshCurrentPrice
+    ) {
         TradingMode mode = tradingMode;
         KisApiContext ctx = buildContext(userId, mode);
 
@@ -448,12 +487,18 @@ public class BrokerService {
                         long holdingQty = parseLong(item.holdingQty());
                         double avgBuyPrice = parseDouble(item.avgBuyPrice());
                         long fallbackCurrentPrice = parseLong(item.currentPrice());
-                        long currentPrice = resolveCurrentPriceWithCache(
-                                userId,
-                                ctx,
-                                nvl(item.symbolCode()),
-                                fallbackCurrentPrice
-                        );
+                        long currentPrice = refreshCurrentPrice
+                                ? resolveCurrentPriceWithCache(
+                                        userId,
+                                        ctx,
+                                        mode,
+                                        nvl(item.symbolCode()),
+                                        fallbackCurrentPrice
+                                )
+                                : fallbackCurrentPrice;
+                        if (currentPrice <= 0L && avgBuyPrice > 0) {
+                            currentPrice = Math.max(0L, Math.round(avgBuyPrice));
+                        }
                         double pnlRate = avgBuyPrice > 0
                                 ? (currentPrice - avgBuyPrice) / avgBuyPrice * 100.0
                                 : parseDouble(item.pnlRate());
@@ -477,11 +522,6 @@ public class BrokerService {
         }
     }
 
-    @Transactional
-    public List<BrokerHoldingResponse> getHoldings(Long userId, String tradingMode) {
-        return getHoldings(userId, parseTradingMode(tradingMode));
-    }
-
     /**
      * 최근 거래 내역 조회.
      * KIS inquire-daily-ccld output1 기반. 미체결(수량 0) 항목은 제외한다.
@@ -501,7 +541,7 @@ public class BrokerService {
         final String endStr   = endDate.format(fmt);
 
         try {
-            rateLimiter.acquire(userId);
+            rateLimiter.acquire(userId, mode);
             KisCcldResponse resp = restClient.get()
                     .uri(uriBuilder -> uriBuilder
                             .scheme("https").host(ctx.host()).port(ctx.port())
@@ -610,7 +650,7 @@ public class BrokerService {
     private KisBalanceResponse callInquireBalance(Long userId, KisApiContext ctx, TradingMode mode, boolean retriedAfterRefresh) {
         String trId = KisTrId.of(KisTrId.INQUIRE_BALANCE_PAPER, KisTrId.INQUIRE_BALANCE_LIVE, mode.name());
         try {
-            KisBalanceResponse resp = requestInquireBalance(userId, ctx, trId);
+            KisBalanceResponse resp = requestInquireBalance(userId, ctx, trId, mode);
             return resp != null ? resp : new KisBalanceResponse(Collections.emptyList(), Collections.emptyList());
         } catch (RestClientResponseException e) {
             if (!retriedAfterRefresh && isTokenExpiredError(e)) {
@@ -623,8 +663,8 @@ public class BrokerService {
         }
     }
 
-    private KisBalanceResponse requestInquireBalance(Long userId, KisApiContext ctx, String trId) {
-        rateLimiter.acquire(userId);
+    private KisBalanceResponse requestInquireBalance(Long userId, KisApiContext ctx, String trId, TradingMode mode) {
+        rateLimiter.acquire(userId, mode);
 
         return restClient.get()
                 .uri(uriBuilder -> uriBuilder
@@ -650,8 +690,8 @@ public class BrokerService {
                 .body(KisBalanceResponse.class);
     }
 
-    private KisPsblOrderResponse requestInquirePsblOrder(Long userId, KisApiContext ctx, String trId) {
-        rateLimiter.acquire(userId);
+    private KisPsblOrderResponse requestInquirePsblOrder(Long userId, KisApiContext ctx, String trId, TradingMode mode) {
+        rateLimiter.acquire(userId, mode);
 
         return restClient.get()
                 .uri(uriBuilder -> uriBuilder
@@ -711,6 +751,7 @@ public class BrokerService {
     private long resolveCurrentPriceWithCache(
             Long userId,
             KisApiContext ctx,
+            TradingMode mode,
             String symbolCode,
             long fallbackPrice
     ) {
@@ -741,7 +782,7 @@ public class BrokerService {
                         }
                     }
 
-                    Long fetched = fetchCurrentPriceFromKis(userId, ctx, normalized);
+                    Long fetched = fetchCurrentPriceFromKis(userId, ctx, mode, normalized);
                     if (fetched != null && fetched > 0) {
                         long ttlMs = QUOTE_CACHE_TTL_MS + ThreadLocalRandom.current().nextLong(QUOTE_CACHE_JITTER_MS + 1);
                         stringRedisTemplate.opsForValue().set(quoteKey, String.valueOf(fetched), ttlMs, TimeUnit.MILLISECONDS);
@@ -770,9 +811,9 @@ public class BrokerService {
         return fallbackPrice;
     }
 
-    private Long fetchCurrentPriceFromKis(Long userId, KisApiContext ctx, String symbolCode) {
+    private Long fetchCurrentPriceFromKis(Long userId, KisApiContext ctx, TradingMode mode, String symbolCode) {
         try {
-            rateLimiter.acquire(userId);
+            rateLimiter.acquire(userId, mode);
             KisCurrentPriceResponse response = restClient.get()
                     .uri(uriBuilder -> uriBuilder
                             .scheme("https")
@@ -1142,7 +1183,7 @@ public class BrokerService {
 
         try {
             String token = getKisToken(brokerKey, mode);
-            rateLimiter.acquire(userId);
+            rateLimiter.acquire(userId, mode);
             KisHolidayResponse response = restClient.get()
                     .uri(uriBuilder -> uriBuilder
                             .scheme("https")

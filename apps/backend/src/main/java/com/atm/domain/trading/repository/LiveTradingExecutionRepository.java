@@ -4,6 +4,7 @@ import com.atm.domain.trading.entity.LiveTradingExecution;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 
 public interface LiveTradingExecutionRepository extends JpaRepository<LiveTradingExecution, Long> {
@@ -21,6 +22,13 @@ public interface LiveTradingExecutionRepository extends JpaRepository<LiveTradin
             Long userId,
             String tradingMode,
             Pageable pageable
+    );
+
+    List<LiveTradingExecution> findByUserIdAndTradingModeAndExecutedAtBetween(
+            Long userId,
+            String tradingMode,
+            OffsetDateTime start,
+            OffsetDateTime end
     );
 
     List<LiveTradingExecution> findByUserIdAndOrderNoIn(Long userId, List<String> orderNos);

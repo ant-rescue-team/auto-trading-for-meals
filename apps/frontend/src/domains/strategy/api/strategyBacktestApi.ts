@@ -21,6 +21,9 @@ export type StrategyBacktestRequestResult = {
 };
 
 export type StrategyBacktestOverviewResult = {
+  status: string;
+  requestedAt: string | null;
+  finishedAt: string | null;
   summary: {
     dailyAvgReturn: number;
     totalReturn: number;

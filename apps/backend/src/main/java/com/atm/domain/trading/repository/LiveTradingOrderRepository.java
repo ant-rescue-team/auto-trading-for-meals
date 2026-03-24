@@ -43,6 +43,12 @@ public interface LiveTradingOrderRepository extends JpaRepository<LiveTradingOrd
             List<String> statuses
     );
 
+    List<LiveTradingOrder> findBySessionIdAndDispatchModeAndStatusIn(
+            Long sessionId,
+            String dispatchMode,
+            List<String> statuses
+    );
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             select o

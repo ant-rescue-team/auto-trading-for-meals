@@ -220,7 +220,40 @@ public class LiveTradingService {
             throw new BusinessException(TradingErrorCode.INVALID_STOP_TYPE);
         }
 
-        LiveTradingSession session = getActiveSessionOrThrow(userId, mode);
+        LiveTradingSession session = sessionRepository
+                .findFirstByUserIdAndTradingModeAndStatusIn(userId, mode, ACTIVE_STATUSES)
+                .orElse(null);
+
+        if (session == null) {
+            if (!"MARKET".equals(type)) {
+                throw new BusinessException(TradingErrorCode.SESSION_NOT_FOUND);
+            }
+            LiveTradingSession fallbackSession = sessionRepository
+                    .findFirstByUserIdAndTradingModeOrderByUpdatedAtDesc(userId, mode)
+                    .orElseThrow(() -> new BusinessException(TradingErrorCode.SESSION_NOT_FOUND));
+
+            tradingAuditLogService.record(
+                    userId,
+                    fallbackSession.getId(),
+                    fallbackSession.getStrategyId(),
+                    fallbackSession.getTradingMode(),
+                    LiveTradingAuditLog.ACTION_STOP,
+                    "활성 세션 없음 - 보유분 MARKET 즉시청산 실행"
+            );
+
+            eventPublisher.publishEvent(new LiveTradingStopEvent(
+                    userId,
+                    fallbackSession.getId(),
+                    fallbackSession.getStrategyId(),
+                    fallbackSession.getTradingMode(),
+                    type
+            ));
+
+            log.info("[Trading] 활성 세션 없이 MARKET 즉시청산 실행 - userId={}, mode={}, fallbackSessionId={}",
+                    userId, mode, fallbackSession.getId());
+            return TradingSessionResponse.from(fallbackSession);
+        }
+
         session.stop(type);
 
         tradingAuditLogService.record(
@@ -288,10 +321,10 @@ public class LiveTradingService {
     private void refreshOpeningPlanSafely(Long userId, LiveTradingSession session) {
         try {
             int enqueuedCount = openingPlanService.refreshOpeningBuyPlan(userId, session);
-            log.info("[Trading] 익일 매수 주문안 갱신 - userId={}, sessionId={}, enqueued={}",
+            log.info("[Trading] 익일 주문안 갱신 - userId={}, sessionId={}, enqueued={}",
                     userId, session.getId(), enqueuedCount);
         } catch (Exception e) {
-            log.warn("[Trading] 익일 매수 주문안 갱신 실패 - userId={}, sessionId={}, message={}",
+            log.warn("[Trading] 익일 주문안 갱신 실패 - userId={}, sessionId={}, message={}",
                     userId, session != null ? session.getId() : null, e.getMessage(), e);
         }
     }

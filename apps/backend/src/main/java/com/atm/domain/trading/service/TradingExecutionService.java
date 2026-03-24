@@ -2,6 +2,7 @@ package com.atm.domain.trading.service;
 
 import com.atm.domain.broker.dto.response.BrokerHoldingResponse;
 import com.atm.domain.broker.service.BrokerService;
+import com.atm.domain.trading.entity.LiveTradingAuditLog;
 import com.atm.domain.trading.event.LiveTradingStopEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -10,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -26,6 +28,7 @@ public class TradingExecutionService {
 
     private final BrokerService brokerService;
     private final LiveTradingOrderQueueService orderQueueService;
+    private final TradingAuditLogService tradingAuditLogService;
 
     /**
      * 자동매매 중단 이벤트 수신 → stopType에 따라 KIS 주문 실행.
@@ -55,18 +58,28 @@ public class TradingExecutionService {
                     "세션 중단(MARKET)으로 미전송 주문 취소"
             );
 
-            List<BrokerHoldingResponse> holdings = brokerService.getHoldings(event.userId(), event.tradingMode());
+            List<BrokerHoldingResponse> holdings = brokerService.getHoldingsForLiquidation(event.userId(), event.tradingMode());
             if (holdings.isEmpty()) {
                 log.info("[Execution] MARKET 청산 대상 없음 - userId={}, strategyId={}, canceled={}",
                         event.userId(), event.strategyId(), canceledCount);
+                tradingAuditLogService.record(
+                        event.userId(),
+                        event.sessionId(),
+                        event.strategyId(),
+                        event.tradingMode(),
+                        LiveTradingAuditLog.ACTION_STOP,
+                        "MARKET 즉시청산 대상 없음 (취소 주문 " + canceledCount + "건)"
+                );
                 return;
             }
 
             long enqueuedCount = 0;
+            List<String> enqueuedSymbols = new ArrayList<>();
             for (BrokerHoldingResponse holding : holdings) {
                 if (holding.holdingQty() <= 0) {
                     continue;
                 }
+
                 orderQueueService.enqueueForceLiquidation(
                         event.sessionId(),
                         event.userId(),
@@ -74,17 +87,37 @@ public class TradingExecutionService {
                         event.tradingMode(),
                         null,
                         holding.symbolCode(),
-                        holding.symbolName(),
+                        resolveSymbolName(holding.symbolName(), holding.symbolCode()),
                         holding.holdingQty()
                 );
                 enqueuedCount++;
+                enqueuedSymbols.add(holding.symbolCode());
             }
 
-            log.info("[Execution] MARKET 강제청산 주문 큐 적재 완료 - sessionId={}, count={}",
-                    event.sessionId(), enqueuedCount);
+            String symbolSummary = enqueuedSymbols.isEmpty()
+                    ? "-"
+                    : String.join(",", enqueuedSymbols);
+            log.info("[Execution] MARKET 즉시청산 주문 생성 완료 - sessionId={}, canceled={}, enqueued={}, symbols={}",
+                    event.sessionId(), canceledCount, enqueuedCount, symbolSummary);
+            tradingAuditLogService.record(
+                    event.userId(),
+                    event.sessionId(),
+                    event.strategyId(),
+                    event.tradingMode(),
+                    LiveTradingAuditLog.ACTION_STOP,
+                    "MARKET 즉시청산 주문 생성 " + enqueuedCount + "건 (취소 주문 " + canceledCount + "건)"
+            );
         } catch (Exception e) {
-            log.error("[Execution] MARKET 강제청산 큐 적재 실패 - sessionId={}, message={}",
+            log.error("[Execution] MARKET 즉시청산 처리 실패 - sessionId={}, message={}",
                     event.sessionId(), e.getMessage(), e);
+            tradingAuditLogService.record(
+                    event.userId(),
+                    event.sessionId(),
+                    event.strategyId(),
+                    event.tradingMode(),
+                    LiveTradingAuditLog.ACTION_STOP,
+                    "MARKET 즉시청산 처리 실패: " + trimReason(e.getMessage())
+            );
         }
     }
 
@@ -98,5 +131,19 @@ public class TradingExecutionService {
         );
         log.info("[Execution] KEEP 중단 처리 완료 - sessionId={}, canceled={}",
                 event.sessionId(), canceledCount);
+    }
+
+    private String resolveSymbolName(String symbolName, String fallbackCode) {
+        if (symbolName == null || symbolName.isBlank()) {
+            return fallbackCode;
+        }
+        return symbolName.trim();
+    }
+
+    private String trimReason(String reason) {
+        if (reason == null || reason.isBlank()) {
+            return "알 수 없는 오류";
+        }
+        return reason.length() > 300 ? reason.substring(0, 300) : reason;
     }
 }

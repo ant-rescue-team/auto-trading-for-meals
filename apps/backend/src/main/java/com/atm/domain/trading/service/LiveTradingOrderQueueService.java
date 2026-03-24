@@ -77,6 +77,72 @@ public class LiveTradingOrderQueueService {
     }
 
     @Transactional
+    public LiveTradingOrder enqueueRebalanceBuy(
+            Long sessionId,
+            Long userId,
+            Long strategyId,
+            String tradingMode,
+            Long symbolId,
+            String symbolCode,
+            String symbolName,
+            long quantity,
+            OffsetDateTime scheduledAt
+    ) {
+        LiveTradingOrder order = LiveTradingOrder.create(
+                sessionId,
+                userId,
+                strategyId,
+                tradingMode,
+                symbolId,
+                symbolCode,
+                symbolName,
+                LiveTradingOrder.SIDE_BUY,
+                quantity,
+                LiveTradingOrder.TYPE_REBALANCE_BUY,
+                LiveTradingOrder.DISPATCH_BATCH_OPEN,
+                120,
+                scheduledAt
+        );
+        LiveTradingOrder saved = liveTradingOrderRepository.save(order);
+        log.info("[OrderQueue] rebalance buy enqueued - orderId={}, userId={}, symbol={}",
+                saved.getId(), userId, symbolCode);
+        return saved;
+    }
+
+    @Transactional
+    public LiveTradingOrder enqueueRebalanceSell(
+            Long sessionId,
+            Long userId,
+            Long strategyId,
+            String tradingMode,
+            Long symbolId,
+            String symbolCode,
+            String symbolName,
+            long quantity,
+            OffsetDateTime scheduledAt
+    ) {
+        LiveTradingOrder order = LiveTradingOrder.create(
+                sessionId,
+                userId,
+                strategyId,
+                tradingMode,
+                symbolId,
+                symbolCode,
+                symbolName,
+                LiveTradingOrder.SIDE_SELL,
+                quantity,
+                LiveTradingOrder.TYPE_REBALANCE_SELL,
+                LiveTradingOrder.DISPATCH_BATCH_OPEN,
+                220,
+                scheduledAt
+        );
+        LiveTradingOrder saved = liveTradingOrderRepository.save(order);
+        log.info("[OrderQueue] rebalance sell enqueued - orderId={}, userId={}, symbol={}",
+                saved.getId(), userId, symbolCode);
+        return saved;
+    }
+
+    @Transactional
     public LiveTradingOrder enqueueStopLoss(
             Long sessionId,
             Long userId,
@@ -173,6 +239,20 @@ public class LiveTradingOrderQueueService {
         LiveTradingOrder order = liveTradingOrderRepository.findById(orderId)
                 .orElseThrow(() -> new BusinessException(TradingErrorCode.ORDER_NOT_FOUND));
 
+        if (LiveTradingOrder.TYPE_FORCE_LIQUIDATION.equalsIgnoreCase(order.getOrderType())) {
+            OffsetDateTime retryAt = OffsetDateTime.now().plusSeconds(
+                    computeForceLiquidationRetryDelaySeconds(order, errorCode)
+            );
+            order.markDispatchDeferred(errorCode, reason, retryAt);
+            log.warn("[OrderQueue] force-liquidation dispatch deferred - orderId={}, retry={}/{}, retryAt={}, reason={}",
+                    order.getId(),
+                    order.getRetryCount(),
+                    order.getMaxRetry(),
+                    order.getNextRetryAt(),
+                    reason);
+            return;
+        }
+
         OffsetDateTime retryAt = order.canRetry()
                 ? OffsetDateTime.now().plusSeconds(computeRetryDelaySeconds(order, errorCode))
                 : null;
@@ -223,6 +303,23 @@ public class LiveTradingOrderQueueService {
 
         candidates.forEach(order -> order.cancel(reason));
         log.info("[OrderQueue] session opening-buy orders canceled - sessionId={}, count={}, reason={}",
+                sessionId, candidates.size(), reason);
+        return candidates.size();
+    }
+
+    @Transactional
+    public int cancelPendingBatchOpenOrdersBySession(Long sessionId, String reason) {
+        List<LiveTradingOrder> candidates = liveTradingOrderRepository.findBySessionIdAndDispatchModeAndStatusIn(
+                sessionId,
+                LiveTradingOrder.DISPATCH_BATCH_OPEN,
+                List.of(LiveTradingOrder.STATUS_PENDING, LiveTradingOrder.STATUS_QUEUED)
+        );
+        if (candidates.isEmpty()) {
+            return 0;
+        }
+
+        candidates.forEach(order -> order.cancel(reason));
+        log.info("[OrderQueue] session batch-open orders canceled - sessionId={}, count={}, reason={}",
                 sessionId, candidates.size(), reason);
         return candidates.size();
     }
@@ -321,6 +418,20 @@ public class LiveTradingOrderQueueService {
         }
         long delay = 5L * (1L << Math.min(6, retryCount));
         return Math.min(300L, delay);
+    }
+
+    private long computeForceLiquidationRetryDelaySeconds(LiveTradingOrder order, String errorCode) {
+        int retryCount = order.getRetryCount() == null ? 0 : order.getRetryCount();
+        if (isGatewayRoutingError(errorCode)) {
+            long delay = 3L * (1L << Math.min(4, retryCount)); // 3,6,12,24,48...
+            return Math.min(90L, delay);
+        }
+        if (isTransientGatewayError(errorCode)) {
+            long delay = 1L << Math.min(5, retryCount); // 1,2,4,8,16,32
+            return Math.min(60L, delay);
+        }
+        long delay = 5L * (1L << Math.min(5, retryCount)); // 5,10,20,40,80,160
+        return Math.min(120L, delay);
     }
 
     private boolean isTransientGatewayError(String errorCode) {

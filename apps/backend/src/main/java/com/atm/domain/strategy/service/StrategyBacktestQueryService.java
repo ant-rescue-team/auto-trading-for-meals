@@ -39,6 +39,9 @@ public class StrategyBacktestQueryService {
     public StrategyBacktestOverviewResponse getOverview(String backtestId) {
         StrategyBacktest backtest = getBacktest(backtestId);
         return StrategyBacktestOverviewResponse.builder()
+                .status(backtest.getStatus())
+                .requestedAt(backtest.getRequestedAt() != null ? backtest.getRequestedAt().toString() : null)
+                .finishedAt(backtest.getFinishedAt() != null ? backtest.getFinishedAt().toString() : null)
                 .summary(StrategyBacktestOverviewResponse.Summary.builder()
                         .dailyAvgReturn(orZero(backtest.getDailyAvgReturn()))
                         .totalReturn(orZero(backtest.getTotalReturn()))

@@ -2,6 +2,7 @@ package com.atm.domain.trading.service;
 
 import com.atm.domain.broker.dto.response.BrokerTradeResponse;
 import com.atm.domain.broker.service.BrokerService;
+import com.atm.domain.trading.entity.LiveTradingAuditLog;
 import com.atm.domain.trading.entity.LiveTradingExecution;
 import com.atm.domain.trading.entity.LiveTradingOrder;
 import com.atm.domain.trading.repository.LiveTradingExecutionRepository;
@@ -17,7 +18,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -37,6 +37,7 @@ public class LiveTradingOrderFillSyncService {
     private final LiveTradingExecutionRepository executionRepository;
     private final LiveTradingOrderQueueService orderQueueService;
     private final BrokerService brokerService;
+    private final TradingAuditLogService tradingAuditLogService;
 
     @Scheduled(fixedDelayString = "${trading.order-fill-sync.delay-ms:3000}")
     public void syncFilledOrders() {
@@ -98,12 +99,14 @@ public class LiveTradingOrderFillSyncService {
                         (existing, ignored) -> existing
                 ));
 
-        Set<String> existingExecutionOrderNos = executionRepository
+        Map<String, Long> existingFilledQtyByOrderNo = executionRepository
                 .findByUserIdAndOrderNoIn(key.userId(), orderNos)
                 .stream()
-                .map(LiveTradingExecution::getOrderNo)
-                .filter(this::isNotBlank)
-                .collect(Collectors.toSet());
+                .filter(execution -> isNotBlank(execution.getOrderNo()))
+                .collect(Collectors.groupingBy(
+                        LiveTradingExecution::getOrderNo,
+                        Collectors.summingLong(LiveTradingExecution::getQuantity)
+                ));
 
         List<Long> filledOrderIds = new ArrayList<>();
 
@@ -118,32 +121,44 @@ public class LiveTradingOrderFillSyncService {
                 continue;
             }
 
-            if (trade.quantity() < order.getQuantity()) {
+            long totalFilledQty = Math.min(order.getQuantity(), Math.max(0L, trade.quantity()));
+            if (totalFilledQty <= 0L) {
                 continue;
             }
 
-            orderQueueService.markFilled(order.getId());
-            filledOrderIds.add(order.getId());
+            long existingFilledQty = existingFilledQtyByOrderNo.getOrDefault(orderNo, 0L);
+            long deltaFilledQty = totalFilledQty - existingFilledQty;
 
-            if (!existingExecutionOrderNos.contains(orderNo)) {
-                long executedQty = Math.min(order.getQuantity(), trade.quantity());
-                if (executedQty > 0) {
-                    LiveTradingExecution execution = LiveTradingExecution.builder()
-                            .sessionId(order.getSessionId())
-                            .userId(order.getUserId())
-                            .strategyId(order.getStrategyId())
-                            .tradingMode(order.getTradingMode())
-                            .symbolCode(order.getSymbolCode())
-                            .symbolName(order.getSymbolName())
-                            .side(order.getSide())
-                            .quantity(executedQty)
-                            .price(trade.price())
-                            .pnlRate(trade.pnlRate())
-                            .orderNo(orderNo)
-                            .build();
-                    executionRepository.save(execution);
-                    existingExecutionOrderNos.add(orderNo);
+            if (deltaFilledQty > 0) {
+                LiveTradingExecution execution = LiveTradingExecution.builder()
+                        .sessionId(order.getSessionId())
+                        .userId(order.getUserId())
+                        .strategyId(order.getStrategyId())
+                        .tradingMode(order.getTradingMode())
+                        .symbolCode(order.getSymbolCode())
+                        .symbolName(order.getSymbolName())
+                        .side(order.getSide())
+                        .quantity(deltaFilledQty)
+                        .price(trade.price())
+                        .pnlRate(trade.pnlRate())
+                        .orderNo(orderNo)
+                        .build();
+                executionRepository.save(execution);
+                existingFilledQtyByOrderNo.put(orderNo, existingFilledQty + deltaFilledQty);
+                if (totalFilledQty < order.getQuantity()) {
+                    log.info("[OrderFillSync] partial fill synced - orderId={}, orderNo={}, filled={}/{}, mode={}",
+                            order.getId(),
+                            orderNo,
+                            totalFilledQty,
+                            order.getQuantity(),
+                            key.tradingMode());
                 }
+            }
+
+            if (totalFilledQty >= order.getQuantity()) {
+                orderQueueService.markFilled(order.getId());
+                filledOrderIds.add(order.getId());
+                recordAuditForFilledOrder(order, trade);
             }
         }
 
@@ -151,6 +166,29 @@ public class LiveTradingOrderFillSyncService {
             log.info("[OrderFillSync] filled sync complete - userId={}, mode={}, count={}",
                     key.userId(), key.tradingMode(), filledOrderIds.size());
         }
+    }
+
+    private void recordAuditForFilledOrder(LiveTradingOrder order, BrokerTradeResponse trade) {
+        if (order == null || trade == null) {
+            return;
+        }
+        if (!LiveTradingOrder.TYPE_FORCE_LIQUIDATION.equalsIgnoreCase(order.getOrderType())) {
+            return;
+        }
+        tradingAuditLogService.record(
+                order.getUserId(),
+                order.getSessionId(),
+                order.getStrategyId(),
+                order.getTradingMode(),
+                LiveTradingAuditLog.ACTION_STOP,
+                String.format(
+                        "MARKET 즉시청산 체결 - %s(%s) %d주 @ %d원",
+                        order.getSymbolName(),
+                        order.getSymbolCode(),
+                        trade.quantity(),
+                        trade.price()
+                )
+        );
     }
 
     private boolean isNotBlank(String value) {

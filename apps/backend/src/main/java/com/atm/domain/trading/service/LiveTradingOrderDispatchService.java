@@ -10,9 +10,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * 주문 큐(PENDING/재시도)를 주기적으로 집행한다.
@@ -48,9 +46,8 @@ public class LiveTradingOrderDispatchService {
             return;
         }
 
-        Map<Long, Boolean> sessionRunningCache = new HashMap<>();
         for (LiveTradingOrder order : targets) {
-            if (!isSessionRunning(order, sessionRunningCache)) {
+            if (!isSessionDispatchable(order)) {
                 orderQueueService.markCanceled(order.getId(), "세션 정지/일시정지 상태");
                 continue;
             }
@@ -84,25 +81,28 @@ public class LiveTradingOrderDispatchService {
         }
     }
 
-    private boolean isSessionRunning(LiveTradingOrder order, Map<Long, Boolean> sessionRunningCache) {
+    private boolean isSessionDispatchable(LiveTradingOrder order) {
         Long sessionId = order.getSessionId();
         if (sessionId == null) {
             return false;
         }
 
-        Boolean cached = sessionRunningCache.get(sessionId);
-        if (cached != null) {
-            return cached;
-        }
+        boolean allowStoppedSession = LiveTradingOrder.TYPE_FORCE_LIQUIDATION.equalsIgnoreCase(order.getOrderType());
+        return liveTradingSessionRepository.findById(sessionId)
+                .map(session -> {
+                    boolean sameContext = session.getUserId().equals(order.getUserId())
+                            && session.getStrategyId().equals(order.getStrategyId())
+                            && session.getTradingMode().equalsIgnoreCase(order.getTradingMode());
+                    if (!sameContext) {
+                        return false;
+                    }
 
-        boolean running = liveTradingSessionRepository.findById(sessionId)
-                .map(session -> session.isRunning()
-                        && session.getUserId().equals(order.getUserId())
-                        && session.getStrategyId().equals(order.getStrategyId())
-                        && session.getTradingMode().equalsIgnoreCase(order.getTradingMode()))
+                    if (session.isRunning()) {
+                        return true;
+                    }
+                    return allowStoppedSession && "STOPPED".equalsIgnoreCase(session.getStatus());
+                })
                 .orElse(false);
-        sessionRunningCache.put(sessionId, running);
-        return running;
     }
 
     private String trimReason(String reason) {

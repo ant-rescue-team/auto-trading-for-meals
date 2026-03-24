@@ -65,7 +65,7 @@ public class KisOrderClient {
         KisApiException lastException = null;
         for (int attempt = 1; attempt <= MAX_TRANSIENT_RETRY_ATTEMPTS; attempt++) {
             BrokerService.KisOrderContext context = brokerService.getOrderContext(userId, tradingMode);
-            brokerService.acquireApiRatePermit(userId);
+            brokerService.acquireApiRatePermit(userId, tradingMode);
             try {
                 return executeOrderRequest(userId, request, tradingMode, side, context, ordDvsn, ordUnpr, trId);
             } catch (KisApiException e) {
