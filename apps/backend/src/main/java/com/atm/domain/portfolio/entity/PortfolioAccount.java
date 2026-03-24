@@ -43,7 +43,7 @@ public class PortfolioAccount extends BaseTimeEntity {
     private BigDecimal winRate = BigDecimal.ZERO;
 
     @Column(nullable = false, length = 20)
-    private String status = "active";
+    private String status = "RUNNING";
 
     @Builder
     public PortfolioAccount(User user, Long strategyDraftId, String tradingMode) {
