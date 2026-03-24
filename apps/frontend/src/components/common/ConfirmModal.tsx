@@ -8,6 +8,7 @@ interface ConfirmModalProps {
   cancelText?: string;
   onConfirm: () => void;
   onCancel: () => void;
+  isNested?: boolean;
 }
 
 export default function ConfirmModal({
@@ -18,11 +19,16 @@ export default function ConfirmModal({
   cancelText = '취소',
   onConfirm,
   onCancel,
+  isNested = false,
 }: ConfirmModalProps) {
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm">
+    <div
+      className={`fixed inset-0 z-[100] flex items-center justify-center p-4 transition-all duration-200 ${
+        isNested ? 'bg-black/20' : 'bg-black/40 backdrop-blur-sm'
+      }`}
+    >
       <div className="animate-in fade-in zoom-in w-full max-w-sm overflow-hidden rounded-2xl bg-white shadow-xl duration-200">
         <div className="p-6 pb-4">
           <h2 className="mb-2 text-xl font-bold text-zinc-900">{title}</h2>

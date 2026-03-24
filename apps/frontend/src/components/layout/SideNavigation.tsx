@@ -15,6 +15,7 @@ import {
   BookOpen,
 } from 'lucide-react';
 import Image from 'next/image';
+import SettingsModal from '../settings/SettingsModal';
 
 const NAV_ITEMS = [
   { name: '대시보드', href: '/dashboard', icon: LayoutDashboard },
@@ -28,17 +29,16 @@ const NAV_ITEMS = [
 
 const SideNavigation = () => {
   const [isOpen, setIsOpen] = useState(true);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const pathname = usePathname();
 
   return (
     <>
-      {/* Sidebar Container */}
       <aside
         className={`fixed top-0 left-0 z-50 flex h-screen flex-col border-r border-zinc-200 bg-white text-zinc-600 shadow-sm transition-all duration-300 ease-in-out ${
           isOpen ? 'w-[260px]' : 'w-[70px]'
         }`}
       >
-        {/* Top Section */}
         <div className="flex flex-col border-b border-zinc-100">
           <div className="flex h-16 min-h-[64px] items-center overflow-hidden px-4 py-4">
             <Link
@@ -67,7 +67,6 @@ const SideNavigation = () => {
           </div>
         </div>
 
-        {/* Main Navigation */}
         <nav className="flex flex-1 flex-col gap-1 overflow-y-auto px-3 py-4">
           {NAV_ITEMS.map((item) => {
             const isActive = pathname?.startsWith(item.href);
@@ -99,20 +98,15 @@ const SideNavigation = () => {
           })}
         </nav>
 
-        {/* Bottom Section: Settings */}
         <div className="flex flex-shrink-0 flex-col border-t border-zinc-100 p-3">
-          <Link
-            href="/settings"
-            className={`group flex items-center gap-3 overflow-hidden rounded-lg px-3 py-3 whitespace-nowrap transition-all duration-300 ${
-              pathname?.startsWith('/settings')
-                ? 'bg-[var(--color-oatmeal-green)]/30 font-semibold text-[var(--color-oatmeal-brown)]'
-                : 'font-medium text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900'
-            }`}
+          <button
+            onClick={() => setIsSettingsOpen(true)}
+            className={`group flex w-full items-center gap-3 overflow-hidden rounded-lg px-3 py-3 text-left font-medium whitespace-nowrap text-zinc-500 transition-all duration-300 hover:bg-zinc-100 hover:text-zinc-900`}
             title={!isOpen ? '설정' : undefined}
           >
             <Settings
               size={20}
-              className={`flex-shrink-0 transition-colors ${pathname?.startsWith('/settings') ? 'text-[var(--color-oatmeal-brown)]' : 'text-zinc-400 group-hover:text-zinc-600'}`}
+              className="flex-shrink-0 text-zinc-400 transition-colors group-hover:text-zinc-600"
             />
             <span
               className={`overflow-hidden text-sm transition-all duration-300 ${
@@ -121,16 +115,17 @@ const SideNavigation = () => {
             >
               설정
             </span>
-          </Link>
+          </button>
         </div>
       </aside>
 
-      {/* Main Content Spacer */}
       <div
         className={`flex-shrink-0 transition-all duration-300 ease-in-out ${
           isOpen ? 'w-[260px]' : 'w-[70px]'
         }`}
       />
+
+      <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
     </>
   );
 };
