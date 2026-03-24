@@ -11,6 +11,7 @@ import com.atm.domain.trading.repository.LiveTradingSessionRepository;
 import com.atm.domain.user.entity.User;
 import com.atm.domain.user.repository.UserRepository;
 import com.atm.global.exception.BusinessException;
+import org.springframework.dao.DataIntegrityViolationException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -53,6 +54,7 @@ public class StrategyWorkspaceService {
                 .orElse(null);
         List<StrategyDraft> drafts = strategyDraftRepository.findByUserIdOrderByDisplayOrderAsc(user.getId()).stream()
                 .filter(draft -> !isLegacySeedDraft(user, draft))
+                .filter(draft -> !isArchived(draft))
                 .toList();
 
         StrategyWorkspacePayload payload = new StrategyWorkspacePayload();
@@ -167,15 +169,59 @@ public class StrategyWorkspaceService {
         }
 
         List<StrategyDraft> toDelete = existingDrafts.stream()
+                .filter(draft -> !isArchived(draft))
                 .filter(draft -> !incomingClientIds.contains(draft.getClientId()))
                 .toList();
-        if (!toDelete.isEmpty()) {
-            strategyDraftRepository.deleteAll(toDelete);
+
+        List<StrategyDraft> toArchive = new ArrayList<>();
+        for (StrategyDraft draft : toDelete) {
+            if (shouldArchiveInsteadOfDelete(user.getId(), draft)) {
+                toArchive.add(markArchived(draft));
+                continue;
+            }
+            try {
+                strategyDraftRepository.delete(draft);
+                strategyDraftRepository.flush();
+            } catch (DataIntegrityViolationException exception) {
+                log.info("[StrategyWorkspace] delete blocked by FK. archive fallback - userId={}, strategyId={}, clientId={}",
+                        user.getId(), draft.getId(), draft.getClientId());
+                toArchive.add(markArchived(draft));
+            }
         }
 
         if (!toSave.isEmpty()) {
             strategyDraftRepository.saveAll(toSave);
         }
+        if (!toArchive.isEmpty()) {
+            strategyDraftRepository.saveAll(toArchive);
+        }
+    }
+
+    private boolean shouldArchiveInsteadOfDelete(Long userId, StrategyDraft draft) {
+        return draft != null
+                && draft.getId() != null
+                && liveTradingSessionRepository.existsByUserIdAndStrategyId(userId, draft.getId());
+    }
+
+    private StrategyDraft markArchived(StrategyDraft draft) {
+        draft.updateCore(
+                draft.getName(),
+                draft.getDescription(),
+                "archived",
+                draft.getTargetMode(),
+                draft.getBacktestState(),
+                draft.getUiMode(),
+                draft.isCompleted(),
+                draft.isHasCompletedOnce(),
+                draft.getEditingSection(),
+                draft.getSavedStrategyId(),
+                draft.getPrimaryBuyPriorityCode(),
+                draft.getPrimaryBuyPriorityDirection(),
+                draft.getSecondaryBuyPriorityCode(),
+                draft.getSecondaryBuyPriorityDirection(),
+                draft.getDisplayOrder()
+        );
+        return draft;
     }
 
     private void applyDraftPayload(
@@ -746,6 +792,10 @@ public class StrategyWorkspaceService {
             return false;
         }
         return "추세 기본형".equals(draft.getName()) || "모멘텀 실험형".equals(draft.getName());
+    }
+
+    private boolean isArchived(StrategyDraft draft) {
+        return draft != null && "archived".equalsIgnoreCase(normalize(draft.getStatus(), ""));
     }
 
     private List<String> distinct(List<String> values) {

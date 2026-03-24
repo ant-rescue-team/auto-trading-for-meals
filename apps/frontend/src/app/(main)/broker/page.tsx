@@ -201,6 +201,7 @@ const BROKER_UNIVERSE_MARKET_LABELS: Record<string, string> = {
   KOSDAQ: '코스닥',
   KOSPI200: '코스피200',
 };
+const BALANCE_REFRESH_COOLDOWN_MS = 5000;
 
 const formatUniverseMarketSummary = (markets: string[] | null | undefined): string => {
   if (!Array.isArray(markets) || markets.length === 0) {
@@ -675,16 +676,24 @@ function PreflightChecklist({
   orderableCash,
   marketOpen,
   marketStatus,
+  onRefreshCash,
+  isRefreshingCash,
+  refreshCooldownMs,
 }: {
   isConnected: boolean;
   strategyName: string | null;
   orderableCash: string | null;
   marketOpen: boolean;
   marketStatus: string;
+  onRefreshCash: () => void;
+  isRefreshingCash: boolean;
+  refreshCooldownMs: number;
 }) {
   const cashNumber = Number(String(orderableCash ?? '').replaceAll(',', ''));
   const hasCashValue = Number.isFinite(cashNumber) && cashNumber >= 0;
   const normalizedMarketStatus = marketStatus?.trim() || (marketOpen ? '개장 중' : '휴장');
+  const cooldownSeconds = Math.ceil(refreshCooldownMs / 1000);
+  const refreshButtonDisabled = isRefreshingCash || refreshCooldownMs > 0;
   const checklist = [
     {
       id: 'api',
@@ -718,9 +727,19 @@ function PreflightChecklist({
     <div className="rounded-xl border border-zinc-200 bg-white p-4">
       <div className="mb-3 flex items-center justify-between">
         <div className="text-xs font-bold tracking-wider text-zinc-400 uppercase">Pre-flight 체크</div>
-        <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${allPassed ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
-          {passedCount}/{checklist.length}
-        </span>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onRefreshCash}
+            disabled={refreshButtonDisabled}
+            className="rounded-md border border-zinc-300 px-2 py-0.5 text-[10px] font-bold text-zinc-600 transition hover:border-zinc-400 hover:text-zinc-800 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {isRefreshingCash ? '조회중...' : refreshCooldownMs > 0 ? `${cooldownSeconds}s` : '현금 새로고침'}
+          </button>
+          <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${allPassed ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
+            {passedCount}/{checklist.length}
+          </span>
+        </div>
       </div>
       <div className="space-y-1.5">
         {checklist.map((item) => (
@@ -1405,12 +1424,15 @@ export default function BrokerPage() {
   const [executeNowAllSubmitting, setExecuteNowAllSubmitting] = useState(false);
   const [controlSubmitting, setControlSubmitting] = useState(false);
   const [controlError, setControlError] = useState<string | null>(null);
+  const [isBalanceRefreshing, setIsBalanceRefreshing] = useState(false);
+  const [nextBalanceRefreshAt, setNextBalanceRefreshAt] = useState(0);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [symbolIdByCode, setSymbolIdByCode] = useState<Record<string, number>>({});
 
   const currentConnection = investmentMode === 'paper' ? paperConnection : liveConnection;
   const isCurrentModeConnected = currentConnection.connectionStatus === 'connected';
   const currentTradingMode = investmentMode === 'paper' ? 'PAPER' : 'LIVE';
+  const balanceRefreshCooldownMs = Math.max(0, nextBalanceRefreshAt - nowMs);
 
   const applySessionState = (session: TradingSession | null) => {
     setActiveSession(session);
@@ -1595,7 +1617,6 @@ export default function BrokerPage() {
         setOrders(toOrderRows(activity.orders));
         setOrderActivities(activity.orders);
         setOrdersError(null);
-        void refreshBrokerStatusOnce();
       } catch (error) {
         if (!active) return;
         console.error('[BrokerPage] 주문/체결 로드 실패:', error);
@@ -1703,6 +1724,19 @@ export default function BrokerPage() {
     }
   };
 
+  const handleManualBalanceRefresh = async () => {
+    if (isBalanceRefreshing || balanceRefreshCooldownMs > 0) {
+      return;
+    }
+    try {
+      setIsBalanceRefreshing(true);
+      await refreshBrokerStatusOnce();
+    } finally {
+      setIsBalanceRefreshing(false);
+      setNextBalanceRefreshAt(Date.now() + BALANCE_REFRESH_COOLDOWN_MS);
+    }
+  };
+
   const handleStartOrSwitchStrategy = async () => {
     const strategyId = Number(selectedStrategy);
     if (!Number.isFinite(strategyId) || strategyId <= 0) {
@@ -1724,7 +1758,6 @@ export default function BrokerPage() {
       setControlError(null);
       await refreshOrdersOnce();
       await refreshAuditLogsOnce();
-      await refreshBrokerStatusOnce();
     } catch (error) {
       console.error('[BrokerPage] 자동매매 시작/전략 적용 실패:', error);
       const apiError = error as { response?: { data?: { error?: { message?: string } } } };
@@ -1776,7 +1809,6 @@ export default function BrokerPage() {
       setControlError(null);
       await refreshOrdersOnce();
       await refreshAuditLogsOnce();
-      await refreshBrokerStatusOnce();
     } catch (error) {
       console.error('[BrokerPage] 자동매매 중단 실패:', error);
       const apiError = error as { response?: { data?: { error?: { message?: string } } } };
@@ -1792,7 +1824,6 @@ export default function BrokerPage() {
       await retryTradingOrderNow(orderId);
       await refreshOrdersOnce();
       await refreshAuditLogsOnce();
-      await refreshBrokerStatusOnce();
     } catch (error) {
       console.error('[BrokerPage] 주문 재시도 실패:', error);
       setOrdersError('주문 재시도에 실패했습니다.');
@@ -1807,7 +1838,6 @@ export default function BrokerPage() {
       await executeScheduledTradingOrderNow(orderId);
       await refreshOrdersOnce();
       await refreshAuditLogsOnce();
-      await refreshBrokerStatusOnce();
     } catch (error) {
       console.error('[BrokerPage] 주문 즉시집행 전환 실패:', error);
       setOrdersError('주문 즉시집행 요청에 실패했습니다.');
@@ -1822,7 +1852,6 @@ export default function BrokerPage() {
       await executeScheduledTradingOrdersNowBatch(currentTradingMode);
       await refreshOrdersOnce();
       await refreshAuditLogsOnce();
-      await refreshBrokerStatusOnce();
     } catch (error) {
       console.error('[BrokerPage] 주문 즉시집행 일괄 전환 실패:', error);
       setOrdersError('주문 즉시집행 일괄 요청에 실패했습니다.');
@@ -2118,6 +2147,9 @@ export default function BrokerPage() {
               orderableCash={currentConnection.balance}
               marketOpen={currentConnection.marketOpen}
               marketStatus={currentConnection.marketStatus}
+              onRefreshCash={handleManualBalanceRefresh}
+              isRefreshingCash={isBalanceRefreshing}
+              refreshCooldownMs={balanceRefreshCooldownMs}
             />
           </SidebarAccordionSection>
 

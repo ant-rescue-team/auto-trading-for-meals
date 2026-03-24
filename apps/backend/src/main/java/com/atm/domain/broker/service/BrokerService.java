@@ -79,6 +79,12 @@ public class BrokerService {
             int    port
     ) {}
 
+    private record KisAccountInfo(
+            String normalizedAccountNo,
+            String cano,
+            String prdtCd
+    ) {}
+
     /**
      * 주문 API 호출용 컨텍스트.
      * - 민감 정보(appKey/appSecret/token)는 DB 암호화 컬럼에서 복호화된 값이 담긴다.
@@ -146,13 +152,15 @@ public class BrokerService {
     @Transactional
     public void registerKey(Long userId, BrokerKeyRegisterRequest request) {
         TradingMode mode = request.tradingMode();
+        KisAccountInfo accountInfo = parseAccountInfo(request.accountNumber());
         KisTokenInfo issuedToken = validateAndIssueKisToken(request.appKey(), request.appSecret(), mode);
+        validateAccountByBalanceLookup(userId, request.appKey(), request.appSecret(), issuedToken.token(), accountInfo, mode);
 
         UserBrokerKey brokerKey = userBrokerKeyRepository
                 .findByUserIdAndBrokerAndTradingMode(userId, DEFAULT_BROKER, mode)
                 .map(existing -> {
                     tokenCache.remove(existing.getAppKey());
-                    existing.updateKeys(request.appKey(), request.appSecret(), request.accountNumber());
+                    existing.updateKeys(request.appKey(), request.appSecret(), accountInfo.normalizedAccountNo());
                     OffsetDateTime expiresAt = OffsetDateTime.ofInstant(
                             java.time.Instant.ofEpochMilli(issuedToken.expiryTimeMs()),
                             KST_ZONE
@@ -166,7 +174,7 @@ public class BrokerService {
                         .tradingMode(mode)
                         .appKey(request.appKey())
                         .appSecret(request.appSecret())
-                        .accountNo(request.accountNumber())
+                        .accountNo(accountInfo.normalizedAccountNo())
                         .build());
 
         if (brokerKey.getTokenExpiresAt() == null) {
@@ -276,17 +284,15 @@ public class BrokerService {
                 .orElseThrow(() -> new BusinessException(BrokerErrorCode.BROKER_KEY_NOT_FOUND));
 
         String refreshedToken = forceRefreshKisToken(key, mode);
-        String accountNo = key.getAccountNo();
-        String cano = accountNo.length() >= 8 ? accountNo.substring(0, 8) : accountNo;
-        String prdtCd = accountNo.contains("-") ? accountNo.split("-")[1] : "01";
+        KisAccountInfo accountInfo = parseAccountInfo(key.getAccountNo());
 
         return new KisOrderContext(
                 getBaseUrl(mode),
                 refreshedToken,
                 key.getAppKey(),
                 key.getAppSecret(),
-                cano,
-                prdtCd
+                accountInfo.cano(),
+                accountInfo.prdtCd()
         );
     }
 
@@ -320,59 +326,21 @@ public class BrokerService {
             return new BrokerAccountBalanceResponse(cachedBalance);
         }
 
-        KisApiContext ctx = buildContext(userId, mode);
         String trId = KisTrId.of(KisTrId.INQUIRE_PSBL_ORDER_PAPER, KisTrId.INQUIRE_PSBL_ORDER_LIVE, mode.name());
-        String lockKey = buildBalanceLockKey(userId, mode);
-        String lockValue = UUID.randomUUID().toString();
-        boolean lockAcquired = acquireRedisLock(lockKey, lockValue, BALANCE_LOCK_TTL_MS);
-
         try {
-            if (!lockAcquired) {
-                long deadline = System.currentTimeMillis() + BALANCE_LOCK_WAIT_MS;
-                while (System.currentTimeMillis() < deadline) {
-                    sleepQuietly(BALANCE_LOCK_RETRY_INTERVAL_MS);
-                    String waited = readCachedBalance(cacheKey);
-                    if (waited != null) {
-                        return new BrokerAccountBalanceResponse(waited);
-                    }
-                }
-                return new BrokerAccountBalanceResponse("-");
+            String freshBalance = fetchOrderAvailableCashWithRetry(userId, mode, trId);
+            if (freshBalance != null) {
+                cacheBalance(cacheKey, freshBalance);
+                return new BrokerAccountBalanceResponse(freshBalance);
             }
-
-            String doubleChecked = readCachedBalance(cacheKey);
-            if (doubleChecked != null) {
-                return new BrokerAccountBalanceResponse(doubleChecked);
+            String fallback = readCachedBalance(cacheKey);
+            if (fallback != null) {
+                return new BrokerAccountBalanceResponse(fallback);
             }
-
-            KisPsblOrderResponse resp = requestInquirePsblOrder(userId, ctx, trId, mode);
-
-            if (resp != null && resp.output() != null && resp.output().orderAvailableCash() != null) {
-                cacheBalance(cacheKey, resp.output().orderAvailableCash());
-                return new BrokerAccountBalanceResponse(resp.output().orderAvailableCash());
-            }
-            cacheBalance(cacheKey, "0");
-            return new BrokerAccountBalanceResponse("0");
+            return new BrokerAccountBalanceResponse("-");
 
         } catch (RestClientResponseException e) {
-            RestClientResponseException failure = e;
-            if (isTokenExpiredError(e)) {
-                try {
-                    log.warn("[BrokerBalance] token expired on inquire-psbl-order. refreshing token and retrying - userId={}, mode={}",
-                            userId, mode);
-                    KisApiContext refreshedCtx = buildContextWithForcedTokenRefresh(userId, mode);
-                    KisPsblOrderResponse retryResp = requestInquirePsblOrder(userId, refreshedCtx, trId, mode);
-                    if (retryResp != null && retryResp.output() != null && retryResp.output().orderAvailableCash() != null) {
-                        cacheBalance(cacheKey, retryResp.output().orderAvailableCash());
-                        return new BrokerAccountBalanceResponse(retryResp.output().orderAvailableCash());
-                    }
-                    cacheBalance(cacheKey, "0");
-                    return new BrokerAccountBalanceResponse("0");
-                } catch (RestClientResponseException retryException) {
-                    failure = retryException;
-                }
-            }
-
-            String body = failure.getResponseBodyAsString();
+            String body = e.getResponseBodyAsString();
             if (body != null && body.contains("EGW00201")) {
                 String fallback = readCachedBalance(cacheKey);
                 if (fallback != null) {
@@ -392,10 +360,6 @@ public class BrokerService {
                 return new BrokerAccountBalanceResponse(fallback);
             }
             return new BrokerAccountBalanceResponse("-");
-        } finally {
-            if (lockAcquired) {
-                releaseRedisLock(lockKey, lockValue);
-            }
         }
     }
 
@@ -487,7 +451,8 @@ public class BrokerService {
                         long holdingQty = parseLong(item.holdingQty());
                         double avgBuyPrice = parseDouble(item.avgBuyPrice());
                         long fallbackCurrentPrice = parseLong(item.currentPrice());
-                        long currentPrice = refreshCurrentPrice
+                        boolean shouldRefreshCurrentPrice = refreshCurrentPrice && mode == TradingMode.LIVE;
+                        long currentPrice = shouldRefreshCurrentPrice
                                 ? resolveCurrentPriceWithCache(
                                         userId,
                                         ctx,
@@ -629,14 +594,12 @@ public class BrokerService {
                 .orElseThrow(() -> new BusinessException(BrokerErrorCode.BROKER_KEY_NOT_FOUND));
 
         String token     = getKisToken(key, mode);
-        String accountNo = key.getAccountNo();
-        String cano      = accountNo.length() >= 8 ? accountNo.substring(0, 8) : accountNo;
-        String prdtCd    = accountNo.contains("-") ? accountNo.split("-")[1] : "01";
+        KisAccountInfo accountInfo = parseAccountInfo(key.getAccountNo());
         String baseUrl   = getBaseUrl(mode);
         String host      = baseUrl.replace("https://", "").split(":")[0];
         int    port      = Integer.parseInt(baseUrl.split(":")[2]);
 
-        return new KisApiContext(token, key.getAppKey(), key.getAppSecret(), cano, prdtCd, host, port);
+        return new KisApiContext(token, key.getAppKey(), key.getAppSecret(), accountInfo.cano(), accountInfo.prdtCd(), host, port);
     }
 
     /**
@@ -719,9 +682,7 @@ public class BrokerService {
                 .orElseThrow(() -> new BusinessException(BrokerErrorCode.BROKER_KEY_NOT_FOUND));
 
         String refreshedToken = forceRefreshKisToken(key, mode);
-        String accountNo = key.getAccountNo();
-        String cano = accountNo.length() >= 8 ? accountNo.substring(0, 8) : accountNo;
-        String prdtCd = accountNo.contains("-") ? accountNo.split("-")[1] : "01";
+        KisAccountInfo accountInfo = parseAccountInfo(key.getAccountNo());
         String baseUrl = getBaseUrl(mode);
         String host = baseUrl.replace("https://", "").split(":")[0];
         int port = Integer.parseInt(baseUrl.split(":")[2]);
@@ -730,11 +691,54 @@ public class BrokerService {
                 refreshedToken,
                 key.getAppKey(),
                 key.getAppSecret(),
-                cano,
-                prdtCd,
+                accountInfo.cano(),
+                accountInfo.prdtCd(),
                 host,
                 port
         );
+    }
+
+    private void validateAccountByBalanceLookup(
+            Long userId,
+            String appKey,
+            String appSecret,
+            String accessToken,
+            KisAccountInfo accountInfo,
+            TradingMode mode
+    ) {
+        String trId = KisTrId.of(KisTrId.INQUIRE_PSBL_ORDER_PAPER, KisTrId.INQUIRE_PSBL_ORDER_LIVE, mode.name());
+        String baseUrl = getBaseUrl(mode);
+        String host = baseUrl.replace("https://", "").split(":")[0];
+        int port = Integer.parseInt(baseUrl.split(":")[2]);
+        KisApiContext ctx = new KisApiContext(
+                accessToken,
+                appKey,
+                appSecret,
+                accountInfo.cano(),
+                accountInfo.prdtCd(),
+                host,
+                port
+        );
+
+        try {
+            KisPsblOrderResponse response = requestInquirePsblOrder(userId, ctx, trId, mode);
+            String validatedCash = extractOrderAvailableCash(response, userId, mode);
+            if (validatedCash == null) {
+                throw new BusinessException(BrokerErrorCode.KIS_ACCOUNT_VALIDATION_FAILED);
+            }
+            log.info("[BrokerRegister] account validation success - userId={}, mode={}, accountNo={}",
+                    userId, mode, accountInfo.normalizedAccountNo());
+        } catch (BusinessException e) {
+            throw e;
+        } catch (RestClientResponseException e) {
+            log.warn("[BrokerRegister] account validation failed - userId={}, mode={}, accountNo={}, body={}",
+                    userId, mode, accountInfo.normalizedAccountNo(), e.getResponseBodyAsString());
+            throw new BusinessException(BrokerErrorCode.KIS_ACCOUNT_VALIDATION_FAILED);
+        } catch (Exception e) {
+            log.warn("[BrokerRegister] account validation failed - userId={}, mode={}, accountNo={}, message={}",
+                    userId, mode, accountInfo.normalizedAccountNo(), e.getMessage());
+            throw new BusinessException(BrokerErrorCode.KIS_ACCOUNT_VALIDATION_FAILED);
+        }
     }
 
     private boolean isTokenExpiredError(RestClientResponseException e) {
@@ -746,6 +750,111 @@ public class BrokerService {
             return false;
         }
         return body.contains(KIS_TOKEN_EXPIRED_MSG_CD) || body.contains(KIS_TOKEN_EXPIRED_MESSAGE);
+    }
+
+    private boolean isPerSecondLimitExceeded(Exception exception) {
+        if (!(exception instanceof RestClientResponseException restException)) {
+            return false;
+        }
+        String body = restException.getResponseBodyAsString();
+        return body != null && body.contains("EGW00201");
+    }
+
+    private String fetchOrderAvailableCashWithRetry(Long userId, TradingMode mode, String trId) {
+        KisApiContext ctx = buildContext(userId, mode);
+        try {
+            KisPsblOrderResponse response = requestInquirePsblOrder(userId, ctx, trId, mode);
+            return extractOrderAvailableCash(response, userId, mode);
+        } catch (RestClientResponseException e) {
+            if (!isTokenExpiredError(e)) {
+                throw e;
+            }
+            log.warn("[BrokerBalance] token expired on inquire-psbl-order. refreshing token and retrying - userId={}, mode={}",
+                    userId, mode);
+            KisApiContext refreshedCtx = buildContextWithForcedTokenRefresh(userId, mode);
+            KisPsblOrderResponse retryResponse = requestInquirePsblOrder(userId, refreshedCtx, trId, mode);
+            return extractOrderAvailableCash(retryResponse, userId, mode);
+        }
+    }
+
+    private String extractOrderAvailableCash(KisPsblOrderResponse response, Long userId, TradingMode mode) {
+        if (response == null) {
+            return null;
+        }
+
+        if (response.rtCd() != null && !"0".equals(response.rtCd())) {
+            String msgCd = response.msgCd();
+            if ("EGW00201".equalsIgnoreCase(msgCd)) {
+                log.warn("[BrokerBalance] KIS per-second limit exceeded - userId={}, mode={}, msgCd={}, msg={}",
+                        userId, mode, msgCd, response.msg1());
+            } else {
+                log.warn("[BrokerBalance] KIS inquire-psbl-order failed - userId={}, mode={}, rtCd={}, msgCd={}, msg={}",
+                        userId, mode, response.rtCd(), msgCd, response.msg1());
+            }
+            return null;
+        }
+
+        if (response.output() == null) {
+            return null;
+        }
+
+        return normalizeCashValue(response.output().orderAvailableCash());
+    }
+
+    private String normalizeCashValue(String rawCash) {
+        if (rawCash == null || rawCash.isBlank()) {
+            return null;
+        }
+        String digits = rawCash.replaceAll("[^0-9-]", "");
+        if (digits.isBlank()) {
+            return null;
+        }
+        try {
+            long parsed = Long.parseLong(digits);
+            return parsed >= 0 ? String.valueOf(parsed) : null;
+        } catch (NumberFormatException exception) {
+            return null;
+        }
+    }
+
+    private KisAccountInfo parseAccountInfo(String rawAccountNo) {
+        if (rawAccountNo == null || rawAccountNo.isBlank()) {
+            throw new BusinessException(BrokerErrorCode.KIS_ACCOUNT_VALIDATION_FAILED);
+        }
+
+        String compact = rawAccountNo.trim().replaceAll("\\s+", "");
+        String cano;
+        String prdtCd;
+
+        if (compact.contains("-")) {
+            String[] parts = compact.split("-", 2);
+            cano = parts[0].replaceAll("\\D", "");
+            prdtCd = parts.length > 1 ? parts[1].replaceAll("\\D", "") : "";
+        } else {
+            String digits = compact.replaceAll("\\D", "");
+            if (digits.length() == 8) {
+                cano = digits;
+                prdtCd = "01";
+            } else if (digits.length() == 10) {
+                cano = digits.substring(0, 8);
+                prdtCd = digits.substring(8, 10);
+            } else {
+                throw new BusinessException(BrokerErrorCode.KIS_ACCOUNT_VALIDATION_FAILED);
+            }
+        }
+
+        if (cano.length() != 8) {
+            throw new BusinessException(BrokerErrorCode.KIS_ACCOUNT_VALIDATION_FAILED);
+        }
+        if (prdtCd.isBlank()) {
+            prdtCd = "01";
+        } else if (prdtCd.length() == 1) {
+            prdtCd = "0" + prdtCd;
+        } else if (prdtCd.length() != 2) {
+            throw new BusinessException(BrokerErrorCode.KIS_ACCOUNT_VALIDATION_FAILED);
+        }
+
+        return new KisAccountInfo(cano + "-" + prdtCd, cano, prdtCd);
     }
 
     private long resolveCurrentPriceWithCache(
@@ -834,13 +943,23 @@ public class BrokerService {
                 return null;
             }
             if (response.getRt_cd() != null && !"0".equals(response.getRt_cd())) {
-                log.warn("[BrokerQuote] KIS current price failed - symbol={}, msgCd={}, msg={}",
-                        symbolCode, response.getMsg_cd(), response.getMsg1());
+                String msgCd = response.getMsg_cd();
+                if ("EGW00201".equalsIgnoreCase(msgCd)) {
+                    log.debug("[BrokerQuote] KIS current price limited - symbol={}, msgCd={}, msg={}",
+                            symbolCode, msgCd, response.getMsg1());
+                } else {
+                    log.warn("[BrokerQuote] KIS current price failed - symbol={}, msgCd={}, msg={}",
+                            symbolCode, msgCd, response.getMsg1());
+                }
                 return null;
             }
             long price = parseLong(response.getOutput().getStckPrpr());
             return price > 0 ? price : null;
         } catch (Exception e) {
+            if (isPerSecondLimitExceeded(e)) {
+                log.debug("[BrokerQuote] current price limited - symbol={}", symbolCode);
+                return null;
+            }
             log.warn("[BrokerQuote] current price fetch failed - symbol={}, message={}",
                     symbolCode, e.getMessage());
             return null;

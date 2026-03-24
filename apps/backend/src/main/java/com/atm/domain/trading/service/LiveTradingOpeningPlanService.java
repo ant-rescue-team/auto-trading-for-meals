@@ -145,14 +145,24 @@ public class LiveTradingOpeningPlanService {
             return enqueuedSellCount;
         }
 
-        long availableCash = resolveAvailableCash(userId, session.getTradingMode());
+        AvailableCashSnapshot availableCashSnapshot = resolveAvailableCash(userId, session.getTradingMode());
+        long availableCash = availableCashSnapshot.availableCash();
         if (availableCash <= 0) {
-            log.warn("[OpeningPlan] 주문가능 현금 부족/조회실패 - userId={}, sessionId={}, mode={}, canceled={}, sellEnqueued={}",
-                    userId,
-                    session.getId(),
-                    session.getTradingMode(),
-                    canceledCount,
-                    enqueuedSellCount);
+            if (availableCashSnapshot.lookupFailed()) {
+                log.warn("[OpeningPlan] 주문가능 현금 조회실패 - userId={}, sessionId={}, mode={}, canceled={}, sellEnqueued={}",
+                        userId,
+                        session.getId(),
+                        session.getTradingMode(),
+                        canceledCount,
+                        enqueuedSellCount);
+            } else {
+                log.info("[OpeningPlan] 주문가능 현금 부족 - userId={}, sessionId={}, mode={}, canceled={}, sellEnqueued={}",
+                        userId,
+                        session.getId(),
+                        session.getTradingMode(),
+                        canceledCount,
+                        enqueuedSellCount);
+            }
             return enqueuedSellCount;
         }
 
@@ -233,9 +243,11 @@ public class LiveTradingOpeningPlanService {
         }
     }
 
-    private long resolveAvailableCash(Long userId, String tradingMode) {
+    private AvailableCashSnapshot resolveAvailableCash(Long userId, String tradingMode) {
         BrokerAccountBalanceResponse response = brokerService.getAccountBalance(userId, tradingMode);
-        return parsePositiveLong(response != null ? response.balance() : null);
+        String rawBalance = response != null ? response.balance() : null;
+        boolean lookupFailed = rawBalance == null || rawBalance.isBlank() || "-".equals(rawBalance.trim());
+        return new AvailableCashSnapshot(parsePositiveLong(rawBalance), lookupFailed);
     }
 
     private Long resolveLatestReferencePrice(Long symbolId) {
@@ -319,5 +331,11 @@ public class LiveTradingOpeningPlanService {
             return fallbackCode;
         }
         return symbolName.trim();
+    }
+
+    private record AvailableCashSnapshot(
+            long availableCash,
+            boolean lookupFailed
+    ) {
     }
 }
