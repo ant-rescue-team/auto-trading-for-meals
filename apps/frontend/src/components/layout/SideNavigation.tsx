@@ -1,8 +1,11 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
+import { useAuthStore } from '@/domains/auth/store/authStore';
+import { EasterEggOverlay } from '@/components/common/EasterEgg/EasterEggOverlay';
+import { MiniGameModal } from '@/components/common/EasterEgg/MiniGameModal';
 import {
   Menu,
   LayoutDashboard,
@@ -31,6 +34,30 @@ const SideNavigation = () => {
   const [isOpen, setIsOpen] = useState(true);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const pathname = usePathname();
+  const router = useRouter();
+  const { isLoggedIn } = useAuthStore();
+
+  // Easter Egg States
+  const [showEasterEgg, setShowEasterEgg] = useState(false);
+  const [showMiniGame, setShowMiniGame] = useState(false);
+  const clickCountRef = useRef(0);
+  const lastClickTimeRef = useRef(0);
+
+  const handleLogoClick = () => {
+    if (!isLoggedIn) return;
+
+    const now = Date.now();
+    if (now - lastClickTimeRef.current > 4000) {
+      clickCountRef.current = 1;
+      lastClickTimeRef.current = now;
+    } else {
+      clickCountRef.current += 1;
+      if (clickCountRef.current >= 12) {
+        setShowEasterEgg(true);
+        clickCountRef.current = 0;
+      }
+    }
+  };
 
   return (
     <>
@@ -40,11 +67,17 @@ const SideNavigation = () => {
         }`}
       >
         {/* Top Section */}
-        <div className="flex flex-col">
-          <div className="flex h-14 items-center overflow-hidden border-b border-gray-200 px-4">
-            <Link
-              href="/"
-              className={`flex items-center gap-2 overflow-hidden transition-all duration-300 ${!isOpen ? 'w-0 opacity-0' : 'w-full opacity-100'}`}
+        <div className="flex flex-col border-b border-zinc-100">
+          <div className="flex h-16 min-h-[64px] items-center overflow-hidden px-4 py-4">
+            <div
+              onClick={() => {
+                if (isLoggedIn) {
+                  handleLogoClick();
+                } else {
+                  router.push('/');
+                }
+              }}
+              className={`flex cursor-pointer items-center gap-2 overflow-hidden transition-all duration-300 ${!isOpen ? 'w-0 opacity-0' : 'w-full opacity-100'}`}
             >
               <Image
                 src="/logo.jpg"
@@ -56,7 +89,7 @@ const SideNavigation = () => {
               <span className="text-xl font-bold tracking-tight whitespace-nowrap text-[var(--color-oatmeal-brown)]">
                 오트밀
               </span>
-            </Link>
+            </div>
 
             <button
               onClick={() => setIsOpen(!isOpen)}
@@ -126,7 +159,19 @@ const SideNavigation = () => {
         }`}
       />
 
-      <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
+      {/* Easter Egg Overlay Component */}
+      {showEasterEgg && (
+        <EasterEggOverlay
+          onClose={() => setShowEasterEgg(false)}
+          onStartGame={() => {
+            setShowEasterEgg(false);
+            setShowMiniGame(true);
+          }}
+        />
+      )}
+
+      {/* Easter Egg Mini Game Modal */}
+      {showMiniGame && <MiniGameModal onClose={() => setShowMiniGame(false)} />}
     </>
   );
 };
