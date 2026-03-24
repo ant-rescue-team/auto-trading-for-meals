@@ -1,8 +1,10 @@
 package com.atm.domain.trading.service;
 
 import com.atm.domain.trading.entity.LiveTradingOrder;
+import com.atm.domain.trading.entity.LiveTradingSession;
 import com.atm.domain.trading.exception.TradingErrorCode;
 import com.atm.domain.trading.repository.LiveTradingOrderRepository;
+import com.atm.domain.trading.repository.LiveTradingSessionRepository;
 import com.atm.global.exception.BusinessException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -12,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 자동매매 주문 큐 저장/조회 서비스.
@@ -24,7 +27,21 @@ import java.util.List;
 @RequiredArgsConstructor
 public class LiveTradingOrderQueueService {
 
+    private static final String RATE_LIMIT_ERROR_CODE = "EGW00201";
+    private static final String GATEWAY_ROUTING_ERROR_CODE = "EGW00202";
+    private static final String IO_INTERRUPTED_ERROR_CODE = "KIS_IO_INTERRUPTED";
+    private static final List<String> ACTIVE_SESSION_STATUSES = List.of("RUNNING", "PAUSED");
+    private static final Set<String> SUPPORTED_TRADING_MODES = Set.of(
+            LiveTradingOrder.MODE_PAPER,
+            LiveTradingOrder.MODE_LIVE
+    );
+    private static final Set<String> TRANSIENT_GATEWAY_ERROR_CODES = Set.of(
+            RATE_LIMIT_ERROR_CODE,
+            GATEWAY_ROUTING_ERROR_CODE,
+            IO_INTERRUPTED_ERROR_CODE
+    );
     private final LiveTradingOrderRepository liveTradingOrderRepository;
+    private final LiveTradingSessionRepository liveTradingSessionRepository;
 
     @Transactional
     public LiveTradingOrder enqueueOpeningBuy(
@@ -156,7 +173,9 @@ public class LiveTradingOrderQueueService {
         LiveTradingOrder order = liveTradingOrderRepository.findById(orderId)
                 .orElseThrow(() -> new BusinessException(TradingErrorCode.ORDER_NOT_FOUND));
 
-        OffsetDateTime retryAt = order.canRetry() ? OffsetDateTime.now().plusSeconds(computeRetryDelaySeconds(order)) : null;
+        OffsetDateTime retryAt = order.canRetry()
+                ? OffsetDateTime.now().plusSeconds(computeRetryDelaySeconds(order, errorCode))
+                : null;
         order.markDispatchFailedWithRetry(errorCode, reason, retryAt);
         log.warn("[OrderQueue] dispatch failed - orderId={}, status={}, retry={}/{}, retryAt={}, reason={}",
                 order.getId(),
@@ -225,9 +244,90 @@ public class LiveTradingOrderQueueService {
         }
     }
 
-    private long computeRetryDelaySeconds(LiveTradingOrder order) {
+    @Transactional
+    public LiveTradingOrder executeScheduledOpeningBuyNow(Long userId, Long orderId) {
+        LiveTradingOrder order = liveTradingOrderRepository.findById(orderId)
+                .orElseThrow(() -> new BusinessException(TradingErrorCode.ORDER_NOT_FOUND));
+        if (!order.getUserId().equals(userId)) {
+            throw new BusinessException(TradingErrorCode.ORDER_NOT_FOUND);
+        }
+
+        try {
+            order.executeNow();
+            log.info("[OrderQueue] execute-now scheduled - orderId={}, userId={}, orderType={}, scheduledAt={}",
+                    order.getId(),
+                    userId,
+                    order.getOrderType(),
+                    order.getScheduledAt());
+            return order;
+        } catch (IllegalStateException e) {
+            throw new BusinessException(TradingErrorCode.ORDER_RETRY_NOT_ALLOWED);
+        }
+    }
+
+    @Transactional
+    public int executeAllScheduledOpeningBuysNow(Long userId, String tradingMode) {
+        String normalizedMode = normalizeTradingMode(tradingMode);
+        LiveTradingSession activeSession = liveTradingSessionRepository
+                .findFirstByUserIdAndTradingModeAndStatusIn(userId, normalizedMode, ACTIVE_SESSION_STATUSES)
+                .orElseThrow(() -> new BusinessException(TradingErrorCode.SESSION_NOT_FOUND));
+
+        OffsetDateTime now = OffsetDateTime.now();
+        List<LiveTradingOrder> candidates = liveTradingOrderRepository.findBySessionIdAndOrderTypeAndStatusIn(
+                activeSession.getId(),
+                LiveTradingOrder.TYPE_OPENING_BUY,
+                List.of(LiveTradingOrder.STATUS_PENDING)
+        );
+
+        int updated = 0;
+        for (LiveTradingOrder order : candidates) {
+            OffsetDateTime scheduledAt = order.getScheduledAt();
+            if (scheduledAt == null || !scheduledAt.isAfter(now)) {
+                continue;
+            }
+            order.executeNow();
+            updated++;
+        }
+
+        log.info("[OrderQueue] execute-now batch completed - userId={}, mode={}, sessionId={}, requested={}, updated={}",
+                userId,
+                normalizedMode,
+                activeSession.getId(),
+                candidates.size(),
+                updated);
+        return updated;
+    }
+
+    private String normalizeTradingMode(String tradingMode) {
+        if (tradingMode == null || tradingMode.isBlank()) {
+            throw new BusinessException(TradingErrorCode.INVALID_TRADING_MODE);
+        }
+        String normalized = tradingMode.trim().toUpperCase();
+        if (!SUPPORTED_TRADING_MODES.contains(normalized)) {
+            throw new BusinessException(TradingErrorCode.INVALID_TRADING_MODE);
+        }
+        return normalized;
+    }
+
+    private long computeRetryDelaySeconds(LiveTradingOrder order, String errorCode) {
         int retryCount = order.getRetryCount() == null ? 0 : order.getRetryCount();
+        if (isGatewayRoutingError(errorCode)) {
+            long gatewayDelay = 5L * (1L << Math.min(5, retryCount)); // 5,10,20,40,80...
+            return Math.min(120L, gatewayDelay);
+        }
+        if (isTransientGatewayError(errorCode)) {
+            long transientDelay = 1L << Math.min(5, retryCount); // 1,2,4,8,16,32
+            return Math.min(30L, transientDelay);
+        }
         long delay = 5L * (1L << Math.min(6, retryCount));
         return Math.min(300L, delay);
+    }
+
+    private boolean isTransientGatewayError(String errorCode) {
+        return errorCode != null && TRANSIENT_GATEWAY_ERROR_CODES.contains(errorCode.trim().toUpperCase());
+    }
+
+    private boolean isGatewayRoutingError(String errorCode) {
+        return errorCode != null && GATEWAY_ROUTING_ERROR_CODE.equalsIgnoreCase(errorCode.trim());
     }
 }

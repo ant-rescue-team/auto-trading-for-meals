@@ -106,7 +106,7 @@ export const MOCK_STRATEGIES: StrategyTrust[] = [
 export const MOCK_PREFLIGHT: PreflightItem[] = [
   { id: 'api', label: 'API 연결', passed: true, detail: '한국투자증권 연동 정상' },
   { id: 'strategy', label: '전략 선택', passed: true, detail: '모멘텀 듀얼 팩터' },
-  { id: 'cash', label: '주문 가능 현금', passed: true, detail: '12,450,000원 확인' },
+  { id: 'cash', label: '주문 가능 현금', passed: true, detail: '12,450,000원' },
   { id: 'market', label: '시장 개장 여부', passed: false, detail: '현재 휴장 (15:30 폐장)' },
   { id: 'session', label: '중복 실행 세션', passed: true, detail: '활성 세션 없음' },
 ];

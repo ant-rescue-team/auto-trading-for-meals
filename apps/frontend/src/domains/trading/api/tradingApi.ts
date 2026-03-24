@@ -123,6 +123,20 @@ export const retryTradingOrderNow = async (orderId: number) => {
   return response.data.data;
 };
 
+export const executeScheduledTradingOrderNow = async (orderId: number) => {
+  const response = await apiClient.post<{ data: number }>(`/api/trading/orders/${orderId}/execute-now`);
+  return response.data.data;
+};
+
+export const executeScheduledTradingOrdersNowBatch = async (tradingMode: TradingMode) => {
+  const response = await apiClient.post<{ data: number }>(
+    '/api/trading/orders/execute-now/batch',
+    null,
+    { params: { tradingMode } },
+  );
+  return response.data.data;
+};
+
 export const getTradingAuditLogs = async (tradingMode: TradingMode, limit = 100) => {
   const response = await apiClient.get<{ data: TradingAuditLog[] }>('/api/trading/audit', {
     params: { tradingMode, limit },

@@ -24,6 +24,7 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
@@ -97,6 +98,8 @@ public class BrokerService {
     private static final String     KIS_HOLIDAY_PATH = "/uapi/domestic-stock/v1/quotations/chk-holiday";
     private static final String     KIS_CURRENT_PRICE_PATH = "/uapi/domestic-stock/v1/quotations/inquire-price";
     private static final String     KIS_CURRENT_PRICE_TR_ID = "FHKST01010100";
+    private static final String     KIS_TOKEN_EXPIRED_MSG_CD = "EGW00123";
+    private static final String     KIS_TOKEN_EXPIRED_MESSAGE = "기간이 만료된 token";
     private static final String     DEFAULT_BROKER   = "KIS";
 
     private static final String KIS_LIVE_BASE  = "https://openapi.koreainvestment.com:9443";
@@ -265,6 +268,33 @@ public class BrokerService {
         return getOrderContext(userId, parseTradingMode(tradingMode));
     }
 
+    @Transactional
+    public KisOrderContext refreshOrderContext(Long userId, TradingMode tradingMode) {
+        TradingMode mode = tradingMode;
+        UserBrokerKey key = userBrokerKeyRepository
+                .findByUserIdAndBrokerAndTradingMode(userId, DEFAULT_BROKER, mode)
+                .orElseThrow(() -> new BusinessException(BrokerErrorCode.BROKER_KEY_NOT_FOUND));
+
+        String refreshedToken = forceRefreshKisToken(key, mode);
+        String accountNo = key.getAccountNo();
+        String cano = accountNo.length() >= 8 ? accountNo.substring(0, 8) : accountNo;
+        String prdtCd = accountNo.contains("-") ? accountNo.split("-")[1] : "01";
+
+        return new KisOrderContext(
+                getBaseUrl(mode),
+                refreshedToken,
+                key.getAppKey(),
+                key.getAppSecret(),
+                cano,
+                prdtCd
+        );
+    }
+
+    @Transactional
+    public KisOrderContext refreshOrderContext(Long userId, String tradingMode) {
+        return refreshOrderContext(userId, parseTradingMode(tradingMode));
+    }
+
     /** 사용자별 KIS 호출 토큰 버킷을 소비한다. */
     public void acquireApiRatePermit(Long userId) {
         rateLimiter.acquire(userId);
@@ -304,25 +334,7 @@ public class BrokerService {
                 return new BrokerAccountBalanceResponse(doubleChecked);
             }
 
-            rateLimiter.acquire(userId);
-            KisPsblOrderResponse resp = restClient.get()
-                    .uri(uriBuilder -> uriBuilder
-                            .scheme("https").host(ctx.host()).port(ctx.port())
-                            .path("/uapi/domestic-stock/v1/trading/inquire-psbl-order")
-                            .queryParam("CANO",             ctx.cano())
-                            .queryParam("ACNT_PRDT_CD",     ctx.prdtCd())
-                            .queryParam("PDNO",             "")
-                            .queryParam("ORD_UNPR",         "")
-                            .queryParam("ORD_DVSN",         "00")
-                            .queryParam("CMA_EVLU_AMT_ICLD_YN", "N")
-                            .queryParam("OVRS_ICLD_YN",     "N")
-                            .build())
-                    .header("authorization", "Bearer " + ctx.token())
-                    .header("appkey",    ctx.appKey())
-                    .header("appsecret", ctx.appSecret())
-                    .header("tr_id",     trId)
-                    .retrieve()
-                    .body(KisPsblOrderResponse.class);
+            KisPsblOrderResponse resp = requestInquirePsblOrder(userId, ctx, trId);
 
             if (resp != null && resp.output() != null && resp.output().orderAvailableCash() != null) {
                 cacheBalance(cacheKey, resp.output().orderAvailableCash());
@@ -331,8 +343,26 @@ public class BrokerService {
             cacheBalance(cacheKey, "0");
             return new BrokerAccountBalanceResponse("0");
 
-        } catch (org.springframework.web.client.RestClientResponseException e) {
-            String body = e.getResponseBodyAsString();
+        } catch (RestClientResponseException e) {
+            RestClientResponseException failure = e;
+            if (isTokenExpiredError(e)) {
+                try {
+                    log.warn("[BrokerBalance] token expired on inquire-psbl-order. refreshing token and retrying - userId={}, mode={}",
+                            userId, mode);
+                    KisApiContext refreshedCtx = buildContextWithForcedTokenRefresh(userId, mode);
+                    KisPsblOrderResponse retryResp = requestInquirePsblOrder(userId, refreshedCtx, trId);
+                    if (retryResp != null && retryResp.output() != null && retryResp.output().orderAvailableCash() != null) {
+                        cacheBalance(cacheKey, retryResp.output().orderAvailableCash());
+                        return new BrokerAccountBalanceResponse(retryResp.output().orderAvailableCash());
+                    }
+                    cacheBalance(cacheKey, "0");
+                    return new BrokerAccountBalanceResponse("0");
+                } catch (RestClientResponseException retryException) {
+                    failure = retryException;
+                }
+            }
+
+            String body = failure.getResponseBodyAsString();
             if (body != null && body.contains("EGW00201")) {
                 String fallback = readCachedBalance(cacheKey);
                 if (fallback != null) {
@@ -574,10 +604,29 @@ public class BrokerService {
      * {@link #getBalanceSummary} (output2 사용)와 {@link #getHoldings} (output1 사용) 가 공유한다.
      */
     private KisBalanceResponse callInquireBalance(Long userId, KisApiContext ctx, TradingMode mode) {
+        return callInquireBalance(userId, ctx, mode, false);
+    }
+
+    private KisBalanceResponse callInquireBalance(Long userId, KisApiContext ctx, TradingMode mode, boolean retriedAfterRefresh) {
         String trId = KisTrId.of(KisTrId.INQUIRE_BALANCE_PAPER, KisTrId.INQUIRE_BALANCE_LIVE, mode.name());
+        try {
+            KisBalanceResponse resp = requestInquireBalance(userId, ctx, trId);
+            return resp != null ? resp : new KisBalanceResponse(Collections.emptyList(), Collections.emptyList());
+        } catch (RestClientResponseException e) {
+            if (!retriedAfterRefresh && isTokenExpiredError(e)) {
+                log.warn("[BrokerBalance] token expired on inquire-balance. refreshing token and retrying - userId={}, mode={}",
+                        userId, mode);
+                KisApiContext refreshedCtx = buildContextWithForcedTokenRefresh(userId, mode);
+                return callInquireBalance(userId, refreshedCtx, mode, true);
+            }
+            throw e;
+        }
+    }
+
+    private KisBalanceResponse requestInquireBalance(Long userId, KisApiContext ctx, String trId) {
         rateLimiter.acquire(userId);
 
-        KisBalanceResponse resp = restClient.get()
+        return restClient.get()
                 .uri(uriBuilder -> uriBuilder
                         .scheme("https").host(ctx.host()).port(ctx.port())
                         .path("/uapi/domestic-stock/v1/trading/inquire-balance")
@@ -599,8 +648,64 @@ public class BrokerService {
                 .header("tr_id",     trId)
                 .retrieve()
                 .body(KisBalanceResponse.class);
+    }
 
-        return resp != null ? resp : new KisBalanceResponse(Collections.emptyList(), Collections.emptyList());
+    private KisPsblOrderResponse requestInquirePsblOrder(Long userId, KisApiContext ctx, String trId) {
+        rateLimiter.acquire(userId);
+
+        return restClient.get()
+                .uri(uriBuilder -> uriBuilder
+                        .scheme("https").host(ctx.host()).port(ctx.port())
+                        .path("/uapi/domestic-stock/v1/trading/inquire-psbl-order")
+                        .queryParam("CANO",             ctx.cano())
+                        .queryParam("ACNT_PRDT_CD",     ctx.prdtCd())
+                        .queryParam("PDNO",             "")
+                        .queryParam("ORD_UNPR",         "")
+                        .queryParam("ORD_DVSN",         "00")
+                        .queryParam("CMA_EVLU_AMT_ICLD_YN", "N")
+                        .queryParam("OVRS_ICLD_YN",     "N")
+                        .build())
+                .header("authorization", "Bearer " + ctx.token())
+                .header("appkey",    ctx.appKey())
+                .header("appsecret", ctx.appSecret())
+                .header("tr_id",     trId)
+                .retrieve()
+                .body(KisPsblOrderResponse.class);
+    }
+
+    private KisApiContext buildContextWithForcedTokenRefresh(Long userId, TradingMode mode) {
+        UserBrokerKey key = userBrokerKeyRepository
+                .findByUserIdAndBrokerAndTradingMode(userId, DEFAULT_BROKER, mode)
+                .orElseThrow(() -> new BusinessException(BrokerErrorCode.BROKER_KEY_NOT_FOUND));
+
+        String refreshedToken = forceRefreshKisToken(key, mode);
+        String accountNo = key.getAccountNo();
+        String cano = accountNo.length() >= 8 ? accountNo.substring(0, 8) : accountNo;
+        String prdtCd = accountNo.contains("-") ? accountNo.split("-")[1] : "01";
+        String baseUrl = getBaseUrl(mode);
+        String host = baseUrl.replace("https://", "").split(":")[0];
+        int port = Integer.parseInt(baseUrl.split(":")[2]);
+
+        return new KisApiContext(
+                refreshedToken,
+                key.getAppKey(),
+                key.getAppSecret(),
+                cano,
+                prdtCd,
+                host,
+                port
+        );
+    }
+
+    private boolean isTokenExpiredError(RestClientResponseException e) {
+        if (e == null) {
+            return false;
+        }
+        String body = e.getResponseBodyAsString();
+        if (body == null || body.isBlank()) {
+            return false;
+        }
+        return body.contains(KIS_TOKEN_EXPIRED_MSG_CD) || body.contains(KIS_TOKEN_EXPIRED_MESSAGE);
     }
 
     private long resolveCurrentPriceWithCache(
@@ -766,12 +871,20 @@ public class BrokerService {
             return inDb.token();
         }
 
-        KisTokenInfo refreshed = refreshTokenWithLock(brokerKey, tradingMode);
+        KisTokenInfo refreshed = refreshTokenWithLock(brokerKey, tradingMode, false);
         tokenCache.put(appKey, refreshed);
         return refreshed.token();
     }
 
-    private KisTokenInfo refreshTokenWithLock(UserBrokerKey brokerKey, TradingMode tradingMode) {
+    private String forceRefreshKisToken(UserBrokerKey brokerKey, TradingMode tradingMode) {
+        tokenCache.remove(brokerKey.getAppKey());
+        KisTokenInfo refreshed = refreshTokenWithLock(brokerKey, tradingMode, true);
+        tokenCache.put(brokerKey.getAppKey(), refreshed);
+        return refreshed.token();
+    }
+
+    private KisTokenInfo refreshTokenWithLock(UserBrokerKey brokerKey, TradingMode tradingMode, boolean forceRefresh) {
+        String originalToken = brokerKey.getAccessToken();
         String lockKey = buildTokenLockKey(brokerKey.getUserId(), tradingMode);
         long deadline = System.currentTimeMillis() + TOKEN_LOCK_WAIT_MS;
 
@@ -780,7 +893,7 @@ public class BrokerService {
             if (acquireRedisLock(lockKey, lockValue, TOKEN_LOCK_TTL_MS)) {
                 try {
                     KisTokenInfo reloaded = reloadTokenInfoFromDb(brokerKey);
-                    if (isTokenUsable(reloaded)) {
+                    if (shouldReuseReloadedToken(reloaded, forceRefresh, originalToken)) {
                         return reloaded;
                     }
                     return refreshTokenAndPersist(brokerKey, tradingMode);
@@ -790,15 +903,29 @@ public class BrokerService {
             }
 
             KisTokenInfo reloaded = reloadTokenInfoFromDb(brokerKey);
-            if (isTokenUsable(reloaded)) {
+            if (shouldReuseReloadedToken(reloaded, forceRefresh, originalToken)) {
                 return reloaded;
             }
             sleepQuietly(TOKEN_LOCK_RETRY_INTERVAL_MS);
         }
 
-        log.warn("[BrokerToken] lock wait timeout - userId={}, mode={}. Refreshing without lock.",
-                brokerKey.getUserId(), tradingMode);
+        log.warn("[BrokerToken] lock wait timeout - userId={}, mode={}, forceRefresh={}. Refreshing without lock.",
+                brokerKey.getUserId(), tradingMode, forceRefresh);
         return refreshTokenAndPersist(brokerKey, tradingMode);
+    }
+
+    private boolean shouldReuseReloadedToken(KisTokenInfo reloaded, boolean forceRefresh, String originalToken) {
+        if (!isTokenUsable(reloaded)) {
+            return false;
+        }
+        if (!forceRefresh) {
+            return true;
+        }
+        if (reloaded == null) {
+            return false;
+        }
+        String reloadedToken = reloaded.token();
+        return reloadedToken != null && !reloadedToken.equals(originalToken);
     }
 
     private KisTokenInfo refreshTokenAndPersist(UserBrokerKey brokerKey, TradingMode tradingMode) {

@@ -243,6 +243,22 @@ public class LiveTradingOrder {
         this.failReason = null;
     }
 
+    public void executeNow() {
+        if (!STATUS_PENDING.equals(this.status)) {
+            throw new IllegalStateException("only pending orders can be executed now");
+        }
+        if (!TYPE_OPENING_BUY.equals(this.orderType)) {
+            throw new IllegalStateException("only opening buy orders can be executed now");
+        }
+        if (this.scheduledAt == null || !this.scheduledAt.isAfter(OffsetDateTime.now())) {
+            throw new IllegalStateException("only future scheduled orders can be executed now");
+        }
+
+        OffsetDateTime now = OffsetDateTime.now();
+        this.scheduledAt = now;
+        this.nextRetryAt = now;
+    }
+
     public void cancel(String reason) {
         this.status = STATUS_CANCELED;
         this.failReason = reason;

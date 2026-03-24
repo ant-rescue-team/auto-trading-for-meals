@@ -30,6 +30,8 @@ import {
   getActiveSessions,
   getTradingAuditLogs,
   retryTradingOrderNow,
+  executeScheduledTradingOrderNow,
+  executeScheduledTradingOrdersNowBatch,
   type TradingOrderActivity,
   type TradingAuditLog,
   type StopType,
@@ -123,6 +125,7 @@ type OrderRow = {
   status: '주문예정' | '주문요청' | '접수' | '부분체결' | '체결완료' | '취소' | '거부';
   reason?: string;
   canRetry: boolean;
+  canExecuteNow: boolean;
 };
 
 const toPositionRowsFromHoldings = (holdings: BrokerHolding[]): PositionRow[] => {
@@ -414,6 +417,7 @@ const toOrderRows = (orders: TradingOrderActivity[]): OrderRow[] =>
     const effectiveTime =
       order.filledAt ?? order.failedAt ?? order.sentAt ?? order.queuedAt ?? order.requestedAt;
     const canRetry = order.status === 'FAILED' && order.retryCount <= order.maxRetry;
+    const canExecuteNow = isFutureScheduledOrder(order);
 
     return {
       id: `ORD-${order.orderId}`,
@@ -429,6 +433,7 @@ const toOrderRows = (orders: TradingOrderActivity[]): OrderRow[] =>
       status: mapOrderStatusToLabel(order),
       reason: buildOrderReason(order),
       canRetry,
+      canExecuteNow,
     };
   });
 
@@ -638,7 +643,7 @@ function PreflightChecklist({
       id: 'cash',
       label: '주문 가능 현금',
       passed: hasCashValue,
-      detail: hasCashValue ? `${fmt(Math.floor(cashNumber))}원 확인` : '조회 실패',
+      detail: hasCashValue ? `${fmt(Math.floor(cashNumber))}원` : '조회 실패',
     },
     {
       id: 'market',
@@ -973,7 +978,7 @@ function PositionsPanel({
                   </div>
                 </td>
                 <td className="px-3 py-2.5 text-right font-medium text-zinc-700">{fmt(pos.qty)}</td>
-                <td className="px-3 py-2.5 text-right text-zinc-600">{fmt(pos.avgPrice)}</td>
+                <td className="px-3 py-2.5 text-right text-zinc-600">{fmt(Math.floor(pos.avgPrice))}</td>
                 <td className="px-3 py-2.5 text-right font-medium text-zinc-800">{fmt(pos.currentPrice)}</td>
                 <td className={`px-3 py-2.5 text-right font-bold ${pos.pnl >= 0 ? 'text-[var(--color-positive)]' : 'text-[var(--color-negative)]'}`}>
                   {pos.pnl >= 0 ? '+' : ''}{fmt(pos.pnl)}
@@ -1023,6 +1028,11 @@ function OrdersPanel({
   errorMessage,
   onRetry,
   retryingOrderId,
+  onExecuteNow,
+  executingNowOrderId,
+  onExecuteNowAll,
+  executeNowEligibleCount,
+  isExecuteNowAllSubmitting,
   onMoveToMarketData,
 }: {
   orders: OrderRow[];
@@ -1030,6 +1040,11 @@ function OrdersPanel({
   errorMessage: string | null;
   onRetry: (orderId: number) => void;
   retryingOrderId: number | null;
+  onExecuteNow: (orderId: number) => void;
+  executingNowOrderId: number | null;
+  onExecuteNowAll: () => void;
+  executeNowEligibleCount: number;
+  isExecuteNowAllSubmitting: boolean;
   onMoveToMarketData: (order: OrderRow) => Promise<void>;
 }) {
   const statusStyle: Record<string, string> = {
@@ -1044,13 +1059,39 @@ function OrdersPanel({
 
   return (
     <div className="rounded-xl border border-zinc-200 bg-white">
-      <div className="flex items-center gap-2 border-b border-zinc-100 px-5 py-3">
-        <FileText size={14} className="text-zinc-400" />
-        <span className="text-xs font-bold tracking-wider text-zinc-500 uppercase">주문 / 체결</span>
+      <div className="flex items-center justify-between gap-3 border-b border-zinc-100 px-5 py-3">
+        <div className="flex items-center gap-2">
+          <FileText size={14} className="text-zinc-400" />
+          <span className="text-xs font-bold tracking-wider text-zinc-500 uppercase">주문 / 체결</span>
+        </div>
+        {executeNowEligibleCount > 0 && (
+          <button
+            type="button"
+            onClick={onExecuteNowAll}
+            disabled={isExecuteNowAllSubmitting}
+            className="rounded border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[10px] font-semibold text-emerald-700 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {isExecuteNowAllSubmitting
+              ? '일괄 요청중'
+              : `주문예정 전체 시장가 매수 (${executeNowEligibleCount})`}
+          </button>
+        )}
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full text-[11px]">
+        <table className="min-w-[1120px] w-full table-fixed text-[11px]">
+          <colgroup>
+            <col className="w-[96px]" />
+            <col className="w-[130px]" />
+            <col className="w-[68px]" />
+            <col className="w-[68px]" />
+            <col className="w-[68px]" />
+            <col className="w-[88px]" />
+            <col className="w-[84px]" />
+            <col className="w-[84px]" />
+            <col className="w-[84px]" />
+            <col className="w-[350px]" />
+          </colgroup>
           <thead>
             <tr className="border-b border-zinc-100 bg-zinc-50/60 text-zinc-400">
               <th className="px-4 py-2 text-left font-medium">시각</th>
@@ -1123,21 +1164,36 @@ function OrdersPanel({
                   </>
                 )}
                 <td className="px-3 py-2 text-center">
-                  <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${statusStyle[order.status] ?? ''}`}>
+                  <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold whitespace-nowrap ${statusStyle[order.status] ?? ''}`}>
                     {order.status}
                   </span>
                 </td>
                 <td className="px-4 py-2 text-zinc-500">
-                  <div className="flex items-center gap-2">
-                    <span>{order.reason ?? '-'}</span>
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span
+                      className="min-w-0 flex-1 truncate"
+                      title={order.reason ?? '-'}
+                    >
+                      {order.reason ?? '-'}
+                    </span>
                     {order.canRetry && (
                       <button
                         type="button"
                         onClick={() => onRetry(order.orderId)}
                         disabled={retryingOrderId === order.orderId}
-                        className="rounded border border-zinc-300 px-2 py-0.5 text-[10px] font-semibold text-zinc-600 transition hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
+                        className="shrink-0 rounded border border-zinc-300 px-2 py-0.5 text-[10px] font-semibold text-zinc-600 transition hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {retryingOrderId === order.orderId ? '재시도중' : '재시도'}
+                      </button>
+                    )}
+                    {order.canExecuteNow && (
+                      <button
+                        type="button"
+                        onClick={() => onExecuteNow(order.orderId)}
+                        disabled={executingNowOrderId === order.orderId}
+                        className="shrink-0 rounded border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {executingNowOrderId === order.orderId ? '요청중' : '지금 시장가 매수'}
                       </button>
                     )}
                   </div>
@@ -1247,6 +1303,7 @@ export default function BrokerPage() {
   const router = useRouter();
   const investmentMode = useBrokerStore((s) => s.investmentMode);
   const initConnections = useBrokerStore((s) => s.initConnections);
+  const fetchBrokerStatus = useBrokerStore((s) => s.fetchStatus);
   const paperConnection = useBrokerStore((s) => s.paperConnection);
   const liveConnection = useBrokerStore((s) => s.liveConnection);
   const authUser = useAuthStore((state) => state.user);
@@ -1267,6 +1324,8 @@ export default function BrokerPage() {
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [ordersError, setOrdersError] = useState<string | null>(null);
   const [retryingOrderId, setRetryingOrderId] = useState<number | null>(null);
+  const [executingNowOrderId, setExecutingNowOrderId] = useState<number | null>(null);
+  const [executeNowAllSubmitting, setExecuteNowAllSubmitting] = useState(false);
   const [controlSubmitting, setControlSubmitting] = useState(false);
   const [controlError, setControlError] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -1448,6 +1507,7 @@ export default function BrokerPage() {
         setOrders(toOrderRows(activity.orders));
         setOrderActivities(activity.orders);
         setOrdersError(null);
+        void refreshBrokerStatusOnce();
       } catch (error) {
         if (!active) return;
         console.error('[BrokerPage] 주문/체결 로드 실패:', error);
@@ -1547,6 +1607,14 @@ export default function BrokerPage() {
     setAuditLogs(logs);
   };
 
+  const refreshBrokerStatusOnce = async () => {
+    try {
+      await fetchBrokerStatus();
+    } catch {
+      // ignore
+    }
+  };
+
   const handleStartOrSwitchStrategy = async () => {
     const strategyId = Number(selectedStrategy);
     if (!Number.isFinite(strategyId) || strategyId <= 0) {
@@ -1568,6 +1636,7 @@ export default function BrokerPage() {
       setControlError(null);
       await refreshOrdersOnce();
       await refreshAuditLogsOnce();
+      await refreshBrokerStatusOnce();
     } catch (error) {
       console.error('[BrokerPage] 자동매매 시작/전략 적용 실패:', error);
       const apiError = error as { response?: { data?: { error?: { message?: string } } } };
@@ -1619,6 +1688,7 @@ export default function BrokerPage() {
       setControlError(null);
       await refreshOrdersOnce();
       await refreshAuditLogsOnce();
+      await refreshBrokerStatusOnce();
     } catch (error) {
       console.error('[BrokerPage] 자동매매 중단 실패:', error);
       const apiError = error as { response?: { data?: { error?: { message?: string } } } };
@@ -1634,11 +1704,42 @@ export default function BrokerPage() {
       await retryTradingOrderNow(orderId);
       await refreshOrdersOnce();
       await refreshAuditLogsOnce();
+      await refreshBrokerStatusOnce();
     } catch (error) {
       console.error('[BrokerPage] 주문 재시도 실패:', error);
       setOrdersError('주문 재시도에 실패했습니다.');
     } finally {
       setRetryingOrderId(null);
+    }
+  };
+
+  const handleExecuteOrderNow = async (orderId: number) => {
+    try {
+      setExecutingNowOrderId(orderId);
+      await executeScheduledTradingOrderNow(orderId);
+      await refreshOrdersOnce();
+      await refreshAuditLogsOnce();
+      await refreshBrokerStatusOnce();
+    } catch (error) {
+      console.error('[BrokerPage] 주문 즉시집행 전환 실패:', error);
+      setOrdersError('주문 즉시집행 요청에 실패했습니다.');
+    } finally {
+      setExecutingNowOrderId(null);
+    }
+  };
+
+  const handleExecuteAllOrdersNow = async () => {
+    try {
+      setExecuteNowAllSubmitting(true);
+      await executeScheduledTradingOrdersNowBatch(currentTradingMode);
+      await refreshOrdersOnce();
+      await refreshAuditLogsOnce();
+      await refreshBrokerStatusOnce();
+    } catch (error) {
+      console.error('[BrokerPage] 주문 즉시집행 일괄 전환 실패:', error);
+      setOrdersError('주문 즉시집행 일괄 요청에 실패했습니다.');
+    } finally {
+      setExecuteNowAllSubmitting(false);
     }
   };
 
@@ -1712,6 +1813,7 @@ export default function BrokerPage() {
       && order.status === 'PENDING'
       && Boolean(order.scheduledAt),
   );
+  const executeNowEligibleCount = nextDayOpeningBuyOrders.length;
   const nextDayOrderCount = nextDayOpeningBuyOrders.length;
 
   const untilCloseLabel = (() => {
@@ -1865,6 +1967,11 @@ export default function BrokerPage() {
             errorMessage={isCurrentModeConnected ? ordersError : null}
             onRetry={handleRetryOrder}
             retryingOrderId={retryingOrderId}
+            onExecuteNow={handleExecuteOrderNow}
+            executingNowOrderId={executingNowOrderId}
+            onExecuteNowAll={handleExecuteAllOrdersNow}
+            executeNowEligibleCount={executeNowEligibleCount}
+            isExecuteNowAllSubmitting={executeNowAllSubmitting}
             onMoveToMarketData={handleMoveToMarketData}
           />
 

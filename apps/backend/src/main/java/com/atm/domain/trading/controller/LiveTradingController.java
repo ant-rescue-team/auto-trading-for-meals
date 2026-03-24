@@ -106,6 +106,24 @@ public class LiveTradingController {
         return ApiResponse.success(order.getId());
     }
 
+    @PostMapping("/orders/{orderId}/execute-now")
+    public ApiResponse<Long> executeScheduledOrderNow(
+            @AuthenticationPrincipal Long userId,
+            @PathVariable Long orderId) {
+        Long authUserId = requireUserId(userId);
+        LiveTradingOrder order = liveTradingOrderQueueService.executeScheduledOpeningBuyNow(authUserId, orderId);
+        return ApiResponse.success(order.getId());
+    }
+
+    @PostMapping("/orders/execute-now/batch")
+    public ApiResponse<Integer> executeScheduledOrdersNowBatch(
+            @AuthenticationPrincipal Long userId,
+            @RequestParam String tradingMode) {
+        Long authUserId = requireUserId(userId);
+        int updatedCount = liveTradingOrderQueueService.executeAllScheduledOpeningBuysNow(authUserId, tradingMode);
+        return ApiResponse.success(updatedCount);
+    }
+
     private Long requireUserId(Long userId) {
         if (userId == null) {
             throw new BusinessException(AuthErrorCode.AUTHENTICATION_REQUIRED);

@@ -120,21 +120,20 @@ public class KisTokenManager {
     }
 
     public String getAccessToken() {
+        return getAccessToken(false);
+    }
+
+    public String getAccessToken(boolean forceRefresh) {
         String manualToken = kisProperties.getManualToken();
         if (manualToken != null && !manualToken.trim().isEmpty()) {
+            if (forceRefresh) {
+                log.warn("[KisTokenManager] Force refresh requested, but manual token is configured. Using manual token as-is.");
+            }
             log.debug("[KisTokenManager] Using manual token from configuration.");
             return manualToken;
         }
 
-        if (tokenCache.get() == null && loadTokenFromFile()) {
-            return tokenCache.get();
-        }
-
-        if (tokenCache.get() != null && LocalDateTime.now().isBefore(tokenExpiry) && !isTokenFileMissingOrExpired()) {
-            return tokenCache.get();
-        }
-
-        synchronized (this) {
+        if (!forceRefresh) {
             if (tokenCache.get() == null && loadTokenFromFile()) {
                 return tokenCache.get();
             }
@@ -142,28 +141,65 @@ public class KisTokenManager {
             if (tokenCache.get() != null && LocalDateTime.now().isBefore(tokenExpiry) && !isTokenFileMissingOrExpired()) {
                 return tokenCache.get();
             }
+        }
 
-            log.info("[KisTokenManager] Local token file is missing or expired. Requesting new KIS access token on port 9443...");
-
-            try {
-                KisTokenResponse response = kisAuthClient.issueToken();
-                if (response != null && response.getAccess_token() != null) {
-                    tokenCache.set(response.getAccess_token());
-                    tokenExpiry = LocalDateTime.now().plusSeconds(response.getExpires_in() - 3600);
-                    saveTokenToFile(tokenCache.get(), tokenExpiry);
-                    log.info("[KisTokenManager] Token refreshed successfully. Valid until: {}",
-                            tokenExpiry.format(DATE_FORMATTER));
+        synchronized (this) {
+            if (!forceRefresh) {
+                if (tokenCache.get() == null && loadTokenFromFile()) {
                     return tokenCache.get();
                 }
-                log.error("[KisTokenManager] Token response is null or invalid.");
-                throw new RuntimeException("Failed to get KIS access token");
-            } catch (Exception e) {
-                log.error("[KisTokenManager] Token request failed. If blocked, set KIS_MANUAL_TOKEN in .env: {}",
-                        e.getMessage());
-                throw new RuntimeException(
-                        "KIS Token Generation Failed. If you are behind a firewall on port 9443, please set KIS_MANUAL_TOKEN in your .env",
-                        e);
+
+                if (tokenCache.get() != null && LocalDateTime.now().isBefore(tokenExpiry) && !isTokenFileMissingOrExpired()) {
+                    return tokenCache.get();
+                }
             }
+
+            if (forceRefresh) {
+                log.warn("[KisTokenManager] Force refreshing KIS access token.");
+            }
+            return refreshTokenInternal();
+        }
+    }
+
+    public void invalidateCachedToken() {
+        String manualToken = kisProperties.getManualToken();
+        if (manualToken != null && !manualToken.trim().isEmpty()) {
+            log.warn("[KisTokenManager] Token invalidation requested, but manual token is configured. Invalidation skipped.");
+            return;
+        }
+
+        synchronized (this) {
+            tokenCache.set(null);
+            tokenExpiry = LocalDateTime.MIN;
+            try {
+                Files.deleteIfExists(tokenFilePath);
+            } catch (Exception e) {
+                log.warn("[KisTokenManager] Failed to delete token cache file during invalidation: {}", e.getMessage());
+            }
+        }
+    }
+
+    private String refreshTokenInternal() {
+        log.info("[KisTokenManager] Local token file is missing or expired. Requesting new KIS access token on port 9443...");
+
+        try {
+            KisTokenResponse response = kisAuthClient.issueToken();
+            if (response != null && response.getAccess_token() != null) {
+                tokenCache.set(response.getAccess_token());
+                tokenExpiry = LocalDateTime.now().plusSeconds(response.getExpires_in() - 3600);
+                saveTokenToFile(tokenCache.get(), tokenExpiry);
+                log.info("[KisTokenManager] Token refreshed successfully. Valid until: {}",
+                        tokenExpiry.format(DATE_FORMATTER));
+                return tokenCache.get();
+            }
+            log.error("[KisTokenManager] Token response is null or invalid.");
+            throw new RuntimeException("Failed to get KIS access token");
+        } catch (Exception e) {
+            log.error("[KisTokenManager] Token request failed. If blocked, set KIS_MANUAL_TOKEN in .env: {}",
+                    e.getMessage());
+            throw new RuntimeException(
+                    "KIS Token Generation Failed. If you are behind a firewall on port 9443, please set KIS_MANUAL_TOKEN in your .env",
+                    e);
         }
     }
 }
