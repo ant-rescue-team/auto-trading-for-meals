@@ -36,11 +36,12 @@ const SideNavigation = () => {
     <>
       <aside
         className={`fixed top-0 left-0 z-50 flex h-screen flex-col border-r border-zinc-200 bg-white text-zinc-600 shadow-sm transition-all duration-300 ease-in-out ${
-          isOpen ? 'w-[260px]' : 'w-[70px]'
+          isOpen ? 'w-[220px]' : 'w-[70px]'
         }`}
       >
-        <div className="flex flex-col border-b border-zinc-100">
-          <div className="flex h-16 min-h-[64px] items-center overflow-hidden px-4 py-4">
+        {/* Top Section */}
+        <div className="flex flex-col">
+          <div className="flex h-14 items-center overflow-hidden border-b border-gray-200 px-4">
             <Link
               href="/"
               className={`flex items-center gap-2 overflow-hidden transition-all duration-300 ${!isOpen ? 'w-0 opacity-0' : 'w-full opacity-100'}`}
@@ -121,7 +122,7 @@ const SideNavigation = () => {
 
       <div
         className={`flex-shrink-0 transition-all duration-300 ease-in-out ${
-          isOpen ? 'w-[260px]' : 'w-[70px]'
+          isOpen ? 'w-[220px]' : 'w-[70px]'
         }`}
       />
 

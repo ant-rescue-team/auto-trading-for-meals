@@ -11,14 +11,14 @@ const GlossaryPage = () => {
   const { selectedTermId } = useGlossaryStore();
 
   return (
-    <div className="flex h-full min-h-[calc(100vh-64px)]">
+    <div className="flex h-[calc(100vh-56px)] overflow-hidden">
       {/* Left Sidebar */}
       <GlossarySidebar />
 
       {/* Main Content */}
       <div className="flex flex-1 flex-col overflow-hidden">
         {/* Search Bar */}
-        <div className="flex items-center justify-end border-b border-[#e8e0c8] px-6 py-3">
+        <div className="flex h-14 items-center justify-end border-b border-[#e8e0c8] px-6">
           <GlossarySearch />
         </div>
 
