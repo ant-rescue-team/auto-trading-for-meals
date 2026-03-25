@@ -3,6 +3,7 @@ package com.atm.domain.minigame.controller;
 import com.atm.domain.auth.exception.AuthErrorCode;
 import com.atm.domain.minigame.dto.request.MiniGameRankingCreateRequest;
 import com.atm.domain.minigame.dto.response.MiniGameRankingResponse;
+import com.atm.domain.minigame.dto.response.MiniGameScoreSaveResponse;
 import com.atm.domain.minigame.service.MiniGameRankingService;
 import com.atm.global.exception.BusinessException;
 import jakarta.validation.Valid;
@@ -35,7 +36,7 @@ public class MiniGameRankingController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public MiniGameRankingResponse createRanking(
+    public MiniGameScoreSaveResponse createRanking(
             @AuthenticationPrincipal Long userId,
             @Valid @RequestBody MiniGameRankingCreateRequest request
     ) {

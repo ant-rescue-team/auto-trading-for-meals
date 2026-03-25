@@ -30,14 +30,14 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({ onClose }) => {
 
   const [gameState, setGameState] = useState<'START' | 'PLAYING' | 'GAMEOVER'>('START');
   const [score, setScore] = useState(0);
-  const [hasSavedScore, setHasSavedScore] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isAwaitingStart, setIsAwaitingStart] = useState(false);
+  const [isAutoSavingScore, setIsAutoSavingScore] = useState(false);
+  const [hasTriedAutoSave, setHasTriedAutoSave] = useState(false);
 
   const [rankings, setRankings] = useState<MiniGameRankingResponse[]>([]);
   const [isRankingOpen, setIsRankingOpen] = useState(false);
   const [isLoadingRankings, setIsLoadingRankings] = useState(false);
-  const [isSavingScore, setIsSavingScore] = useState(false);
 
   const playerImgRef = useRef<HTMLImageElement | null>(null);
 
@@ -286,9 +286,10 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({ onClose }) => {
     g.pillars = [];
 
     setScore(0);
-    setHasSavedScore(false);
     setStatusMessage(null);
     setIsAwaitingStart(true);
+    setHasTriedAutoSave(false);
+    setIsAutoSavingScore(false);
     setGameState('PLAYING');
 
     if (requestRef.current) cancelAnimationFrame(requestRef.current);
@@ -338,33 +339,6 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({ onClose }) => {
     await loadRankings();
   };
 
-  const handleSaveScore = async () => {
-    if (hasSavedScore) {
-      setStatusMessage('이번 점수는 이미 저장했어요.');
-      return;
-    }
-
-    if (score < 0) {
-      setStatusMessage('유효한 점수가 아닙니다.');
-      return;
-    }
-
-    setIsSavingScore(true);
-    try {
-      await createMiniGameRanking({
-        score,
-      });
-      setHasSavedScore(true);
-      setStatusMessage('랭킹 저장 완료!');
-      await openRanking();
-    } catch (error) {
-      console.error(error);
-      setStatusMessage('랭킹 저장에 실패했어요. 로그인 상태를 확인해 주세요.');
-    } finally {
-      setIsSavingScore(false);
-    }
-  };
-
   useEffect(() => {
     return () => {
       if (requestRef.current) cancelAnimationFrame(requestRef.current);
@@ -372,8 +346,53 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({ onClose }) => {
   }, []);
 
   useEffect(() => {
+    if (gameState !== 'GAMEOVER' || hasTriedAutoSave || score <= 0) {
+      return;
+    }
+
+    let isCancelled = false;
+
+    const saveScoreIfNewRecord = async () => {
+      setHasTriedAutoSave(true);
+      setIsAutoSavingScore(true);
+      try {
+        const result = await createMiniGameRanking({ score });
+        if (isCancelled) return;
+
+        if (result.newRecord) {
+          setStatusMessage(`신기록 ${result.bestScore}점! 자동 저장됐어요.`);
+          void loadRankings();
+        } else {
+          setStatusMessage(`신기록이 아니어서 저장하지 않았어요. 최고 점수: ${result.bestScore}점`);
+        }
+      } catch (error) {
+        if (!isCancelled) {
+          console.error(error);
+          setStatusMessage('자동 저장에 실패했어요. 로그인 상태를 확인해 주세요.');
+        }
+      } finally {
+        if (!isCancelled) {
+          setIsAutoSavingScore(false);
+        }
+      }
+    };
+
+    void saveScoreIfNewRecord();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [gameState, hasTriedAutoSave, score]);
+
+  useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const g = gameRef.current;
+
+      if (g.state === 'GAMEOVER' && e.code === 'Space') {
+        e.preventDefault();
+        startGameRef.current();
+        return;
+      }
 
       if (e.code === 'Space' || e.code === 'ArrowUp') {
         e.preventDefault();
@@ -397,7 +416,7 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({ onClose }) => {
       <div className="relative flex h-[600px] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border-4 border-[var(--color-oatmeal-brown)] bg-sky-100 shadow-2xl">
         <div className="absolute top-0 z-10 flex w-full items-center justify-between p-6">
           <h2 className="text-3xl font-black tracking-wider text-[var(--color-oatmeal-brown)] drop-shadow-sm">
-            박밥벌의 플래피버트
+            박밥벌의 플래피버드
           </h2>
           <div className="flex items-center gap-6">
             <div className="rounded-full border-2 border-blue-200 bg-white/90 px-4 py-2 text-xl font-bold text-blue-700 shadow-inner">
@@ -475,22 +494,16 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({ onClose }) => {
                 <h3 className="mb-2 text-4xl font-black text-red-600">게임 오버!</h3>
                 <p className="mb-4 text-2xl font-bold text-gray-800">최종 점수: {score}점</p>
                 <p className="mb-4 text-sm font-semibold text-gray-600">
-                  점수 저장 시 오트밀 계정 닉네임으로 자동 등록됩니다.
+                  신기록이면 오트밀 계정 닉네임으로 자동 저장됩니다.
                 </p>
 
                 <div className="mb-4">
-                  <button
-                    onClick={() => {
-                      void handleSaveScore();
-                    }}
-                    disabled={isSavingScore || hasSavedScore}
-                    className="w-full rounded-lg bg-blue-600 px-5 py-3 text-lg font-bold text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-400"
-                  >
-                    {hasSavedScore ? '저장됨' : isSavingScore ? '저장 중...' : '점수 저장'}
-                  </button>
+                  {isAutoSavingScore ? (
+                    <p className="text-sm font-semibold text-blue-700">신기록 자동 저장 확인 중...</p>
+                  ) : (
+                    statusMessage && <p className="text-sm font-semibold text-gray-700">{statusMessage}</p>
+                  )}
                 </div>
-
-                {statusMessage && <p className="mb-5 text-sm font-semibold text-gray-700">{statusMessage}</p>}
 
                 <div className="grid grid-cols-3 gap-3">
                   <button

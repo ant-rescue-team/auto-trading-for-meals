@@ -38,4 +38,8 @@ public class MiniGameRanking extends BaseTimeEntity {
         this.user = user;
         this.score = score;
     }
+
+    public void updateScore(Integer score) {
+        this.score = score;
+    }
 }
