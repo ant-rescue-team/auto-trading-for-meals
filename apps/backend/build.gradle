@@ -73,6 +73,9 @@ dependencies {
     
     // AI Chatbot (Gemini)
     implementation 'org.springframework.ai:spring-ai-openai-spring-boot-starter'
+    
+    // PGVector for vector search
+    implementation 'com.pgvector:pgvector:0.1.6'
 
     // 4) 로깅 설정 및 환경 변수
     implementation 'io.github.cdimascio:dotenv-java:3.0.0'

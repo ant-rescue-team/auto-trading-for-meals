@@ -4,7 +4,6 @@ import React, { useMemo } from 'react';
 import { FileQuestion } from 'lucide-react';
 import GlossaryCard from './GlossaryCard';
 import { useGlossaryStore } from '../store/glossaryStore';
-import { glossaryTerms, guideTerms } from '../mock/glossaryData';
 
 const ITEMS_PER_PAGE = 8;
 
@@ -18,42 +17,47 @@ const GlossaryCardGrid = () => {
     showBookmarksOnly,
     showGuideOnly,
     selectedLevels,
+    terms,
+    guideTerms,
+    isLoading,
   } = useGlossaryStore();
 
   const filteredTerms = useMemo(() => {
-    // 가이드 모드
-    let terms = showGuideOnly ? [...guideTerms] : [...glossaryTerms];
+    let result = showGuideOnly ? [...guideTerms] : [...terms];
 
     // 레벨 필터 (가이드 모드가 아닐 때만)
     if (!showGuideOnly && selectedLevels.size > 0) {
-      terms = terms.filter((t) => selectedLevels.has(t.level));
+      result = result.filter((t) => selectedLevels.has(t.level));
     }
 
     // 북마크 필터
     if (showBookmarksOnly) {
-      const allTerms = [...glossaryTerms, ...guideTerms];
-      terms = allTerms.filter((t) => bookmarkedIds.has(t.id));
+      result = result.filter((t) => bookmarkedIds.has(t.id));
     }
 
     // 카테고리 필터
     if (selectedCategory !== '전체' && !showBookmarksOnly && !showGuideOnly) {
-      terms = terms.filter((t) => t.category === selectedCategory);
+      result = result.filter((t) => t.category === selectedCategory);
     }
 
-    // 검색 필터
-    if (searchQuery.trim()) {
-      const query = searchQuery.toLowerCase();
-      terms = terms.filter(
-        (t) =>
-          t.term_ko.toLowerCase().includes(query) ||
-          t.term_en.toLowerCase().includes(query) ||
-          t.short_definition.toLowerCase().includes(query) ||
-          (t.aliases && t.aliases.some((a) => a.toLowerCase().includes(query))) ||
-          (t.search_keywords && t.search_keywords.some((k) => k.toLowerCase().includes(query))),
-      );
-    }
+    // 초급 -> 중급 -> 고급 정렬 (같은 레벨 내에서는 가나다순)
+    const LEVEL_WEIGHT: Record<string, number> = {
+      beginner: 1,
+      intermediate: 2,
+      advanced: 3,
+      guide: 4,
+    };
 
-    return terms;
+    result.sort((a, b) => {
+      const weightA = LEVEL_WEIGHT[a.level] || 99;
+      const weightB = LEVEL_WEIGHT[b.level] || 99;
+      if (weightA !== weightB) {
+        return weightA - weightB;
+      }
+      return a.term_ko.localeCompare(b.term_ko);
+    });
+
+    return result;
   }, [
     selectedCategory,
     searchQuery,
@@ -61,6 +65,8 @@ const GlossaryCardGrid = () => {
     showBookmarksOnly,
     showGuideOnly,
     selectedLevels,
+    terms,
+    guideTerms,
   ]);
 
   const totalPages = Math.max(1, Math.ceil(filteredTerms.length / ITEMS_PER_PAGE));
@@ -92,7 +98,31 @@ const GlossaryCardGrid = () => {
       </div>
 
       {/* Cards */}
-      {paginatedTerms.length > 0 ? (
+      {isLoading ? (
+        <div className="grid grid-cols-2 gap-4">
+          {Array.from({ length: ITEMS_PER_PAGE }).map((_, i) => (
+            <div
+              key={`skeleton-${i}`}
+              className="flex w-full flex-col items-start rounded-xl border border-zinc-100 bg-white p-5 text-left shadow-sm"
+            >
+              <div className="mb-2 flex w-full items-start justify-between">
+                <div className="flex flex-col gap-2">
+                  <div className="h-5 w-48 animate-pulse rounded-md bg-zinc-200" />
+                  <div className="mt-1 flex items-center gap-1.5">
+                    <div className="h-5 w-10 animate-pulse rounded-md bg-zinc-100" />
+                    <div className="h-5 w-16 animate-pulse rounded-md bg-zinc-100" />
+                  </div>
+                </div>
+                <div className="h-6 w-6 flex-shrink-0 animate-pulse rounded-md bg-zinc-100" />
+              </div>
+              <div className="mt-2 w-full space-y-2">
+                <div className="h-4 w-full animate-pulse rounded-md bg-zinc-100" />
+                <div className="h-4 w-[85%] animate-pulse rounded-md bg-zinc-100" />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : paginatedTerms.length > 0 ? (
         <div className="grid grid-cols-2 gap-4">
           {paginatedTerms.map((term) => (
             <GlossaryCard key={term.id} term={term} />

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Layers,
   Bookmark,
@@ -13,7 +13,6 @@ import {
   Cpu,
 } from 'lucide-react';
 import { useGlossaryStore } from '../store/glossaryStore';
-import { glossaryTerms, totalTermCount, guideTermCount } from '../mock/glossaryData';
 import type { GlossaryCategory, GlossaryLevel } from '../types/glossary';
 
 const LEVEL_CHIPS: { level: GlossaryLevel | 'all'; label: string }[] = [
@@ -25,23 +24,23 @@ const LEVEL_CHIPS: { level: GlossaryLevel | 'all'; label: string }[] = [
 
 const CATEGORIES: { name: GlossaryCategory; icon: React.ReactNode }[] = [
   { name: '전체', icon: <Layers size={16} /> },
-  { name: '기초 및 시장', icon: <TrendingUp size={16} /> },
-  { name: '주문 및 매매', icon: <BarChart3 size={16} /> },
-  { name: '재무 및 가치 지표', icon: <DollarSign size={16} /> },
-  { name: '차트 및 기술적 지표', icon: <CandlestickChart size={16} /> },
-  { name: '포트폴리오 및 리스크 관리', icon: <Shield size={16} /> },
-  { name: '전략 및 매매 로직', icon: <Cpu size={16} /> },
+  { name: '시장 기초', icon: <TrendingUp size={16} /> },
+  { name: '매매', icon: <BarChart3 size={16} /> },
+  { name: '가치 지표', icon: <DollarSign size={16} /> },
+  { name: '기술적 지표', icon: <CandlestickChart size={16} /> },
+  { name: '포트폴리오 관리', icon: <Shield size={16} /> },
+  { name: '전략', icon: <Cpu size={16} /> },
 ];
 
 // 사이드바에 표시할 짧은 이름
 const CATEGORY_SHORT_NAMES: Record<string, string> = {
   전체: '전체',
-  '기초 및 시장': '시장 기초',
-  '주문 및 매매': '매매',
-  '재무 및 가치 지표': '가치 지표',
-  '차트 및 기술적 지표': '기술적 지표',
-  '포트폴리오 및 리스크 관리': '리스크 관리',
-  '전략 및 매매 로직': '전략',
+  '시장 기초': '시장 기초',
+  매매: '매매',
+  '가치 지표': '가치 지표',
+  '기술적 지표': '기술적 지표',
+  '포트폴리오 관리': '포트폴리오 관리',
+  전략: '전략',
 };
 
 const GlossarySidebar = () => {
@@ -55,6 +54,9 @@ const GlossarySidebar = () => {
     setShowGuideOnly,
     selectedLevels,
     toggleLevel,
+    terms,
+    guideTerms,
+    searchQuery,
   } = useGlossaryStore();
 
   const [showToast, setShowToast] = useState(false);
@@ -80,14 +82,21 @@ const GlossarySidebar = () => {
   }, [selectedLevels]);
 
   // 현재 선택된 레벨에 맞는 용어들
-  const filteredByLevel = isAllLevels
-    ? glossaryTerms
-    : glossaryTerms.filter((t) => selectedLevels.has(t.level));
+  const filteredByLevel = isAllLevels ? terms : terms.filter((t) => selectedLevels.has(t.level));
 
   const getCategoryCount = (category: GlossaryCategory) => {
     if (category === '전체') return filteredByLevel.length;
     return filteredByLevel.filter((t) => t.category === category).length;
   };
+
+  const dynamicGuideCount = guideTerms.length;
+
+  const dynamicBookmarkCount = useMemo(() => {
+    if (!searchQuery.trim()) return bookmarkedIds.size;
+
+    // API 검색 결과에 포함된 북마크 용어
+    return terms.filter((t) => bookmarkedIds.has(t.id)).length;
+  }, [searchQuery, terms, bookmarkedIds]);
 
   return (
     <aside className="relative flex w-[220px] flex-shrink-0 flex-col border-r border-[#e8e0c8] bg-white">
@@ -99,7 +108,7 @@ const GlossarySidebar = () => {
           </div>
           <div>
             <h1 className="text-sm font-bold text-zinc-800">투자 용어집</h1>
-            <p className="text-[10px] text-zinc-400">{totalTermCount}개 용어 수록</p>
+            <p className="text-[10px] text-zinc-400">148개 용어 수록</p>
           </div>
         </div>
       </div>
@@ -154,24 +163,20 @@ const GlossarySidebar = () => {
           onClick={() => setShowBookmarksOnly(!showBookmarksOnly)}
           className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-all ${
             showBookmarksOnly
-              ? 'bg-[var(--color-oatmeal-green)]/30 font-semibold text-[var(--color-oatmeal-brown)]'
+              ? 'bg-yellow-50 font-semibold text-yellow-700'
               : 'font-medium text-zinc-500 hover:bg-zinc-50 hover:text-zinc-700'
           }`}
         >
           <Bookmark
             size={18}
-            className={`flex-shrink-0 ${
-              showBookmarksOnly || bookmarkedIds.size > 0
-                ? 'fill-[var(--color-oatmeal-brown)] text-[var(--color-oatmeal-brown)]'
-                : 'text-zinc-400'
-            }`}
+            className={`flex-shrink-0 ${showBookmarksOnly ? 'fill-yellow-600 text-yellow-600' : 'text-zinc-400'}`}
           />
           <span>북마크</span>
-          {bookmarkedIds.size > 0 && (
-            <span className="ml-auto flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[var(--color-oatmeal-brown)] px-1.5 text-xs font-semibold text-white">
-              {bookmarkedIds.size}
-            </span>
-          )}
+          <span
+            className={`ml-auto text-xs ${showBookmarksOnly ? 'text-yellow-600' : 'text-zinc-400'}`}
+          >
+            {dynamicBookmarkCount}
+          </span>
         </button>
       </div>
 
@@ -191,7 +196,7 @@ const GlossarySidebar = () => {
           />
           <span>필수 용어</span>
           <span className={`ml-auto text-xs ${showGuideOnly ? 'text-blue-600' : 'text-zinc-400'}`}>
-            {guideTermCount}
+            {dynamicGuideCount}
           </span>
         </button>
       </div>

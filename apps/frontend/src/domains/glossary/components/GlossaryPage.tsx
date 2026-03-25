@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import GlossarySidebar from './GlossarySidebar';
 import GlossarySearch from './GlossarySearch';
 import GlossaryCardGrid from './GlossaryCardGrid';
@@ -8,7 +8,11 @@ import GlossaryDetailPanel from './GlossaryDetailPanel';
 import { useGlossaryStore } from '../store/glossaryStore';
 
 const GlossaryPage = () => {
-  const { selectedTermId } = useGlossaryStore();
+  const { selectedTermId, fetchInitial, isPanelExpanded } = useGlossaryStore();
+
+  useEffect(() => {
+    fetchInitial();
+  }, [fetchInitial]);
 
   return (
     <div className="flex h-[calc(100vh-56px)] overflow-hidden">
@@ -16,7 +20,9 @@ const GlossaryPage = () => {
       <GlossarySidebar />
 
       {/* Main Content */}
-      <div className="flex flex-1 flex-col overflow-hidden">
+      <div
+        className={`flex flex-col overflow-hidden ${isPanelExpanded && selectedTermId ? 'hidden' : 'flex-1'}`}
+      >
         {/* Search Bar */}
         <div className="flex h-14 items-center justify-end border-b border-[#e8e0c8] px-6">
           <GlossarySearch />

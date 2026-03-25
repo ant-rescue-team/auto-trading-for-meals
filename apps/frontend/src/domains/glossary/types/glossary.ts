@@ -1,13 +1,13 @@
-export type GlossaryLevel = 'beginner' | 'intermediate' | 'advanced' | 'guide';
+export type GlossaryLevel = 'beginner' | 'intermediate' | 'advanced';
 
 export type GlossaryCategory =
   | '전체'
-  | '기초 및 시장'
-  | '주문 및 매매'
-  | '재무 및 가치 지표'
-  | '차트 및 기술적 지표'
-  | '포트폴리오 및 리스크 관리'
-  | '전략 및 매매 로직';
+  | '시장 기초'
+  | '매매'
+  | '가치 지표'
+  | '기술적 지표'
+  | '포트폴리오 관리'
+  | '전략';
 
 export interface GlossaryExample {
   situation: string;
@@ -17,6 +17,7 @@ export interface GlossaryExample {
 export interface GlossaryTerm {
   id: string;
   level: GlossaryLevel;
+  is_guide: boolean;
   order: number;
   term_ko: string;
   term_en: string;

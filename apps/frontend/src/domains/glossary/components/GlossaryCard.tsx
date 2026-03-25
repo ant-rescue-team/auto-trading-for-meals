@@ -9,16 +9,15 @@ const LEVEL_BADGE: Record<GlossaryLevel, { label: string; className: string }> =
   beginner: { label: '초급', className: 'bg-emerald-100 text-emerald-700' },
   intermediate: { label: '중급', className: 'bg-amber-100 text-amber-700' },
   advanced: { label: '고급', className: 'bg-rose-100 text-rose-700' },
-  guide: { label: '가이드', className: 'bg-blue-100 text-blue-700' },
 };
 
 const CATEGORY_COLORS: Record<string, { bg: string; text: string }> = {
-  '기초 및 시장': { bg: 'bg-sky-100', text: 'text-sky-700' },
-  '주문 및 매매': { bg: 'bg-amber-100', text: 'text-amber-700' },
-  '재무 및 가치 지표': { bg: 'bg-violet-100', text: 'text-violet-700' },
-  '차트 및 기술적 지표': { bg: 'bg-orange-100', text: 'text-orange-700' },
-  '포트폴리오 및 리스크 관리': { bg: 'bg-teal-100', text: 'text-teal-700' },
-  '전략 및 매매 로직': { bg: 'bg-indigo-100', text: 'text-indigo-700' },
+  '시장 기초': { bg: 'bg-sky-100', text: 'text-sky-700' },
+  매매: { bg: 'bg-fuchsia-100', text: 'text-fuchsia-700' },
+  '가치 지표': { bg: 'bg-violet-100', text: 'text-violet-700' },
+  '기술적 지표': { bg: 'bg-orange-100', text: 'text-orange-700' },
+  '포트폴리오 관리': { bg: 'bg-slate-100', text: 'text-slate-700' },
+  전략: { bg: 'bg-indigo-100', text: 'text-indigo-700' },
 };
 
 interface GlossaryCardProps {
@@ -83,7 +82,7 @@ const GlossaryCard = ({ term }: GlossaryCardProps) => {
             size={18}
             className={
               isBookmarked
-                ? 'fill-[var(--color-oatmeal-brown)] text-[var(--color-oatmeal-brown)]'
+                ? 'fill-yellow-500 text-yellow-500'
                 : 'text-zinc-300 group-hover:text-zinc-400'
             }
           />
