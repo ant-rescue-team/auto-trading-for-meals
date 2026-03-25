@@ -19,5 +19,10 @@ public class RealtimePriceDto {
     private String changeSign;
     private String accumulatedVolume;
     private String accumulatedTradeValue;
+    private String marketCap;
+    private String per;
+    private String pbr;
+    private String eps;
+    private String foreignOwnershipPct;
     private String updatedAt;
 }

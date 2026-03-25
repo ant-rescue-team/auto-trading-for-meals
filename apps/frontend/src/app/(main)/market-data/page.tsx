@@ -28,6 +28,55 @@ const ZOOM_STEP = 10;
 
 export type TimeframeType = '1D' | '1W' | '1M' | '1m';
 
+const parseRealtimeNumber = (value: string | null | undefined): number | null => {
+  if (!value) {
+    return null;
+  }
+  const parsed = Number(value.replace(/,/g, '').trim());
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
+const parseMinuteKeyFromCandleTime = (value: string | null | undefined): string | null => {
+  if (!value) {
+    return null;
+  }
+
+  const normalized = value.replace(' ', 'T');
+  const parsed = new Date(normalized);
+  if (!Number.isFinite(parsed.getTime())) {
+    return null;
+  }
+
+  const year = parsed.getFullYear();
+  const month = String(parsed.getMonth() + 1).padStart(2, '0');
+  const day = String(parsed.getDate()).padStart(2, '0');
+  const hour = String(parsed.getHours()).padStart(2, '0');
+  const minute = String(parsed.getMinutes()).padStart(2, '0');
+  return `${year}-${month}-${day} ${hour}:${minute}`;
+};
+
+const parseMinuteKeyFromRealtime = (
+  businessDate: string | null | undefined,
+  tradeTime: string | null | undefined,
+): string | null => {
+  if (!businessDate || !tradeTime) {
+    return null;
+  }
+
+  const d = businessDate.replace(/[^0-9]/g, '');
+  const t = tradeTime.replace(/[^0-9]/g, '');
+  if (d.length !== 8 || t.length < 4) {
+    return null;
+  }
+
+  const yyyy = d.slice(0, 4);
+  const mm = d.slice(4, 6);
+  const dd = d.slice(6, 8);
+  const hh = t.slice(0, 2).padStart(2, '0');
+  const mi = t.slice(2, 4).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd} ${hh}:${mi}`;
+};
+
 export default function MarketDataPage() {
   return (
     <React.Suspense
@@ -68,7 +117,10 @@ function MarketDataPageContent() {
     data: apiCandles,
     isLoading: isCandlesLoading,
     isFetching: isCandlesFetching,
-  } = useCandles(symbolId, timeframe);
+  } = useCandles(symbolId, timeframe, {
+    refetchIntervalMs: timeframe === '1m' ? 5000 : false,
+    staleTimeMs: timeframe === '1m' ? 0 : 5 * 60 * 1000,
+  });
   const { data: realtimePrice } = useRealtimePrice(resolvedSymbolCode);
   const isCandlesPending = isCandlesLoading || isCandlesFetching;
   const realtimeCurrentPrice = realtimePrice?.currentPrice ?? null;
@@ -79,13 +131,34 @@ function MarketDataPageContent() {
       return baseData;
     }
 
-    const latestPrice = Number(realtimeCurrentPrice.replace(/,/g, '').trim());
-    if (!Number.isFinite(latestPrice)) {
+    const latestPrice = parseRealtimeNumber(realtimeCurrentPrice);
+    if (latestPrice === null) {
       return baseData;
     }
 
     const lastIdx = baseData.length - 1;
     const last = baseData[lastIdx];
+    if (timeframe === '1m') {
+      const realtimeMinuteKey = parseMinuteKeyFromRealtime(
+        realtimePrice?.businessDate,
+        realtimePrice?.tradeTime,
+      );
+      const lastMinuteKey = parseMinuteKeyFromCandleTime(last?.time);
+
+      if (realtimeMinuteKey && lastMinuteKey && realtimeMinuteKey !== lastMinuteKey) {
+        baseData.push({
+          ...last,
+          time: `${realtimeMinuteKey}:00`,
+          open: latestPrice,
+          high: latestPrice,
+          low: latestPrice,
+          close: latestPrice,
+          volume: 0,
+        });
+        return baseData;
+      }
+    }
+
     baseData[lastIdx] = {
       ...last,
       close: latestPrice,
@@ -94,7 +167,7 @@ function MarketDataPageContent() {
     };
 
     return baseData;
-  }, [apiCandles, realtimeCurrentPrice]);
+  }, [apiCandles, realtimeCurrentPrice, realtimePrice?.businessDate, realtimePrice?.tradeTime, timeframe]);
 
   const [visibleCount, setVisibleCount] = useState(DEFAULT_VISIBLE_COUNT);
   const [startIndex, setStartIndex] = useState(Math.max(0, allData.length - DEFAULT_VISIBLE_COUNT));
@@ -106,6 +179,7 @@ function MarketDataPageContent() {
   const [isWindowReady, setIsWindowReady] = useState(false);
   const startIndexRef = React.useRef(startIndex);
   const visibleCountRef = React.useRef(visibleCount);
+  const previousAllDataLengthRef = React.useRef(allData.length);
 
   const [activeIndicators, setActiveIndicators] = useState({
     ma5: true,
@@ -153,13 +227,32 @@ function MarketDataPageContent() {
     setStartIndex((prev) => Math.max(0, Math.min(prev, maxStart)));
   }, [allData.length, visibleCount]);
 
+  React.useEffect(() => {
+    const prevLength = previousAllDataLengthRef.current;
+    const currentLength = allData.length;
+    previousAllDataLengthRef.current = currentLength;
+
+    if (currentLength <= prevLength) {
+      return;
+    }
+
+    const prevMaxStart = Math.max(0, prevLength - visibleCountRef.current);
+    const wasFollowingRightEdge = startIndexRef.current >= Math.max(0, prevMaxStart - 1);
+    if (!wasFollowingRightEdge) {
+      return;
+    }
+
+    const nextStart = Math.max(0, currentLength - visibleCountRef.current);
+    setStartIndex(nextStart);
+  }, [allData.length]);
+
   const handlePan = (shiftDataCount: number) => {
     setStartIndex((prev) =>
       Math.max(0, Math.min(allData.length - visibleCount, prev - shiftDataCount)),
     );
   };
 
-  const handleZoom = (deltaY: number, anchorIndex: number) => {
+  const handleZoom = (deltaY: number, _anchorIndex: number) => {
     if (allData.length === 0) {
       return;
     }
@@ -179,8 +272,11 @@ function MarketDataPageContent() {
     }
 
     const currentStart = startIndexRef.current;
-    const rel = (anchorIndex - currentStart) / Math.max(1, currentVisibleCount - 1);
-    const targetStart = anchorIndex - Math.round(rel * Math.max(1, nextVisibleCount - 1));
+    const rightEdgeIndex = Math.max(
+      0,
+      Math.min(allData.length - 1, currentStart + currentVisibleCount - 1),
+    );
+    const targetStart = rightEdgeIndex - Math.max(0, nextVisibleCount - 1);
     const maxStart = Math.max(0, allData.length - nextVisibleCount);
     const clampedStart = Math.max(0, Math.min(maxStart, targetStart));
 
@@ -386,7 +482,7 @@ function MarketDataPageContent() {
             )}
           </div>
 
-          <FinancialTableTabs />
+          <FinancialTableTabs symbolId={symbolId} />
         </section>
 
         <aside className="flex w-80 shrink-0 flex-col overflow-y-auto border-l border-gray-200 bg-gray-50">

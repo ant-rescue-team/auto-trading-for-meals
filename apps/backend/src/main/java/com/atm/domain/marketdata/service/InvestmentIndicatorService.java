@@ -78,14 +78,20 @@ public class InvestmentIndicatorService {
         SymbolQuoteLast quote = symbolQuoteLastRepository.findById(symbolId).orElse(null);
         log.info("[InvestmentIndicator] step3: quote={}", quote != null ? "있음" : "없음");
 
-        // 4) 과거 연도 DTO 생성
+        // 4) 과거 연도 DTO 생성 (실데이터가 있는 연도만 포함)
         List<InvestmentIndicatorYearDto> yearDtos = new ArrayList<>();
         for (int year = startYear; year <= endYear; year++) {
-            yearDtos.add(buildHistoricalYear(year, annualMap.get(year), snapshotMap.get(year)));
+            InvestmentIndicatorYearDto historical = buildHistoricalYear(year, annualMap.get(year), snapshotMap.get(year));
+            if (hasAnyMetricValue(historical)) {
+                yearDtos.add(historical);
+            }
         }
 
         // 5) 2026 추정치 DTO 생성
-        yearDtos.add(buildEstimateYear(annualMap, quote));
+        InvestmentIndicatorYearDto estimate = buildEstimateYear(annualMap, quote);
+        if (hasAnyMetricValue(estimate)) {
+            yearDtos.add(estimate);
+        }
 
         log.info("[InvestmentIndicator] symbolId={} 조회 완료 ({}개 연도)", symbolId, yearDtos.size());
         return new InvestmentIndicatorResponse(yearDtos);
@@ -229,6 +235,20 @@ public class InvestmentIndicatorService {
         }
         return numerator.multiply(BigDecimal.valueOf(100))
                 .divide(denominator, 3, RoundingMode.HALF_UP);
+    }
+
+    private boolean hasAnyMetricValue(InvestmentIndicatorYearDto yearDto) {
+        return yearDto.getEps() != null
+                || yearDto.getBps() != null
+                || yearDto.getCps() != null
+                || yearDto.getSps() != null
+                || yearDto.getPer() != null
+                || yearDto.getPbr() != null
+                || yearDto.getPsr() != null
+                || yearDto.getEvEbitda() != null
+                || yearDto.getDps() != null
+                || yearDto.getDividendYieldPct() != null
+                || yearDto.getPayoutRatioPct() != null;
     }
 
 }

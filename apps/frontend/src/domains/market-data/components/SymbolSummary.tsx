@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 
 import InfoTooltip from '@/components/ui/InfoTooltip';
 import { getSymbolById } from '@/domains/market-data/api/symbolApi';
+import { getInvestmentIndicators } from '@/domains/market-data/api/marketInsightApi';
 import { useCandles } from '@/domains/market-data/hooks/useCandles';
 import { useRealtimePrice } from '@/domains/market-data/hooks/useRealtimePrice';
 import useWatchlist from '@/domains/market-data/watchlist/hooks/useWatchlist';
@@ -25,6 +26,71 @@ const parseNumber = (value: string | number | null | undefined): number => {
 
   const parsed = Number(normalized);
   return Number.isFinite(parsed) ? parsed : 0;
+};
+
+const parseOptionalNumber = (value: string | number | null | undefined): number | null => {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : null;
+  }
+
+  const normalized = value.replace(/,/g, '').trim();
+  if (!normalized) {
+    return null;
+  }
+
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
+const formatMetricNumber = (
+  value: number | null | undefined,
+  fractionDigits = 2,
+): string => {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return '-';
+  }
+  return value.toLocaleString('ko-KR', {
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits,
+  });
+};
+
+const formatIntegerMetric = (value: number | null | undefined): string => {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return '-';
+  }
+  return Math.round(value).toLocaleString('ko-KR');
+};
+
+const formatMarketCapFromEok = (valueEok: number | null | undefined): string => {
+  if (valueEok === null || valueEok === undefined || !Number.isFinite(valueEok)) {
+    return '-';
+  }
+
+  if (Math.abs(valueEok) >= 10_000) {
+    const trillion = valueEok / 10_000;
+    return `${trillion.toLocaleString('ko-KR', {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    })}조`;
+  }
+
+  return `${Math.round(valueEok).toLocaleString('ko-KR')}억`;
+};
+
+const formatVolumeCompact = (value: number | null | undefined): string => {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return '-';
+  }
+
+  if (Math.abs(value) >= 1_000) {
+    return `${Math.round(value / 1_000).toLocaleString('ko-KR')}K`;
+  }
+
+  return Math.round(value).toLocaleString('ko-KR');
 };
 
 const parseCandleTime = (time: string): Date => {
@@ -60,6 +126,12 @@ export default function SymbolSummary({
   const { data: realtimePrice } = useRealtimePrice(
     resolvedSymbolCode !== '-' ? resolvedSymbolCode : null,
   );
+  const { data: indicatorData } = useQuery({
+    queryKey: ['market-investment-indicators', symbolId],
+    queryFn: () => getInvestmentIndicators(symbolId),
+    enabled: Number.isFinite(symbolId) && symbolId > 0,
+    staleTime: 5 * 60 * 1000,
+  });
   const resolvedSymbolName = symbolName || symbolInfo?.name || `종목 ${symbolId}`;
   const resolvedSector = symbolInfo?.sector || '-';
 
@@ -68,7 +140,7 @@ export default function SymbolSummary({
     isLoading: isDailyCandlesLoading,
     isFetching: isDailyCandlesFetching,
     isPlaceholderData: isDailyCandlesPlaceholder,
-  } = useCandles(symbolId, '1D');
+  } = useCandles(symbolId, '1D', { keepPrevious: false });
   const { watchlistItemList, addItem, removeItem } = useWatchlist();
   const isFavorite = watchlistItemList.some((item) => item.symbolId === symbolId);
 
@@ -81,26 +153,63 @@ export default function SymbolSummary({
   };
 
   const hasRealtime = !!(realtimePrice && realtimePrice.currentPrice);
-  const latestDaily = dailyCandles?.[0];
+  const latestDaily = useMemo(() => {
+    const candles = dailyCandles ?? [];
+    if (candles.length === 0) {
+      return null;
+    }
+
+    return candles.reduce((latest, current) => {
+      const latestTime = parseCandleTime(latest.time).getTime();
+      const currentTime = parseCandleTime(current.time).getTime();
+
+      if (!Number.isFinite(latestTime)) return current;
+      if (!Number.isFinite(currentTime)) return latest;
+      return currentTime > latestTime ? current : latest;
+    });
+  }, [dailyCandles]);
+
+  const hasFallback =
+    !hasRealtime &&
+    !!latestDaily &&
+    !isDailyCandlesLoading &&
+    !isDailyCandlesFetching &&
+    !isDailyCandlesPlaceholder;
   const fallbackPrice = latestDaily?.close ?? 0;
   const fallbackAmount =
     latestDaily && Number.isFinite(latestDaily.open) ? latestDaily.close - latestDaily.open : 0;
   const fallbackRate =
     latestDaily && latestDaily.open !== 0 ? (fallbackAmount / latestDaily.open) * 100 : 0;
 
-  const currentPrice = hasRealtime ? parseNumber(realtimePrice?.currentPrice) : fallbackPrice;
+  const currentPrice = hasRealtime
+    ? parseNumber(realtimePrice?.currentPrice)
+    : hasFallback
+      ? fallbackPrice
+      : null;
 
-  const changeRate = hasRealtime ? parseNumber(realtimePrice?.changeRate) : fallbackRate;
+  const changeRate = hasRealtime
+    ? parseNumber(realtimePrice?.changeRate)
+    : hasFallback
+      ? fallbackRate
+      : null;
 
-  const changeAmountRaw = hasRealtime ? parseNumber(realtimePrice?.changeAmount) : fallbackAmount;
+  const changeAmountRaw = hasRealtime
+    ? parseNumber(realtimePrice?.changeAmount)
+    : hasFallback
+      ? fallbackAmount
+      : null;
 
   const signCode = realtimePrice?.changeSign ?? '';
-  const isPositive = hasRealtime
-    ? signCode === '1' || signCode === '2' || changeAmountRaw > 0
-    : changeRate > 0;
-  const isNegative = hasRealtime
-    ? signCode === '4' || signCode === '5' || changeAmountRaw < 0
-    : changeRate < 0;
+  const isPositive =
+    changeAmountRaw !== null &&
+    (hasRealtime
+      ? signCode === '1' || signCode === '2' || changeAmountRaw > 0
+      : (changeRate ?? 0) > 0);
+  const isNegative =
+    changeAmountRaw !== null &&
+    (hasRealtime
+      ? signCode === '4' || signCode === '5' || changeAmountRaw < 0
+      : (changeRate ?? 0) < 0);
 
   const changeArrow = isPositive ? '▲' : isNegative ? '▼' : '';
   const changeColorClass = isPositive
@@ -109,7 +218,44 @@ export default function SymbolSummary({
       ? 'text-negative'
       : 'text-gray-500';
   const signedRatePrefix = isPositive ? '+' : isNegative ? '-' : '';
-  const changeText = `${Math.abs(Math.round(changeAmountRaw)).toLocaleString()} (${signedRatePrefix}${Math.abs(changeRate).toFixed(2)}%)`;
+  const changeText =
+    changeAmountRaw === null || changeRate === null
+      ? '-- (--%)'
+      : `${Math.abs(Math.round(changeAmountRaw)).toLocaleString()} (${signedRatePrefix}${Math.abs(changeRate).toFixed(2)}%)`;
+
+  const latestIndicator = useMemo(() => {
+    const years = indicatorData?.years ?? [];
+    if (years.length === 0) {
+      return null;
+    }
+
+    const sorted = [...years].sort((a, b) => a.fiscalYear - b.fiscalYear);
+    const latestActual = [...sorted].reverse().find((year) => !year.isEstimate);
+    return latestActual ?? sorted[sorted.length - 1];
+  }, [indicatorData]);
+
+  const marketCapLabel = formatMarketCapFromEok(parseOptionalNumber(realtimePrice?.marketCap));
+  const perLabel = formatMetricNumber(
+    parseOptionalNumber(realtimePrice?.per) ?? parseOptionalNumber(latestIndicator?.per),
+    2,
+  );
+  const pbrLabel = formatMetricNumber(
+    parseOptionalNumber(realtimePrice?.pbr) ?? parseOptionalNumber(latestIndicator?.pbr),
+    2,
+  );
+  const epsLabel = formatIntegerMetric(
+    parseOptionalNumber(realtimePrice?.eps) ?? parseOptionalNumber(latestIndicator?.eps),
+  );
+  const foreignOwnershipLabel = (() => {
+    const foreign = parseOptionalNumber(realtimePrice?.foreignOwnershipPct);
+    if (foreign === null) {
+      return '-';
+    }
+    return `${foreign.toFixed(2)}%`;
+  })();
+  const volumeLabel = formatVolumeCompact(
+    parseOptionalNumber(realtimePrice?.accumulatedVolume) ?? (latestDaily?.volume ?? null),
+  );
 
   const { low52w, high52w } = useMemo(() => {
     const candles = dailyCandles ?? [];
@@ -141,10 +287,12 @@ export default function SymbolSummary({
     !isDailyCandlesFetching &&
     !isDailyCandlesPlaceholder &&
     low52w !== null &&
-    high52w !== null;
+    high52w !== null &&
+    currentPrice !== null;
 
   const range = is52wReady ? Math.max(0, high52w - low52w) : 0;
-  const currentPos = is52wReady && range !== 0 ? ((currentPrice - low52w) / range) * 100 : 50;
+  const currentPos =
+    is52wReady && range !== 0 && currentPrice !== null ? ((currentPrice - low52w) / range) * 100 : 50;
   const currentPosClamped = Math.max(0, Math.min(100, currentPos));
   const currentDotClass = isPositive ? 'bg-positive' : isNegative ? 'bg-negative' : 'bg-gray-500';
 
@@ -180,14 +328,26 @@ export default function SymbolSummary({
           </div>
 
           <div className="mt-1 flex items-baseline gap-3">
-            <span className="text-4xl font-extrabold tracking-tighter text-gray-900">
-              {Math.round(currentPrice).toLocaleString()}
-            </span>
+            {currentPrice === null ? (
+              <span className="text-4xl font-extrabold tracking-tighter text-transparent select-none">
+                000,000
+              </span>
+            ) : (
+              <span className="text-4xl font-extrabold tracking-tighter text-gray-900">
+                {Math.round(currentPrice).toLocaleString()}
+              </span>
+            )}
             <div
               className={`${changeColorClass} flex items-center text-lg font-semibold tracking-tight`}
             >
-              <span>{changeArrow}</span>
-              <span className="ml-1">{changeText}</span>
+              {currentPrice === null ? (
+                <span className="text-transparent select-none">▲ 0 (+0.00%)</span>
+              ) : (
+                <>
+                  <span>{changeArrow}</span>
+                  <span className="ml-1">{changeText}</span>
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -198,7 +358,7 @@ export default function SymbolSummary({
               시가총액
               <InfoTooltip content="기업의 시장 가치" />
             </span>
-            <span className="font-semibold text-gray-800">482.5조</span>
+            <span className="font-semibold text-gray-800">{marketCapLabel}</span>
           </div>
 
           <div className="flex w-full items-center justify-between">
@@ -206,7 +366,7 @@ export default function SymbolSummary({
               PER
               <InfoTooltip content="주가수익비율" />
             </span>
-            <span className="font-semibold text-gray-800">12.8</span>
+            <span className="font-semibold text-gray-800">{perLabel}</span>
           </div>
 
           <div className="flex w-full items-center justify-between">
@@ -214,7 +374,7 @@ export default function SymbolSummary({
               외국인
               <InfoTooltip content="외국인 보유 비중" />
             </span>
-            <span className="font-semibold text-gray-800">55.2%</span>
+            <span className="font-semibold text-gray-800">{foreignOwnershipLabel}</span>
           </div>
 
           <div className="flex w-full items-center justify-between">
@@ -222,7 +382,7 @@ export default function SymbolSummary({
               거래량
               <InfoTooltip content="당일 누적 거래량" />
             </span>
-            <span className="font-semibold text-gray-800">15,420K</span>
+            <span className="font-semibold text-gray-800">{volumeLabel}</span>
           </div>
 
           <div className="flex w-full items-center justify-between">
@@ -230,7 +390,7 @@ export default function SymbolSummary({
               PBR
               <InfoTooltip content="주가순자산비율" />
             </span>
-            <span className="font-semibold text-gray-800">1.21</span>
+            <span className="font-semibold text-gray-800">{pbrLabel}</span>
           </div>
 
           <div className="flex w-full items-center justify-between">
@@ -238,7 +398,7 @@ export default function SymbolSummary({
               EPS
               <InfoTooltip content="주당순이익" />
             </span>
-            <span className="font-semibold text-gray-800">6,312</span>
+            <span className="font-semibold text-gray-800">{epsLabel}</span>
           </div>
         </div>
       </div>

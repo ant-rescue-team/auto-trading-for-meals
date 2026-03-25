@@ -21,6 +21,11 @@ public class KisMarketDataMapper {
                 .changeSign(response.getOutput().getPrdyVrssSign())
                 .accumulatedVolume(response.getOutput().getAcmlVol())
                 .accumulatedTradeValue(response.getOutput().getAcmlTrPbmn())
+                .marketCap(response.getOutput().getHtsAvls())
+                .per(response.getOutput().getPer())
+                .pbr(response.getOutput().getPbr())
+                .eps(response.getOutput().getEps())
+                .foreignOwnershipPct(response.getOutput().getHtsFrgnEhrt())
                 .build();
     }
 

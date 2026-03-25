@@ -22,4 +22,6 @@ public interface FundamentalsAnnualRepository extends JpaRepository<Fundamentals
             @Param("endYear") int endYear);
 
     Optional<FundamentalsAnnual> findTopByIdSymbolIdAndIdIsEstimateFalseOrderByIdFiscalYearDesc(Long symbolId);
+
+    List<FundamentalsAnnual> findByIdSymbolIdAndIdIsEstimateFalseOrderByIdFiscalYearAsc(Long symbolId);
 }

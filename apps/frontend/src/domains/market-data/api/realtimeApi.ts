@@ -10,6 +10,11 @@ export interface RealtimePriceDto {
   changeSign: string;
   accumulatedVolume: string;
   accumulatedTradeValue: string;
+  marketCap?: string;
+  per?: string;
+  pbr?: string;
+  eps?: string;
+  foreignOwnershipPct?: string;
   updatedAt: string;
 }
 

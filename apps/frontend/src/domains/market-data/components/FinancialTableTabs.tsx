@@ -9,7 +9,11 @@ type TabType = '투자지표' | '수급' | '재무';
 
 const TABS: TabType[] = ['투자지표', '수급', '재무'];
 
-export default function FinancialTableTabs() {
+interface FinancialTableTabsProps {
+  symbolId: number;
+}
+
+export default function FinancialTableTabs({ symbolId }: FinancialTableTabsProps) {
   const [activeTab, setActiveTab] = useState<TabType>('투자지표');
 
   return (
@@ -35,9 +39,9 @@ export default function FinancialTableTabs() {
 
       {/* Tab Content */}
       <div className="bg-white p-4">
-        {activeTab === '투자지표' && <InvestmentIndicators />}
-        {activeTab === '수급' && <SupplyDemandTab />}
-        {activeTab === '재무' && <FinancialTab />}
+        {activeTab === '투자지표' && <InvestmentIndicators symbolId={symbolId} />}
+        {activeTab === '수급' && <SupplyDemandTab symbolId={symbolId} />}
+        {activeTab === '재무' && <FinancialTab symbolId={symbolId} />}
       </div>
 
     </div>

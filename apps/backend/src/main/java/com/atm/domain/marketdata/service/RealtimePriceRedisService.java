@@ -33,16 +33,22 @@ public class RealtimePriceRedisService {
         }
 
         String key = buildKey(symbol);
+        Map<Object, Object> existing = stringRedisTemplate.opsForHash().entries(key);
         Map<String, String> payload = new HashMap<>();
         payload.put("symbol", symbol);
-        payload.put("businessDate", emptyToBlank(dto.getBusinessDate()));
-        payload.put("tradeTime", emptyToBlank(dto.getTradeTime()));
-        payload.put("currentPrice", emptyToBlank(dto.getCurrentPrice()));
-        payload.put("changeRate", emptyToBlank(dto.getChangeRate()));
-        payload.put("changeAmount", emptyToBlank(dto.getChangeAmount()));
-        payload.put("changeSign", emptyToBlank(dto.getChangeSign()));
-        payload.put("accumulatedVolume", emptyToBlank(dto.getAccumulatedVolume()));
-        payload.put("accumulatedTradeValue", emptyToBlank(dto.getAccumulatedTradeValue()));
+        payload.put("businessDate", mergeValue(existing, "businessDate", dto.getBusinessDate()));
+        payload.put("tradeTime", mergeValue(existing, "tradeTime", dto.getTradeTime()));
+        payload.put("currentPrice", mergeValue(existing, "currentPrice", dto.getCurrentPrice()));
+        payload.put("changeRate", mergeValue(existing, "changeRate", dto.getChangeRate()));
+        payload.put("changeAmount", mergeValue(existing, "changeAmount", dto.getChangeAmount()));
+        payload.put("changeSign", mergeValue(existing, "changeSign", dto.getChangeSign()));
+        payload.put("accumulatedVolume", mergeValue(existing, "accumulatedVolume", dto.getAccumulatedVolume()));
+        payload.put("accumulatedTradeValue", mergeValue(existing, "accumulatedTradeValue", dto.getAccumulatedTradeValue()));
+        payload.put("marketCap", mergeValue(existing, "marketCap", dto.getMarketCap()));
+        payload.put("per", mergeValue(existing, "per", dto.getPer()));
+        payload.put("pbr", mergeValue(existing, "pbr", dto.getPbr()));
+        payload.put("eps", mergeValue(existing, "eps", dto.getEps()));
+        payload.put("foreignOwnershipPct", mergeValue(existing, "foreignOwnershipPct", dto.getForeignOwnershipPct()));
         payload.put("updatedAt", Instant.now().toString());
 
         stringRedisTemplate.opsForHash().putAll(key, payload);
@@ -71,6 +77,11 @@ public class RealtimePriceRedisService {
                 .changeSign(value(entries, "changeSign"))
                 .accumulatedVolume(value(entries, "accumulatedVolume"))
                 .accumulatedTradeValue(value(entries, "accumulatedTradeValue"))
+                .marketCap(value(entries, "marketCap"))
+                .per(value(entries, "per"))
+                .pbr(value(entries, "pbr"))
+                .eps(value(entries, "eps"))
+                .foreignOwnershipPct(value(entries, "foreignOwnershipPct"))
                 .updatedAt(value(entries, "updatedAt"))
                 .build());
     }
@@ -94,6 +105,16 @@ public class RealtimePriceRedisService {
 
     private String emptyToBlank(String value) {
         return value == null ? "" : value;
+    }
+
+    private String mergeValue(Map<Object, Object> existing, String key, String incomingValue) {
+        String normalizedIncoming = emptyToBlank(incomingValue).trim();
+        if (!normalizedIncoming.isEmpty()) {
+            return normalizedIncoming;
+        }
+
+        Object existingValue = existing.get(key);
+        return existingValue == null ? "" : String.valueOf(existingValue);
     }
 
     private String normalizeSymbol(String symbolCode) {
