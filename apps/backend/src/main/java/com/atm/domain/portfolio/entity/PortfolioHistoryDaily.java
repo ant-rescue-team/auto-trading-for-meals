@@ -7,6 +7,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 
 @Entity
@@ -34,5 +35,12 @@ public class PortfolioHistoryDaily {
         this.portfolio = portfolio;
         this.tradeDate = tradeDate;
         this.totalAsset = totalAsset;
+    }
+
+    public void updateTotalAsset(BigDecimal totalAsset) {
+        if (totalAsset == null) {
+            return;
+        }
+        this.totalAsset = totalAsset.setScale(4, RoundingMode.HALF_UP);
     }
 }

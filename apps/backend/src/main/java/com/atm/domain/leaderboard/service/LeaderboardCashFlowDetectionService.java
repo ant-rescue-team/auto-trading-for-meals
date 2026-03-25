@@ -1,12 +1,12 @@
 package com.atm.domain.leaderboard.service;
 
 import com.atm.domain.broker.dto.response.BrokerAccountBalanceResponse;
+import com.atm.domain.broker.entity.UserBrokerKey;
 import com.atm.domain.broker.enums.TradingMode;
+import com.atm.domain.broker.repository.UserBrokerKeyRepository;
 import com.atm.domain.broker.service.BrokerService;
 import com.atm.domain.leaderboard.entity.LeaderboardCashFlowSnapshot;
 import com.atm.domain.leaderboard.repository.LeaderboardCashFlowSnapshotRepository;
-import com.atm.domain.portfolio.entity.PortfolioAccount;
-import com.atm.domain.portfolio.repository.PortfolioAccountRepository;
 import com.atm.domain.trading.entity.LiveTradingExecution;
 import com.atm.domain.trading.repository.LiveTradingExecutionRepository;
 import lombok.RequiredArgsConstructor;
@@ -27,8 +27,9 @@ public class LeaderboardCashFlowDetectionService {
 
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final BigDecimal EXTERNAL_FLOW_THRESHOLD = new BigDecimal("1000");
+    private static final String DEFAULT_BROKER = "KIS";
 
-    private final PortfolioAccountRepository portfolioAccountRepository;
+    private final UserBrokerKeyRepository userBrokerKeyRepository;
     private final LiveTradingExecutionRepository executionRepository;
     private final BrokerService brokerService;
     private final LeaderboardCashFlowSnapshotRepository snapshotRepository;
@@ -37,7 +38,7 @@ public class LeaderboardCashFlowDetectionService {
     public void detectDailyExternalCashFlow(LocalDate tradeDate) {
         Set<AccountKey> targets = collectTargets();
         if (targets.isEmpty()) {
-            log.info("[LeaderboardCashFlow] no portfolio account found. skip detection.");
+            log.info("[LeaderboardCashFlow] no broker-linked account found. skip detection.");
             return;
         }
 
@@ -126,17 +127,17 @@ public class LeaderboardCashFlowDetectionService {
     }
 
     private Set<AccountKey> collectTargets() {
-        List<PortfolioAccount> accounts = portfolioAccountRepository.findAll();
+        List<UserBrokerKey> brokerKeys = userBrokerKeyRepository.findByBroker(DEFAULT_BROKER);
         Set<AccountKey> targets = new LinkedHashSet<>();
-        for (PortfolioAccount account : accounts) {
-            if (account.getUser() == null || account.getUser().getId() == null) {
+        for (UserBrokerKey brokerKey : brokerKeys) {
+            if (brokerKey.getUserId() == null || brokerKey.getTradingMode() == null) {
                 continue;
             }
-            String mode = normalizeMode(account.getTradingMode());
+            String mode = normalizeMode(brokerKey.getTradingMode().name());
             if (mode == null) {
                 continue;
             }
-            targets.add(new AccountKey(account.getUser().getId(), mode));
+            targets.add(new AccountKey(brokerKey.getUserId(), mode));
         }
         return targets;
     }

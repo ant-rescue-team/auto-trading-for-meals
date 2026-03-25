@@ -1,0 +1,6 @@
+ALTER TABLE users
+    ADD COLUMN IF NOT EXISTS leaderboard_public_paper BOOLEAN NOT NULL DEFAULT TRUE;
+
+ALTER TABLE users
+    ADD COLUMN IF NOT EXISTS leaderboard_public_live BOOLEAN NOT NULL DEFAULT TRUE;
+

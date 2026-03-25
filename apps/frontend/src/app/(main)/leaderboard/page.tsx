@@ -1,22 +1,60 @@
-import React from 'react';
+'use client';
+
+import React, { useEffect, useState } from 'react';
 import LeaderboardHeader from '@/domains/leaderboard/components/LeaderboardHeader';
 import LeaderboardTable from '@/domains/leaderboard/components/LeaderboardTable';
-import { mockLeaderboardData } from '@/domains/leaderboard/mock/leaderboardData';
+import { useAuthStore } from '@/domains/auth/store/authStore';
+import {
+  getLeaderboardStats,
+  type LeaderboardTradingMode,
+} from '@/domains/leaderboard/api/leaderboardApi';
+import { LeaderboardStats } from '@/domains/leaderboard/types/leaderboard';
+
+const DEFAULT_STATS: LeaderboardStats = {
+  participantsCount: 0,
+  disclosureRate: 0,
+  asOfDate: null,
+};
 
 export default function LeaderboardPage() {
-  // In a real implementation, this data would be fetched from an API
-  const stats = {
-    participantsCount: 12450,
-    disclosureRate: 85.2,
-  };
+  const authUser = useAuthStore((state) => state.user);
+  const currentUserId = authUser?.id != null ? String(authUser.id) : undefined;
+  const [activeTradingMode, setActiveTradingMode] = useState<LeaderboardTradingMode>('PAPER');
+  const [stats, setStats] = useState<LeaderboardStats>(DEFAULT_STATS);
 
-  // Mocking current user id to test "My Rank" sticky bar
-  const currentUserId = 'user-001';
+  useEffect(() => {
+    let cancelled = false;
+    const fetchStats = async () => {
+      try {
+        const data = await getLeaderboardStats(activeTradingMode);
+        if (cancelled) {
+          return;
+        }
+        setStats({
+          participantsCount: data.participantsCount ?? 0,
+          disclosureRate: Number(data.disclosureRate ?? 0),
+          asOfDate: data.asOfDate,
+        });
+      } catch (error) {
+        if (!cancelled) {
+          console.error('[Leaderboard] 통계 조회 실패:', error);
+          setStats(DEFAULT_STATS);
+        }
+      }
+    };
+
+    void fetchStats();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTradingMode]);
+
+  const tradingModeLabel = activeTradingMode === 'PAPER' ? '모의투자' : '실전투자';
 
   return (
     <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 p-8">
-      <LeaderboardHeader stats={stats} />
-      <LeaderboardTable users={mockLeaderboardData} currentUserId={currentUserId} />
+      <LeaderboardHeader stats={stats} tradingModeLabel={tradingModeLabel} />
+      <LeaderboardTable currentUserId={currentUserId} onTradingModeChange={setActiveTradingMode} />
     </div>
   );
 }

@@ -24,6 +24,8 @@ public interface LiveTradingExecutionRepository extends JpaRepository<LiveTradin
             Pageable pageable
     );
 
+    List<LiveTradingExecution> findByUserIdAndTradingMode(Long userId, String tradingMode);
+
     List<LiveTradingExecution> findByUserIdAndTradingModeAndExecutedAtBetween(
             Long userId,
             String tradingMode,

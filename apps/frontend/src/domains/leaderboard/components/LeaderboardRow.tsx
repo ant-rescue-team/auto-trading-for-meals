@@ -57,12 +57,12 @@ export default function LeaderboardRow({ user, isCurrentUser }: LeaderboardRowPr
 
   return (
     <div
-      className={`grid grid-cols-[80px_1fr_100px_100px_120px] items-center rounded-xl border px-4 py-3 transition-all duration-200 ${
+      className={`grid grid-cols-[80px_1fr_100px_100px_120px] items-center rounded-2xl border px-4 py-3.5 transition-all duration-300 ${
         isCurrentUser
-          ? 'border-[var(--color-oatmeal-brown)] bg-[var(--color-oatmeal-green)]/20 shadow-sm'
+          ? 'border-amber-400 bg-amber-50/40 shadow-sm ring-1 ring-amber-400/20'
           : isTop3
-            ? 'border-gray-100 bg-white shadow-sm hover:border-[var(--color-oatmeal-green)] hover:shadow-md'
-            : 'border-transparent bg-gray-50/50 hover:bg-gray-100/80'
+            ? 'border-zinc-200 bg-white shadow-sm hover:border-amber-300 hover:shadow-md'
+            : 'border-transparent bg-zinc-50/50 hover:bg-white hover:shadow-sm hover:border-zinc-200'
       } `}
     >
       <div className="flex flex-col items-center justify-center">
@@ -71,25 +71,28 @@ export default function LeaderboardRow({ user, isCurrentUser }: LeaderboardRowPr
       </div>
 
       <div className="ml-4 flex items-center gap-3">
+        <div className="flex h-9 w-9 items-center justify-center rounded-full bg-zinc-100 border border-zinc-200/60 shadow-sm text-zinc-600 font-bold text-sm">
+           {user.nickname.substring(0, 1).toUpperCase()}
+        </div>
         <span
-          className={`text-[15px] font-semibold ${isCurrentUser ? 'text-[var(--color-oatmeal-brown)]' : 'text-zinc-800'}`}
+          className={`text-[15px] font-bold ${isCurrentUser ? 'text-amber-700' : 'text-zinc-800'}`}
         >
           {user.nickname}
           {isCurrentUser && (
-            <span className="ml-2 rounded-full bg-white/60 px-2 py-0.5 text-xs font-normal text-zinc-500">
+            <span className="ml-2 rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
               나
             </span>
           )}
         </span>
       </div>
 
-      <div className="text-right font-bold text-zinc-800">{user.winRate.toFixed(0)}%</div>
+      <div className="text-right font-medium tabular-nums text-zinc-600">{user.winRate.toFixed(0)}%</div>
 
-      <div className="text-right font-bold text-[#008299]">-{user.mdd.toFixed(1)}%</div>
+      <div className="text-right font-medium tabular-nums text-blue-600">-{user.mdd.toFixed(1)}%</div>
 
       <div className="pr-4 text-right">
         <span
-          className={`text-[18px] font-bold ${
+          className={`text-lg font-bold tabular-nums tracking-tight ${
             user.returnRate > 0
               ? 'text-red-500'
               : user.returnRate < 0

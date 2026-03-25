@@ -32,6 +32,12 @@ public class User extends BaseTimeEntity {
     @Column(name = "last_viewed_symbol_id")
     private Long lastViewedSymbolId;
 
+    @Column(name = "leaderboard_public_paper", nullable = false)
+    private boolean leaderboardPublicPaper = true;
+
+    @Column(name = "leaderboard_public_live", nullable = false)
+    private boolean leaderboardPublicLive = true;
+
     @Builder
     public User(String socialId, String provider, String nickname) {
         this.socialId = socialId;
@@ -45,5 +51,15 @@ public class User extends BaseTimeEntity {
 
     public void updateLastViewedSymbolId(Long symbolId) {
         this.lastViewedSymbolId = symbolId;
+    }
+
+    public void updateLeaderboardDisclosure(String tradingMode, boolean isPublic) {
+        if ("PAPER".equalsIgnoreCase(tradingMode)) {
+            this.leaderboardPublicPaper = isPublic;
+            return;
+        }
+        if ("LIVE".equalsIgnoreCase(tradingMode)) {
+            this.leaderboardPublicLive = isPublic;
+        }
     }
 }

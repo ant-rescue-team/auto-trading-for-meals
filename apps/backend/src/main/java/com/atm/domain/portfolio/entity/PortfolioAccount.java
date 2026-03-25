@@ -9,6 +9,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 
 @Entity
 @Table(name = "portfolio_accounts")
@@ -50,5 +51,20 @@ public class PortfolioAccount extends BaseTimeEntity {
         this.user = user;
         this.strategyDraftId = strategyDraftId;
         this.tradingMode = tradingMode;
+    }
+
+    public void updatePerformance(BigDecimal totalAsset, BigDecimal cumulativeReturn, BigDecimal mdd, BigDecimal winRate) {
+        if (totalAsset != null) {
+            this.totalAsset = totalAsset.setScale(4, RoundingMode.HALF_UP);
+        }
+        if (cumulativeReturn != null) {
+            this.cumulativeReturn = cumulativeReturn.setScale(4, RoundingMode.HALF_UP);
+        }
+        if (mdd != null) {
+            this.mdd = mdd.setScale(4, RoundingMode.HALF_UP);
+        }
+        if (winRate != null) {
+            this.winRate = winRate.setScale(4, RoundingMode.HALF_UP);
+        }
     }
 }

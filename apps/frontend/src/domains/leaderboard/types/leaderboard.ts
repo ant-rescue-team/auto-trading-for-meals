@@ -13,4 +13,5 @@ export interface LeaderboardUser {
 export interface LeaderboardStats {
   participantsCount: number;
   disclosureRate: number; // e.g., 85.2 for 85.2%
+  asOfDate?: string | null;
 }
