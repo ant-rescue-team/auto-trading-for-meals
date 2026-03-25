@@ -1,4 +1,5 @@
 export const TABS = ['전체', '전략', '종목토론', '자유'];
+export const SUB_TABS = ['전체', '질문', '잡담', '정보', '개별종목'];
 
 export const COMMUNITY_STRATEGIES = [
   { title: '이동평균 크로스', return: '+18.5%', type: 'positive' },

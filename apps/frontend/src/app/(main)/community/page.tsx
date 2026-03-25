@@ -11,6 +11,8 @@ import { toApiCategory } from '@/domains/community/types/community';
 export default function CommunityPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('전체');
+  const [activeSubTab, setActiveSubTab] = useState('전체');
+  const [customStock, setCustomStock] = useState('');
 
   const apiCategory = activeTab === '전체' ? undefined : toApiCategory(activeTab);
 
@@ -35,6 +37,16 @@ export default function CommunityPage() {
   );
 
   const allPosts = data?.pages.flatMap((page) => page.content) ?? [];
+
+  // 프론트엔드 단에서 제목(prefix) 기반 하위 종목 필터링
+  const filteredPosts = allPosts.filter((post) => {
+    if (activeSubTab === '전체') return true;
+    if (activeSubTab === '개별종목') {
+      if (!customStock) return true;
+      return post.title.includes(`[${customStock}]`);
+    }
+    return post.title.includes(`[${activeSubTab}]`);
+  });
 
   return (
     <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 p-8">
@@ -68,7 +80,18 @@ export default function CommunityPage() {
       </div>
 
       {/* Tabs */}
-      <CommunityTabs activeTab={activeTab} onTabChange={setActiveTab} />
+      <CommunityTabs
+        activeTab={activeTab}
+        onTabChange={(tab) => {
+          setActiveTab(tab);
+          setActiveSubTab('전체');
+          setCustomStock('');
+        }}
+        activeSubTab={activeSubTab}
+        onSubTabChange={setActiveSubTab}
+        customStock={customStock}
+        onCustomStockChange={setCustomStock}
+      />
 
       {/* Post List */}
       <div className="mt-2 flex flex-col gap-4">
@@ -76,14 +99,14 @@ export default function CommunityPage() {
           <div className="flex items-center justify-center py-16">
             <Loader2 className="text-oatmeal-brown h-8 w-8 animate-spin" />
           </div>
-        ) : allPosts.length === 0 ? (
+        ) : filteredPosts.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-16 text-zinc-400">
             <MessageCircle size={48} className="mb-4 opacity-30" />
-            <p className="text-lg font-medium">아직 게시글이 없습니다</p>
+            <p className="text-lg font-medium">조회된 게시글이 없습니다</p>
             <p className="text-sm">첫 번째 글을 작성해 보세요!</p>
           </div>
         ) : (
-          allPosts.map((post) => <PostCard key={post.id} post={post} />)
+          filteredPosts.map((post) => <PostCard key={post.id} post={post} />)
         )}
 
         {/* Infinite scroll trigger */}

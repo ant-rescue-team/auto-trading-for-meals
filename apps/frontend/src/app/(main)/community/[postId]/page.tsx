@@ -14,10 +14,10 @@ import {
   Trash2,
   Loader2,
 } from 'lucide-react';
-import PerformanceMetricsCards from '@/domains/community/components/PerformanceMetricsCards';
 import CommentList from '@/domains/community/components/CommentList';
 import ConfirmModal from '@/components/common/ConfirmModal';
 import EditPostModal from '@/domains/community/components/EditPostModal';
+import StrategyShareCard from '@/domains/community/components/StrategyShareCard';
 import {
   usePostDetail,
   useDeletePost,
@@ -33,6 +33,55 @@ function formatTime(isoStr: string) {
   if (diff < 3600) return `${Math.floor(diff / 60)}분 전`;
   if (diff < 86400) return `${Math.floor(diff / 3600)}시간 전`;
   return `${Math.floor(diff / 86400)}일 전`;
+}
+
+// ── 커스텀 마크다운 렌더러 ────────────────────────────────────
+function renderContentLine(line: string, i: number) {
+  const trimmed = line.trim();
+  if (trimmed.startsWith('[STRATEGY_CARD]') && trimmed.endsWith('[/STRATEGY_CARD]')) {
+    const jsonStr = trimmed.replace('[STRATEGY_CARD]', '').replace('[/STRATEGY_CARD]', '');
+    return <StrategyShareCard key={i} dataStr={jsonStr} />;
+  }
+
+  if (line.startsWith('### ')) {
+    return (
+      <h3 key={i} className="mt-8 mb-3 flex items-center gap-2 text-xl font-bold text-zinc-900">
+        {line.replace('### ', '').replace(/\*\*(.*?)\*\*/g, '$1')}
+      </h3>
+    );
+  }
+  if (line.startsWith('#### ')) {
+    return (
+      <h4 key={i} className="mt-5 mb-2 text-lg font-bold text-[var(--color-oatmeal-brown)]">
+        {line.replace('#### ', '')}
+      </h4>
+    );
+  }
+  if (line.startsWith('---')) {
+    return <hr key={i} className="my-6 border-zinc-200" />;
+  }
+  if (line.startsWith('- **')) {
+    const match = line.match(/^- \*\*(.*?)\*\*: (.*)/);
+    if (match) {
+      return (
+        <li key={i} className="mb-1.5 ml-1 list-inside list-disc text-[15px] text-zinc-700">
+          <span className="font-semibold text-zinc-900">{match[1]}:</span> {match[2]}
+        </li>
+      );
+    }
+  }
+  if (line.startsWith('*💡')) {
+    return (
+      <div key={i} className="mt-3 rounded-xl border border-zinc-100 bg-zinc-50 p-4">
+        <p className="text-[14px] leading-relaxed text-zinc-600">{line.replace(/\*/g, '')}</p>
+      </div>
+    );
+  }
+  return (
+    <p key={i} className="min-h-[24px]">
+      {line}
+    </p>
+  );
 }
 
 export default function PostDetailPage() {
@@ -113,6 +162,13 @@ export default function PostDetailPage() {
   }
 
   const korean = API_TO_CATEGORY[post.category] || post.category;
+  let displayTitle = post.title;
+  let subCategoryBadge: string | null = null;
+  const match = post.title.match(/^\[(.*?)\]\s*(.*)$/);
+  if (match) {
+    subCategoryBadge = match[1];
+    displayTitle = match[2];
+  }
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-4 p-8">
@@ -131,6 +187,11 @@ export default function PostDetailPage() {
           >
             {korean}
           </span>
+          {subCategoryBadge && (
+            <span className="rounded-full border border-zinc-200 bg-zinc-50 px-3.5 py-1 text-sm font-bold text-zinc-600">
+              {subCategoryBadge}
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-2 text-zinc-500">
           <button
@@ -180,14 +241,13 @@ export default function PostDetailPage() {
         </div>
 
         {/* Title */}
-        <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-zinc-900">{post.title}</h1>
-
-        {/* Strategy Metrics */}
-        {post.certification && <PerformanceMetricsCards certification={post.certification} />}
+        <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-zinc-900">
+          {displayTitle}
+        </h1>
 
         {/* Content Body */}
-        <div className="min-h-[60px] text-[17px] leading-relaxed whitespace-pre-wrap text-zinc-800">
-          {post.content}
+        <div className="min-h-[60px] text-[17px] leading-relaxed text-zinc-800">
+          {post.content.split('\n').map((line, i) => renderContentLine(line, i))}
         </div>
 
         {/* Interaction Buttons */}

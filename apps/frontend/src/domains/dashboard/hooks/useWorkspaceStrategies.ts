@@ -82,6 +82,7 @@ function draftToStrategyDef(draft: StrategyDraftJson, idx: number): StrategyDef 
     holdings: [],
     recentTrades: [],
     logs: [],
+    rawDraft: draft,
   };
 }
 

@@ -172,6 +172,8 @@ const SideNavigation = () => {
 
       {/* Easter Egg Mini Game Modal */}
       {showMiniGame && <MiniGameModal onClose={() => setShowMiniGame(false)} />}
+
+      <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
     </>
   );
 };

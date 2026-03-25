@@ -60,6 +60,7 @@ export interface StrategyDef {
   holdings: Holding[];
   recentTrades: Trade[];
   logs: LogEntry[];
+  rawDraft?: import('@/domains/strategy/contracts/strategyContract').StrategyDraftJson; // To access full strategy configuration for sharing
 }
 
 export interface ElapsedTime {

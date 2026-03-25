@@ -14,6 +14,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import { StrategyDef, TerminalLog, LogLevel } from '../types';
+import { useExecutionLogs } from '../hooks/useExecutionLogs';
+import { useBrokerStore } from '@/domains/broker/store/brokerStore';
 
 // ── 터미널 색상 설정 ──────────────────────────────────────────
 const LEVEL_COLOR: Record<LogLevel, string> = {
@@ -160,46 +162,8 @@ const INITIAL_LOGS: TerminalLog[] = [
   },
 ];
 
-// ── 실시간 로그 풀 (mock 시뮬레이션용) ───────────────────────
-// TODO: 백엔드 SSE/WS 연동 시 이 배열 및 아래 useEffect를 제거하세요.
-const REALTIME_LOG_POOL: TerminalLog[] = [
-  { time: '', level: 'INFO', category: 'SCAN', msg: '전략 종목 실시간 스캔 실행 중...' },
-  {
-    time: '',
-    level: 'INFO',
-    category: 'MARKET',
-    msg: 'KOSPI 실시간 업데이트 — 상승 추세 지속 확인',
-  },
-  { time: '', level: 'INFO', category: 'SIGNAL', msg: '삼성전자 모멘텀 신호 지속 — 포지션 유지' },
-  {
-    time: '',
-    level: 'WARN',
-    category: 'RISK',
-    msg: 'POSCO홀딩스 변동성 증가 감지 — 모니터링 강화',
-  },
-  { time: '', level: 'INFO', category: 'SYS', msg: '30초 주기 갱신 완료 — 다음 스캔 대기' },
-  { time: '', level: 'WARN', category: 'FILTER', msg: '셀트리온 거래량 부족 — 필터 차단' },
-  {
-    time: '',
-    level: 'INFO',
-    category: 'REBAL',
-    msg: '리밸런싱 체크 완료 — 조건 미충족, 다음 스캔 대기',
-  },
-  {
-    time: '',
-    level: 'INFO',
-    category: 'SIGNAL',
-    msg: 'SK하이닉스 볼린저밴드 상단 돌파 — 추가 매수 검토 중',
-  },
-  { time: '', level: 'ERROR', category: 'SYS', msg: 'KIS API 응답 지연 (2.3s) — 재시도 중...' },
-];
-
 function cn(...classes: (string | undefined | null | false)[]) {
   return classes.filter(Boolean).join(' ');
-}
-
-function pad(n: number) {
-  return String(n).padStart(2, '0');
 }
 
 interface ExecutionLogModalProps {
@@ -210,36 +174,24 @@ interface ExecutionLogModalProps {
 
 export function ExecutionLogModal({ strategy, isTrading, onClose }: ExecutionLogModalProps) {
   const [filter, setFilter] = useState<'ALL' | LogLevel>('ALL');
-  const [logs, setLogs] = useState<TerminalLog[]>([...INITIAL_LOGS]);
   const bottomRef = useRef<HTMLDivElement>(null);
+
+  const investmentMode = useBrokerStore((s) => s.investmentMode);
+  const tradingMode = investmentMode === 'live' ? 'LIVE' : 'PAPER';
+
+  const { data: realLogs = [], isFetching } = useExecutionLogs(
+    tradingMode,
+    strategy ? Number(strategy.id) : undefined,
+    isTrading,
+  );
+
+  // 초기 더미 로그 + 실제 데이터 조합 (실제 데이터가 없으면 초기 로그 노출)
+  const logs = realLogs.length > 0 ? realLogs : INITIAL_LOGS;
 
   // 새 로그 추가 시 자동 스크롤
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [logs]);
-
-  // TODO: 백엔드 자동매매 로그 SSE 스트림 연결로 교체
-  //   예시: const es = new EventSource(`/api/trading/logs/stream?strategyId=${strategy?.id}`);
-  //         es.onmessage = (e) => setLogs(prev => [...prev, JSON.parse(e.data)]);
-  //         return () => es.close();
-  useEffect(() => {
-    if (!isTrading) return;
-    let timeoutId: ReturnType<typeof setTimeout>;
-
-    const scheduleNext = () => {
-      const delay = 2000 + Math.random() * 4000;
-      timeoutId = setTimeout(() => {
-        const template = REALTIME_LOG_POOL[Math.floor(Math.random() * REALTIME_LOG_POOL.length)];
-        const now = new Date();
-        const timeStr = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
-        setLogs((prev) => [...prev, { ...template, time: timeStr }]);
-        scheduleNext();
-      }, delay);
-    };
-
-    scheduleNext();
-    return () => clearTimeout(timeoutId);
-  }, [isTrading]);
 
   const filtered = filter === 'ALL' ? logs : logs.filter((l) => l.level === filter);
 
@@ -289,7 +241,9 @@ export function ExecutionLogModal({ strategy, isTrading, onClose }: ExecutionLog
               )}
             />
             <span className="font-mono text-[10px] text-zinc-500">
-              {isTrading ? 'LIVE · MOCK MODE — 백엔드 SSE 연동 준비 중' : 'OFFLINE'}
+              {isTrading
+                ? 'LIVE STREAMING — 실시간 마켓 트래킹 서버 연동 중'
+                : 'OFFLINE — 스냅샷 표시 중'}
             </span>
           </div>
           <div className="flex gap-0.5">
@@ -347,10 +301,12 @@ export function ExecutionLogModal({ strategy, isTrading, onClose }: ExecutionLog
           <span className="font-mono text-xs text-[#4ade80]">$</span>
           <span className="font-mono text-xs text-zinc-600">
             {isTrading
-              ? `실시간 로그 스트림 수신 중 — ${filtered.length}개 항목`
-              : '자동매매 시작 시 로그 스트림이 연결됩니다'}
+              ? `리얼타임 시스템 로그 조회 중 — ${filtered.length}건 수집됨`
+              : '자동매매가 시작되면 실시간 시스템 로그가 연동됩니다.'}
           </span>
-          <span className="ml-0.5 inline-block h-3.5 w-1.5 animate-pulse bg-zinc-600" />
+          {isFetching && (
+            <span className="bg-oatmeal-green mb-[1px] ml-[1px] inline-block h-2 w-2 animate-ping rounded-full md:ml-1" />
+          )}
         </div>
       </div>
     </div>
