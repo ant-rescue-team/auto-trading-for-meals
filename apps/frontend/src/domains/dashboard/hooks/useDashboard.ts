@@ -5,6 +5,7 @@ import { ElapsedTime } from '../types';
 import { ChartTimeframe } from '../constants';
 import { useQuery } from '@tanstack/react-query';
 import { getActiveSessions } from '@/domains/trading/api/tradingApi';
+import { useBrokerStore } from '@/domains/broker/store/brokerStore';
 
 export function useDashboard() {
   const [activeStrategyId, setActiveStrategyId] = useState<string>('');
@@ -18,6 +19,9 @@ export function useDashboard() {
     seconds: 0,
   });
 
+  const investmentMode = useBrokerStore((s) => s.investmentMode);
+  const tradingMode = investmentMode === 'live' ? 'LIVE' : 'PAPER';
+
   // 백엔드 활성 세션 폴링 및 탭 포커스 시 동기화
   const { data: activeSessions } = useQuery({
     queryKey: ['active-sessions'],
@@ -26,7 +30,9 @@ export function useDashboard() {
     refetchOnWindowFocus: true,
   });
 
-  const activeSession = activeSessions?.[0];
+  const activeSession = useMemo(() => {
+    return activeSessions?.find((s) => s.tradingMode === tradingMode);
+  }, [activeSessions, tradingMode]);
 
   // 백엔드 동기화용 자동매매 상태
   const tradingStatus = useMemo(() => {
@@ -94,6 +100,7 @@ export function useDashboard() {
     isLoading,
     chartTimeframe,
     elapsedTime,
+    activeSessions,
     // 매매 상태
     isTrading,
     isPaused,

@@ -25,14 +25,6 @@ export function StrategyKpiPanel({ strategy, isLoading }: StrategyKpiPanelProps)
             <div className="min-w-0">
               <div className="flex min-w-0 items-center gap-2">
                 <h3 className="truncate text-base font-bold text-zinc-900">{strategy.name}</h3>
-                <span
-                  className={cn(
-                    'shrink-0 rounded-full border px-1.5 py-0.5 text-[9px] font-medium',
-                    STATUS_CONFIG[strategy.status].className,
-                  )}
-                >
-                  {STATUS_CONFIG[strategy.status].label}
-                </span>
               </div>
               <p className="truncate text-sm text-zinc-500">{strategy.description}</p>
             </div>

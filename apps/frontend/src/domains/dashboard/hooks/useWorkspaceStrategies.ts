@@ -50,7 +50,7 @@ const COLOR_POOL = [
 function mapStatus(s: StrategyLifecycleStatus): 'active' | 'paused' | 'backtest' {
   if (s === 'active') return 'active';
   if (s === 'paused') return 'paused';
-  return 'backtest';
+  return 'paused';
 }
 
 function draftToStrategyDef(draft: StrategyDraftJson, idx: number): StrategyDef {

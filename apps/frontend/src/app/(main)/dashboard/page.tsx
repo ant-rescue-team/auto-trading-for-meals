@@ -83,6 +83,7 @@ export default function DashboardPage() {
     isLoading,
     chartTimeframe,
     elapsedTime,
+    activeSessions,
     setActiveStrategyId,
     setIsConnected,
     setChartTimeframe,
@@ -106,16 +107,8 @@ export default function DashboardPage() {
   const { data: kisHoldingsRaw, isLoading: holdingsLoading } = useHoldings();
   const { data: kisTradesRaw, isLoading: tradesLoading } = useTrades();
 
-  // KIS 실데이터 우선, 미연동 시 mock fallback
-  const holdings: Holding[] =
-    kisHoldingsRaw && kisHoldingsRaw.length > 0
-      ? kisHoldingsRaw.map(toHolding)
-      : (strategy?.holdings ?? []);
-
-  const trades: Trade[] =
-    kisTradesRaw && kisTradesRaw.length > 0
-      ? kisTradesRaw.map(toTrade)
-      : (strategy?.recentTrades ?? []);
+  const holdings: Holding[] = (kisHoldingsRaw || []).map(toHolding);
+  const trades: Trade[] = (kisTradesRaw || []).map(toTrade);
 
   const previewHoldings = holdings.slice(0, MAX_PREVIEW);
   const previewTrades = trades.slice(0, MAX_PREVIEW);
@@ -171,6 +164,7 @@ export default function DashboardPage() {
             strategies={strategies}
             activeStrategyId={activeStrategyId}
             onSelect={setActiveStrategyId}
+            activeSessions={activeSessions}
           />
 
           {/* ── Section 2: 선택 전략 KPI ──────────────────────── */}

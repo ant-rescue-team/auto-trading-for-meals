@@ -15,6 +15,7 @@ import { StrategyDef } from '../types';
 import { STATUS_CONFIG, PROFIT, LOSS } from '../constants';
 import { useAccountSummary } from '../hooks/useAccountSummary';
 import { useBrokerStore } from '@/domains/broker/store/brokerStore';
+import type { TradingSession } from '@/domains/trading/api/tradingApi';
 
 function cn(...classes: (string | undefined | null | false)[]) {
   return classes.filter(Boolean).join(' ');
@@ -139,12 +140,14 @@ interface StrategyOverviewProps {
   strategies: StrategyDef[];
   activeStrategyId: string;
   onSelect: (id: string) => void;
+  activeSessions?: TradingSession[];
 }
 
 export function StrategyOverview({
   strategies,
   activeStrategyId,
   onSelect,
+  activeSessions,
 }: StrategyOverviewProps) {
   const investmentMode = useBrokerStore((s) => s.investmentMode);
   const router = useRouter();
@@ -200,6 +203,17 @@ export function StrategyOverview({
             {strategies.map((s) => {
               const Icon = s.icon;
               const isActive = s.id === activeStrategyId;
+
+              const paperSession = activeSessions?.find(
+                (session) => session.strategyId === Number(s.id) && session.tradingMode === 'PAPER',
+              );
+              const liveSession = activeSessions?.find(
+                (session) => session.strategyId === Number(s.id) && session.tradingMode === 'LIVE',
+              );
+
+              const isPaperRunning = paperSession?.status === 'RUNNING';
+              const isLiveRunning = liveSession?.status === 'RUNNING';
+
               return (
                 <button
                   key={s.id}
@@ -212,21 +226,23 @@ export function StrategyOverview({
                   )}
                 >
                   <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <Icon
                         className={cn(
-                          'h-5 w-5 transition-transform group-hover:scale-110',
+                          'h-5 w-5 shrink-0 transition-transform group-hover:scale-110',
                           s.color,
                         )}
                       />
-                      <span
-                        className={cn(
-                          'rounded-full border px-1.5 py-0.5 text-[9px] font-medium',
-                          STATUS_CONFIG[s.status].className,
-                        )}
-                      >
-                        {STATUS_CONFIG[s.status].label}
-                      </span>
+                      {isPaperRunning && (
+                        <span className="shrink-0 rounded-full border border-sky-500/20 bg-sky-500/10 px-1.5 py-0.5 text-[9px] font-semibold text-sky-600">
+                          모의투자 진행중
+                        </span>
+                      )}
+                      {isLiveRunning && (
+                        <span className="shrink-0 rounded-full border border-[#dc2626]/20 bg-[#dc2626]/10 px-1.5 py-0.5 text-[9px] font-semibold text-[#dc2626]">
+                          실전투자 진행중
+                        </span>
+                      )}
                     </div>
                     {isActive && (
                       <ChevronRight className="h-3 w-3 text-[var(--color-oatmeal-brown)]" />

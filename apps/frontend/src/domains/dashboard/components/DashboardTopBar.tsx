@@ -4,6 +4,7 @@ import { Clock, FlaskConical, TrendingUp } from 'lucide-react';
 import Link from 'next/link';
 import { StrategyDef, ElapsedTime } from '../types';
 import { useMarketStatus } from '../hooks/useMarketStatus';
+import { useBrokerStore } from '@/domains/broker/store/brokerStore';
 
 function cn(...classes: (string | undefined | null | false)[]) {
   return classes.filter(Boolean).join(' ');
@@ -18,6 +19,39 @@ interface DashboardTopBarProps {
   isTrading: boolean;
   isPaused: boolean;
   elapsedTime: ElapsedTime;
+}
+
+/** 투자 모드(모의/실전) 전환 토글 */
+function TradingModeToggle() {
+  const investmentMode = useBrokerStore((s) => s.investmentMode);
+  const setInvestmentMode = useBrokerStore((s) => s.setInvestmentMode);
+
+  return (
+    <div className="hidden items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 p-1 sm:flex">
+      <button
+        onClick={() => setInvestmentMode('paper')}
+        className={cn(
+          'rounded-md px-3 py-1 text-[11px] font-semibold transition-colors',
+          investmentMode === 'paper'
+            ? 'bg-sky-500 text-white shadow-sm'
+            : 'text-zinc-500 hover:text-zinc-700',
+        )}
+      >
+        모의투자
+      </button>
+      <button
+        onClick={() => setInvestmentMode('live')}
+        className={cn(
+          'rounded-md px-3 py-1 text-[11px] font-semibold transition-colors',
+          investmentMode === 'live'
+            ? 'bg-[#dc2626] text-white shadow-sm'
+            : 'text-zinc-500 hover:text-zinc-700',
+        )}
+      >
+        실전투자
+      </button>
+    </div>
+  );
 }
 
 /** 시장 상태 배지 */
@@ -113,6 +147,9 @@ export function DashboardTopBar({
 
         {/* Right: market status + controls */}
         <div className="flex shrink-0 items-center gap-2">
+          {/* 모의투자 / 실전투자 토글 */}
+          <TradingModeToggle />
+
           {/* 시장 개장 상태 배지 */}
           <MarketStatusBadge />
 
