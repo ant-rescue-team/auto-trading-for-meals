@@ -16,8 +16,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
-import org.springframework.core.env.Environment;
-import org.springframework.core.env.Profiles;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -73,7 +71,6 @@ public class DefaultUserInitializer implements ApplicationRunner {
     private final PortfolioAccountRepository portfolioAccountRepository;
     private final LeaderboardSnapshotRepository leaderboardSnapshotRepository;
     private final LeaderboardDailyStatsSnapshotRepository leaderboardDailyStatsSnapshotRepository;
-    private final Environment environment;
 
     private volatile Long defaultUserId;
 
@@ -99,10 +96,6 @@ public class DefaultUserInitializer implements ApplicationRunner {
     }
 
     private void seedMockLeaderboardDataIfNeeded(User defaultUser) {
-        if (!environment.acceptsProfiles(Profiles.of("local"))) {
-            return;
-        }
-
         long currentUserCount = userRepository.count();
         if (currentUserCount > LEADERBOARD_MOCK_TRIGGER_USER_COUNT) {
             return;

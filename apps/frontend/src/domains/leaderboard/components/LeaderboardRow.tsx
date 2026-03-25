@@ -70,13 +70,8 @@ export default function LeaderboardRow({ user, isCurrentUser }: LeaderboardRowPr
         {renderRankChange(user.rankChange)}
       </div>
 
-      <div className="ml-4 flex items-center gap-3">
-        <div className="flex h-9 w-9 items-center justify-center rounded-full bg-zinc-100 border border-zinc-200/60 shadow-sm text-zinc-600 font-bold text-sm">
-           {user.nickname.substring(0, 1).toUpperCase()}
-        </div>
-        <span
-          className={`text-[15px] font-bold ${isCurrentUser ? 'text-amber-700' : 'text-zinc-800'}`}
-        >
+      <div className="ml-4">
+        <span className={`text-[15px] font-bold ${isCurrentUser ? 'text-amber-700' : 'text-zinc-800'}`}>
           {user.nickname}
           {isCurrentUser && (
             <span className="ml-2 rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
