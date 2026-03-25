@@ -1,99 +1,70 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import {
+  createMiniGameRanking,
+  getMiniGameRankings,
+  type MiniGameRankingResponse,
+} from '@/domains/minigame/api/minigameApi';
 
 interface MiniGameModalProps {
   onClose: () => void;
 }
 
-interface Obstacle {
+interface PillarPair {
   x: number;
-  y: number;
   width: number;
-  height: number;
-  type: 'GROUND' | 'FLYING';
+  gapY: number;
+  gapHeight: number;
   passed: boolean;
 }
 
-interface Coin {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  collected: boolean;
-}
+const CANVAS_WIDTH = 896;
+const CANVAS_HEIGHT = 600;
 
 export const MiniGameModal: React.FC<MiniGameModalProps> = ({ onClose }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const requestRef = useRef<number>(0);
+  const startGameRef = useRef<() => void>(() => {});
+  const flapRef = useRef<() => void>(() => {});
 
   const [gameState, setGameState] = useState<'START' | 'PLAYING' | 'GAMEOVER'>('START');
   const [score, setScore] = useState(0);
-  const [money, setMoney] = useState(0);
+  const [hasSavedScore, setHasSavedScore] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [isAwaitingStart, setIsAwaitingStart] = useState(false);
 
-  // Images
+  const [rankings, setRankings] = useState<MiniGameRankingResponse[]>([]);
+  const [isRankingOpen, setIsRankingOpen] = useState(false);
+  const [isLoadingRankings, setIsLoadingRankings] = useState(false);
+  const [isSavingScore, setIsSavingScore] = useState(false);
+
   const playerImgRef = useRef<HTMLImageElement | null>(null);
-  const coinImgRef = useRef<HTMLImageElement | null>(null);
-  const obsImgRef = useRef<HTMLImageElement | null>(null);
 
   useEffect(() => {
-    // Load images
     const pImg = new Image();
     pImg.src = '/assets/박밥벌.png';
     playerImgRef.current = pImg;
-    const cImg = new Image();
-    cImg.src = '/assets/돈.png';
-    coinImgRef.current = cImg;
-    const oImg = new Image();
-    oImg.src = '/assets/포.png';
-    obsImgRef.current = oImg;
   }, []);
 
-  // Game Engine State
   const gameRef = useRef({
     state: 'START' as 'START' | 'PLAYING' | 'GAMEOVER',
-    speed: 5,
+    speed: 4.2,
     frame: 0,
     score: 0,
-    money: 0,
+    lastSpawnFrame: 0,
+    hasStartedMotion: false,
     player: {
-      x: 50,
-      y: 0,
-      width: 120,
-      height: 120,
-      normalHeight: 120,
-      slideHeight: 60,
+      x: 170,
+      y: 250,
+      width: 96,
+      height: 84,
       dy: 0,
-      gravity: 0.4,
-      jumpForce: -14,
-      isGrounded: true,
-      isSliding: false,
+      gravity: 0.240975,
+      flapForce: -7.2,
     },
-    obstacles: [] as Obstacle[],
-    coins: [] as Coin[],
-    groundY: 450, // Y coordinate of ground
+    pillars: [] as PillarPair[],
   });
-
-  const startGame = () => {
-    const g = gameRef.current;
-    g.state = 'PLAYING';
-    g.speed = 6;
-    g.score = 0;
-    g.money = 0;
-    g.frame = 0;
-    g.player.y = g.groundY - g.player.normalHeight;
-    g.player.dy = 0;
-    g.player.isSliding = false;
-    g.obstacles = [];
-    g.coins = [];
-    setScore(0);
-    setMoney(0);
-    setGameState('PLAYING');
-
-    // Start loop if not already running
-    if (requestRef.current) cancelAnimationFrame(requestRef.current);
-    requestRef.current = requestAnimationFrame(update);
-  };
 
   const drawRoundedRect = (
     ctx: CanvasRenderingContext2D,
@@ -114,6 +85,103 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({ onClose }) => {
     ctx.fill();
   };
 
+  const intersects = (
+    ax: number,
+    ay: number,
+    aw: number,
+    ah: number,
+    bx: number,
+    by: number,
+    bw: number,
+    bh: number,
+  ) => {
+    return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+  };
+
+  const drawBackground = (ctx: CanvasRenderingContext2D, frame: number, width: number, height: number) => {
+    const sky = ctx.createLinearGradient(0, 0, 0, height);
+    sky.addColorStop(0, '#9EDBFF');
+    sky.addColorStop(1, '#DDF5FF');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, width, height);
+
+    const cloudOffset = (frame * 0.45) % (width + 220);
+    drawRoundedRect(ctx, width - cloudOffset, 90, 130, 48, 24, 'rgba(255, 255, 255, 0.72)');
+    drawRoundedRect(ctx, width - cloudOffset + 35, 62, 100, 44, 22, 'rgba(255, 255, 255, 0.72)');
+    drawRoundedRect(
+      ctx,
+      width - ((cloudOffset + 280) % (width + 220)),
+      170,
+      160,
+      54,
+      25,
+      'rgba(255, 255, 255, 0.62)',
+    );
+  };
+
+  const drawScene = (ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement) => {
+    const g = gameRef.current;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    drawBackground(ctx, g.frame, canvas.width, canvas.height);
+
+    g.pillars.forEach((pillar) => {
+      const topHeight = pillar.gapY;
+      const bottomY = pillar.gapY + pillar.gapHeight;
+      const bottomHeight = canvas.height - bottomY;
+
+      // top pillar: blue
+      ctx.fillStyle = '#2563EB';
+      ctx.fillRect(pillar.x, 0, pillar.width, topHeight);
+      ctx.fillStyle = '#1D4ED8';
+      ctx.fillRect(pillar.x - 6, topHeight - 18, pillar.width + 12, 18);
+
+      // bottom pillar: red
+      ctx.fillStyle = '#DC2626';
+      ctx.fillRect(pillar.x, bottomY, pillar.width, bottomHeight);
+      ctx.fillStyle = '#B91C1C';
+      ctx.fillRect(pillar.x - 6, bottomY, pillar.width + 12, 18);
+    });
+
+    if (playerImgRef.current && playerImgRef.current.complete) {
+      ctx.drawImage(playerImgRef.current, g.player.x, g.player.y, g.player.width, g.player.height);
+    } else {
+      drawRoundedRect(ctx, g.player.x, g.player.y, g.player.width, g.player.height, 14, '#F59E0B');
+    }
+
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.25)';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 56px Pretendard, sans-serif';
+    ctx.strokeText(String(g.score), canvas.width / 2, 82);
+    ctx.fillText(String(g.score), canvas.width / 2, 82);
+  };
+
+  const endGame = () => {
+    const g = gameRef.current;
+    if (g.state === 'GAMEOVER') return;
+    g.state = 'GAMEOVER';
+    g.hasStartedMotion = false;
+    setIsAwaitingStart(false);
+    setGameState('GAMEOVER');
+  };
+
+  const spawnPillar = (canvasHeight: number): PillarPair => {
+    const gapHeight = 209;
+    const topMargin = 77;
+    const bottomMargin = 77;
+    const minGapY = topMargin;
+    const maxGapY = canvasHeight - gapHeight - bottomMargin;
+
+    return {
+      x: CANVAS_WIDTH + 24,
+      width: 79,
+      gapY: minGapY + Math.random() * (maxGapY - minGapY),
+      gapHeight,
+      passed: false,
+    };
+  };
+
   const update = () => {
     const g = gameRef.current;
     if (g.state !== 'PLAYING') return;
@@ -124,193 +192,177 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({ onClose }) => {
 
     g.frame++;
 
-    // 1. Difficulty increase
-    if (g.frame % 300 === 0) {
-      g.speed += 0.5;
-    }
-
-    // 2. Score update
-    if (g.frame % 5 === 0) {
-      g.score += 1;
-      setScore(g.score + g.money * 50); // Money is worth 50 points
-    }
-
-    // 3. Player physics
-    if (!g.player.isGrounded) {
-      g.player.dy += g.player.gravity;
-      g.player.y += g.player.dy;
-    }
-
-    // Check ground collision
-    const currentHeight = g.player.isSliding ? g.player.slideHeight : g.player.normalHeight;
-    if (g.player.y + currentHeight >= g.groundY) {
-      g.player.y = g.groundY - currentHeight;
-      g.player.dy = 0;
-      g.player.isGrounded = true;
-    } else {
-      g.player.isGrounded = false;
-    }
-
-    // 4. Entity Spawning
-    // Spawn Obstacles
-    if (g.frame % Math.max(60, 120 - Math.floor(g.speed * 2)) === 0) {
-      // eslint-disable-next-line react-hooks/purity
-      if (Math.random() > 0.3) {
-        // Ground obstacle
-        g.obstacles.push({
-          x: canvas.width,
-          y: g.groundY - 200,
-          width: 160,
-          height: 200,
-          type: 'GROUND',
-          passed: false,
-        });
-      } else {
-        // Flying obstacle (needs sliding)
-        g.obstacles.push({
-          x: canvas.width,
-          y: g.groundY - 200, // 높이를 낮춰서 슬라이딩 안 하면 머리에 맞게 재조정
-          width: 200,
-          height: 160,
-          type: 'FLYING',
-          passed: false,
-        });
+    if (g.hasStartedMotion) {
+      if (g.frame % 720 === 0) {
+        g.speed = Math.min(g.speed + 0.2, 7);
       }
-    }
 
-    // Spawn Coins
-    // eslint-disable-next-line react-hooks/purity
-    if (g.frame % 45 === 0 && Math.random() > 0.3) {
-      // eslint-disable-next-line react-hooks/purity
-      const isHigh = Math.random() > 0.5;
-      g.coins.push({
-        x: canvas.width + 50,
-        y: isHigh ? g.groundY - 240 : g.groundY - 120,
-        width: 120,
-        height: 120,
-        collected: false,
-      });
-    }
+      g.player.dy += g.player.gravity;
+      g.player.dy = Math.min(g.player.dy, 12);
+      g.player.y += g.player.dy;
 
-    // 5. Entity Updates & Collision
-    // Obstacles
-    for (let i = g.obstacles.length - 1; i >= 0; i--) {
-      const obs = g.obstacles[i];
-      obs.x -= g.speed;
-
-      // Collision AABB - 여백(히트박스) 대폭 축소
-      const pPx = g.player.isSliding ? 45 : 35; // 슬라이딩 시 좌우 히트박스도 극단적으로 줄임
-      const pPy = g.player.isSliding ? 15 : 30; // 슬라이딩 높이 축소
-      const oPx = 45;
-      const oPy = 45;
-
-      if (
-        g.player.x + pPx < obs.x + obs.width - oPx &&
-        g.player.x + g.player.width - pPx > obs.x + oPx &&
-        g.player.y + pPy < obs.y + obs.height - oPy &&
-        g.player.y + currentHeight - pPy > obs.y + oPy
-      ) {
-        g.state = 'GAMEOVER';
-        setGameState('GAMEOVER');
+      if (g.player.y <= 0) {
+        g.player.y = 0;
+        endGame();
+        drawScene(ctx, canvas);
+        return;
+      }
+      if (g.player.y + g.player.height >= canvas.height) {
+        g.player.y = canvas.height - g.player.height;
+        endGame();
+        drawScene(ctx, canvas);
         return;
       }
 
-      if (obs.x + obs.width < 0) {
-        g.obstacles.splice(i, 1);
+      const spawnInterval = Math.max(92, 130 - Math.floor(g.speed * 4));
+      if (g.frame - g.lastSpawnFrame >= spawnInterval) {
+        g.pillars.push(spawnPillar(canvas.height));
+        g.lastSpawnFrame = g.frame;
+      }
+
+      const pPx = 16;
+      const pPy = 12;
+      for (let i = g.pillars.length - 1; i >= 0; i--) {
+        const pillar = g.pillars[i];
+        pillar.x -= g.speed;
+
+        const topHeight = pillar.gapY;
+        const bottomY = pillar.gapY + pillar.gapHeight;
+        const bottomHeight = canvas.height - bottomY;
+
+        const hitTop = intersects(
+          g.player.x + pPx,
+          g.player.y + pPy,
+          g.player.width - pPx * 2,
+          g.player.height - pPy * 2,
+          pillar.x,
+          0,
+          pillar.width,
+          topHeight,
+        );
+        const hitBottom = intersects(
+          g.player.x + pPx,
+          g.player.y + pPy,
+          g.player.width - pPx * 2,
+          g.player.height - pPy * 2,
+          pillar.x,
+          bottomY,
+          pillar.width,
+          bottomHeight,
+        );
+
+        if (hitTop || hitBottom) {
+          endGame();
+          drawScene(ctx, canvas);
+          return;
+        }
+
+        if (!pillar.passed && pillar.x + pillar.width < g.player.x) {
+          pillar.passed = true;
+          g.score += 1;
+          setScore(g.score);
+        }
+
+        if (pillar.x + pillar.width < -20) {
+          g.pillars.splice(i, 1);
+        }
       }
     }
 
-    // Coins
-    for (let i = g.coins.length - 1; i >= 0; i--) {
-      const coin = g.coins[i];
-      coin.x -= g.speed;
-
-      const cPx = 35;
-      const cPy = 25;
-      const pPx = g.player.isSliding ? 45 : 35;
-      const pPy = g.player.isSliding ? 15 : 30;
-
-      if (
-        !coin.collected &&
-        g.player.x + pPx < coin.x + coin.width - cPx &&
-        g.player.x + g.player.width - pPx > coin.x + cPx &&
-        g.player.y + pPy < coin.y + coin.height - cPy &&
-        g.player.y + currentHeight - pPy > coin.y + cPy
-      ) {
-        coin.collected = true;
-        g.money += 1;
-        setMoney(g.money);
-        // add bonus score immediately
-        setScore(g.score + g.money * 50);
-      }
-
-      if (coin.x + coin.width < 0 || coin.collected) {
-        g.coins.splice(i, 1);
-      }
-    }
-
-    // 6. Draw
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-    // Draw ground
-    ctx.fillStyle = '#654321';
-    ctx.fillRect(0, g.groundY, canvas.width, canvas.height - g.groundY);
-    ctx.fillStyle = '#8B4513';
-    ctx.fillRect(0, g.groundY, canvas.width, 10);
-
-    // Draw mountains background (parallax)
-    ctx.fillStyle = '#A0C4FF';
-    ctx.beginPath();
-    ctx.moveTo(0 - ((g.frame * 0.5) % 800), g.groundY);
-    ctx.lineTo(200 - ((g.frame * 0.5) % 800), g.groundY - 200);
-    ctx.lineTo(400 - ((g.frame * 0.5) % 800), g.groundY);
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.moveTo(400 - ((g.frame * 0.5) % 800), g.groundY);
-    ctx.lineTo(600 - ((g.frame * 0.5) % 800), g.groundY - 150);
-    ctx.lineTo(800 - ((g.frame * 0.5) % 800), g.groundY);
-    ctx.fill();
-
-    // Loop background
-    ctx.beginPath();
-    ctx.moveTo(800 - ((g.frame * 0.5) % 800), g.groundY);
-    ctx.lineTo(1000 - ((g.frame * 0.5) % 800), g.groundY - 200);
-    ctx.lineTo(1200 - ((g.frame * 0.5) % 800), g.groundY);
-    ctx.fill();
-
-    // Draw Coins
-    g.coins.forEach((c) => {
-      if (!c.collected && coinImgRef.current && coinImgRef.current.complete) {
-        ctx.drawImage(coinImgRef.current, c.x, c.y, c.width, c.height);
-      } else if (!c.collected) {
-        drawRoundedRect(ctx, c.x, c.y, c.width, c.height, 15, '#FFD700');
-      }
-    });
-
-    // Draw Obstacles
-    g.obstacles.forEach((o) => {
-      if (obsImgRef.current && obsImgRef.current.complete) {
-        ctx.save();
-        // 포 방향 반전 (Flip horizontally)
-        ctx.translate(o.x + o.width / 2, o.y + o.height / 2);
-        ctx.scale(-1, 1);
-        ctx.drawImage(obsImgRef.current, -o.width / 2, -o.height / 2, o.width, o.height);
-        ctx.restore();
-      } else {
-        ctx.fillStyle = o.type === 'FLYING' ? '#FF4500' : '#8B0000';
-        ctx.fillRect(o.x, o.y, o.width, o.height);
-      }
-    });
-
-    // Draw Player
-    if (playerImgRef.current && playerImgRef.current.complete) {
-      ctx.drawImage(playerImgRef.current, g.player.x, g.player.y, g.player.width, currentHeight);
-    } else {
-      drawRoundedRect(ctx, g.player.x, g.player.y, g.player.width, currentHeight, 10, '#4682B4');
-    }
-
+    drawScene(ctx, canvas);
     requestRef.current = requestAnimationFrame(update);
+  };
+
+  const startGame = () => {
+    const g = gameRef.current;
+    g.state = 'PLAYING';
+    g.speed = 4.2;
+    g.frame = 0;
+    g.score = 0;
+    g.lastSpawnFrame = 0;
+    g.hasStartedMotion = false;
+    g.player.y = 250;
+    g.player.dy = 0;
+    g.pillars = [];
+
+    setScore(0);
+    setHasSavedScore(false);
+    setStatusMessage(null);
+    setIsAwaitingStart(true);
+    setGameState('PLAYING');
+
+    if (requestRef.current) cancelAnimationFrame(requestRef.current);
+    requestRef.current = requestAnimationFrame(update);
+  };
+
+  const flap = () => {
+    const g = gameRef.current;
+    if (g.state === 'GAMEOVER') return;
+
+    if (g.state === 'START') {
+      startGame();
+      const startedGame = gameRef.current;
+      startedGame.hasStartedMotion = true;
+      startedGame.player.dy = startedGame.player.flapForce;
+      setIsAwaitingStart(false);
+      return;
+    }
+
+    if (g.state === 'PLAYING') {
+      if (!g.hasStartedMotion) {
+        g.hasStartedMotion = true;
+        setIsAwaitingStart(false);
+      }
+      g.player.dy = g.player.flapForce;
+    }
+  };
+
+  startGameRef.current = startGame;
+  flapRef.current = flap;
+
+  const loadRankings = async () => {
+    setIsLoadingRankings(true);
+    try {
+      const response = await getMiniGameRankings(10);
+      setRankings(response);
+    } catch (error) {
+      console.error(error);
+      setStatusMessage('순위를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.');
+    } finally {
+      setIsLoadingRankings(false);
+    }
+  };
+
+  const openRanking = async () => {
+    setIsRankingOpen(true);
+    await loadRankings();
+  };
+
+  const handleSaveScore = async () => {
+    if (hasSavedScore) {
+      setStatusMessage('이번 점수는 이미 저장했어요.');
+      return;
+    }
+
+    if (score < 0) {
+      setStatusMessage('유효한 점수가 아닙니다.');
+      return;
+    }
+
+    setIsSavingScore(true);
+    try {
+      await createMiniGameRanking({
+        score,
+      });
+      setHasSavedScore(true);
+      setStatusMessage('랭킹 저장 완료!');
+      await openRanking();
+    } catch (error) {
+      console.error(error);
+      setStatusMessage('랭킹 저장에 실패했어요. 로그인 상태를 확인해 주세요.');
+    } finally {
+      setIsSavingScore(false);
+    }
   };
 
   useEffect(() => {
@@ -319,68 +371,35 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({ onClose }) => {
     };
   }, []);
 
-  // Handle Controls
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const g = gameRef.current;
-      if (g.state !== 'PLAYING') return;
 
-      if (
-        (e.code === 'Space' || e.code === 'ArrowUp') &&
-        g.player.isGrounded &&
-        !g.player.isSliding
-      ) {
+      if (e.code === 'Space' || e.code === 'ArrowUp') {
         e.preventDefault();
-        g.player.dy = g.player.jumpForce;
-        g.player.isGrounded = false;
+        flapRef.current();
       }
 
-      if (e.code === 'ArrowDown') {
+      if (e.code === 'Enter' && g.state === 'GAMEOVER') {
         e.preventDefault();
-
-        // 점프 중(공중)일 때 빠르게 내려오기 (Fast Fall)
-        if (!g.player.isGrounded) {
-          g.player.dy += 25; // 순간적인 강한 하강 속도 부여
-        } else if (!g.player.isSliding) {
-          // 지상일 경우 슬라이딩
-          g.player.isSliding = true;
-          g.player.y = g.groundY - g.player.slideHeight;
-        }
-      }
-    };
-
-    const handleKeyUp = (e: KeyboardEvent) => {
-      const g = gameRef.current;
-      if (g.state !== 'PLAYING') return;
-
-      if (e.code === 'ArrowDown') {
-        g.player.isSliding = false;
-        if (g.player.isGrounded) {
-          g.player.y = g.groundY - g.player.normalHeight;
-        }
+        startGameRef.current();
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('keyup', handleKeyUp);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('keyup', handleKeyUp);
     };
   }, []);
 
   return (
     <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/80 backdrop-blur-sm">
       <div className="relative flex h-[600px] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border-4 border-[var(--color-oatmeal-brown)] bg-sky-100 shadow-2xl">
-        {/* Game UI Header */}
         <div className="absolute top-0 z-10 flex w-full items-center justify-between p-6">
           <h2 className="text-3xl font-black tracking-wider text-[var(--color-oatmeal-brown)] drop-shadow-sm">
-            박밥벌의 밥벌러가는 모험!!
+            박밥벌의 플래피버트
           </h2>
           <div className="flex items-center gap-6">
-            <div className="rounded-full border-2 border-orange-200 bg-white/90 px-4 py-2 text-xl font-bold text-amber-600 shadow-inner">
-              돈: {money}
-            </div>
             <div className="rounded-full border-2 border-blue-200 bg-white/90 px-4 py-2 text-xl font-bold text-blue-700 shadow-inner">
               점수: {score}
             </div>
@@ -393,13 +412,14 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({ onClose }) => {
           </div>
         </div>
 
-        {/* Game Canvas Container */}
         <div className="relative w-full flex-1">
           <canvas
             ref={canvasRef}
-            width={896} // max-w-4xl is 896px
-            height={600}
+            width={CANVAS_WIDTH}
+            height={CANVAS_HEIGHT}
             className="block h-full w-full"
+            onMouseDown={flap}
+            onTouchStart={flap}
           />
 
           {gameState === 'START' && (
@@ -408,46 +428,131 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({ onClose }) => {
                 <h3 className="mb-4 text-2xl font-bold">게임 방법</h3>
                 <ul className="mb-6 ml-6 list-disc space-y-2 text-left text-lg text-gray-700">
                   <li>
-                    <strong>[Space]</strong> 또는 <strong>[방향키 위]</strong> : 점프하여
-                    &apos;포&apos; 피하기
+                    <strong>게임 시작</strong> 버튼을 누른 뒤 <strong>[Space]</strong>를 눌러
+                    출발하세요.
                   </li>
                   <li>
-                    <strong>[방향키 아래]</strong> : 슬라이딩하여 공중 &apos;포&apos; 피하기
+                    진행 중에는 <strong>[Space]</strong> 또는 <strong>[방향키 위]</strong>로
+                    날갯짓합니다.
                   </li>
                   <li>
-                    나타나는 <strong>돈</strong>을 최대한 많이 획득하세요!
+                    위에서 내려오는 <strong className="text-blue-700">파란 기둥</strong>과 아래에서
+                    올라오는 <strong className="text-red-700">빨간 기둥</strong> 사이를 통과하세요.
                   </li>
-                  <li>오래 달릴수록 속도가 빨라지고 점수가 올라갑니다.</li>
+                  <li>천장/바닥/기둥에 닿으면 게임 오버입니다.</li>
                 </ul>
-                <button
-                  onClick={startGame}
-                  className="w-full rounded-xl bg-[var(--color-oatmeal-brown)] py-4 text-xl font-black text-white shadow-lg transition-colors hover:bg-orange-800"
-                >
-                  게임 시작!
-                </button>
+                <div className="grid grid-cols-2 gap-3">
+                  <button
+                    onClick={startGame}
+                    className="w-full rounded-xl bg-[var(--color-oatmeal-brown)] py-4 text-xl font-black text-white shadow-lg transition-colors hover:bg-orange-800"
+                  >
+                    게임 시작!
+                  </button>
+                  <button
+                    onClick={() => {
+                      void openRanking();
+                    }}
+                    className="w-full rounded-xl border-2 border-[var(--color-oatmeal-brown)] bg-white py-4 text-xl font-black text-[var(--color-oatmeal-brown)] shadow-lg transition-colors hover:bg-orange-50"
+                  >
+                    순위 보기
+                  </button>
+                </div>
               </div>
+            </div>
+          )}
+
+          {gameState === 'PLAYING' && isAwaitingStart && (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+              <p className="rounded-full bg-black/55 px-7 py-3 text-2xl font-black text-white">
+                [Space]를 눌러 출발!
+              </p>
             </div>
           )}
 
           {gameState === 'GAMEOVER' && (
             <div className="absolute inset-0 flex flex-col items-center justify-center bg-red-900/60 backdrop-blur-sm">
-              <div className="transform animate-bounce rounded-2xl border-4 border-red-500 bg-white p-8 text-center shadow-2xl">
+              <div className="w-full max-w-lg rounded-2xl border-4 border-red-500 bg-white p-8 text-center shadow-2xl">
                 <h3 className="mb-2 text-4xl font-black text-red-600">게임 오버!</h3>
-                <p className="mb-6 text-2xl font-bold text-gray-800">최종 점수: {score}점</p>
-                <div className="flex gap-4">
+                <p className="mb-4 text-2xl font-bold text-gray-800">최종 점수: {score}점</p>
+                <p className="mb-4 text-sm font-semibold text-gray-600">
+                  점수 저장 시 오트밀 계정 닉네임으로 자동 등록됩니다.
+                </p>
+
+                <div className="mb-4">
+                  <button
+                    onClick={() => {
+                      void handleSaveScore();
+                    }}
+                    disabled={isSavingScore || hasSavedScore}
+                    className="w-full rounded-lg bg-blue-600 px-5 py-3 text-lg font-bold text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-400"
+                  >
+                    {hasSavedScore ? '저장됨' : isSavingScore ? '저장 중...' : '점수 저장'}
+                  </button>
+                </div>
+
+                {statusMessage && <p className="mb-5 text-sm font-semibold text-gray-700">{statusMessage}</p>}
+
+                <div className="grid grid-cols-3 gap-3">
                   <button
                     onClick={startGame}
-                    className="flex-1 rounded-xl bg-[var(--color-oatmeal-brown)] px-6 py-3 text-xl font-bold text-white transition-colors hover:bg-orange-800"
+                    className="rounded-xl bg-[var(--color-oatmeal-brown)] px-4 py-3 text-lg font-bold text-white transition-colors hover:bg-orange-800"
                   >
                     다시 하기
                   </button>
                   <button
+                    onClick={() => {
+                      void openRanking();
+                    }}
+                    className="rounded-xl bg-blue-600 px-4 py-3 text-lg font-bold text-white transition-colors hover:bg-blue-700"
+                  >
+                    순위 보기
+                  </button>
+                  <button
                     onClick={onClose}
-                    className="flex-1 rounded-xl bg-gray-600 px-6 py-3 text-xl font-bold text-white transition-colors hover:bg-gray-700"
+                    className="rounded-xl bg-gray-600 px-4 py-3 text-lg font-bold text-white transition-colors hover:bg-gray-700"
                   >
                     그만하기
                   </button>
                 </div>
+              </div>
+            </div>
+          )}
+
+          {isRankingOpen && (
+            <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/55 p-6">
+              <div className="w-full max-w-xl rounded-2xl border-4 border-blue-300 bg-white p-6 shadow-2xl">
+                <div className="mb-4 flex items-center justify-between">
+                  <h4 className="text-2xl font-black text-blue-800">미니게임 TOP 10</h4>
+                  <button
+                    onClick={() => setIsRankingOpen(false)}
+                    className="rounded-full bg-gray-200 px-3 py-1 text-lg font-black text-gray-700 hover:bg-gray-300"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                {isLoadingRankings ? (
+                  <p className="py-8 text-center text-lg font-semibold text-gray-600">순위를 불러오는 중...</p>
+                ) : rankings.length === 0 ? (
+                  <p className="py-8 text-center text-lg font-semibold text-gray-600">
+                    아직 저장된 기록이 없습니다.
+                  </p>
+                ) : (
+                  <ol className="space-y-2">
+                    {rankings.map((item, index) => (
+                      <li
+                        key={item.id}
+                        className="flex items-center justify-between rounded-lg border-2 border-gray-200 px-4 py-3"
+                      >
+                        <div className="flex items-center gap-3">
+                          <span className="w-8 text-xl font-black text-blue-700">{index + 1}</span>
+                          <span className="text-lg font-bold text-gray-800">{item.nickname}</span>
+                        </div>
+                        <span className="text-xl font-black text-red-600">{item.score}점</span>
+                      </li>
+                    ))}
+                  </ol>
+                )}
               </div>
             </div>
           )}
