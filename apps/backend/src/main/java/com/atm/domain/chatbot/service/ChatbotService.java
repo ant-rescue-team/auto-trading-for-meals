@@ -6,6 +6,8 @@ import com.atm.domain.chatbot.model.ChatbotContext;
 import com.atm.domain.chatbot.model.ChatbotSessionManager;
 import com.atm.domain.chatbot.exception.ChatbotErrorCode;
 import com.atm.global.exception.BusinessException;
+import com.atm.domain.strategy.dto.response.StrategyFilterCatalogResponse;
+import com.atm.domain.strategy.service.StrategyFilterTemplateService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
@@ -37,6 +39,7 @@ public class ChatbotService {
     private final ChatClient chatClient;
     private final ChatbotSessionManager sessionManager;
     private final ObjectMapper objectMapper;
+    private final StrategyFilterTemplateService templateService;
 
     @Value("classpath:/prompts/Service_Guide.md")
     private Resource serviceGuideResource;
@@ -145,7 +148,7 @@ public class ChatbotService {
                 .map(msg -> msg.getRole() + ": " + msg.getContent())
                 .collect(Collectors.joining("\n"));
 
-        String systemInstruction = serviceGuide + "\n\n" + strategyExamples;
+        String systemInstruction = getDynamicServiceGuide() + "\n\n" + strategyExamples;
 
         String contextStr = (request.getStrategyContext() != null && !request.getStrategyContext().trim().isEmpty())
                 ? "\n\n[현재 선택된 사용자 전략 정보]\n" + request.getStrategyContext()
@@ -193,7 +196,7 @@ public class ChatbotService {
                 .map(msg -> msg.getRole() + ": " + msg.getContent())
                 .collect(Collectors.joining("\n"));
 
-        String systemInstruction = serviceGuide + "\n\n" + strategyExamples;
+        String systemInstruction = getDynamicServiceGuide() + "\n\n" + strategyExamples;
 
         String contextStr = (request.getStrategyContext() != null && !request.getStrategyContext().trim().isEmpty())
                 ? "\n\n[현재 선택된 사용자 전략 정보]\n" + request.getStrategyContext()
@@ -258,6 +261,34 @@ public class ChatbotService {
             log.error("프롬프트 리소스 파일을 읽는 중 에러 발생 ({}): {}", fileName, e.getMessage());
             return "";
         }
+    }
+
+    private String getDynamicServiceGuide() {
+        String baseGuide = this.serviceGuide;
+        try {
+            StrategyFilterCatalogResponse catalog = templateService.getCatalog();
+            if (catalog != null && catalog.getSectionPolicies() != null) {
+                for (var policy : catalog.getSectionPolicies()) {
+                    String limitText;
+                    if (policy.getMinSelectable() != null && policy.getMaxSelectable() != null) {
+                        if (policy.getMinSelectable().equals(policy.getMaxSelectable())) {
+                            limitText = policy.getMinSelectable() + "개 필수 선택";
+                        } else {
+                            limitText = policy.getMinSelectable() + " ~ " + policy.getMaxSelectable() + "개 선택";
+                        }
+                    } else {
+                        limitText = "";
+                    }
+                    if (policy.getSection() != null) {
+                        String placeholder = "{{" + policy.getSection().toUpperCase() + "_LIMIT}}";
+                        baseGuide = baseGuide.replace(placeholder, limitText);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            log.warn("Failed to generate dynamic service guide.", e);
+        }
+        return baseGuide;
     }
 
     private ChatbotResponse.RecommendedStrategy extractRecommendedStrategy(String aiResponse) {

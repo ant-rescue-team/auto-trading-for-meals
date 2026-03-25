@@ -123,7 +123,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({ role, content, isTypin
     <div className={`flex w-full gap-3 ${isAssistant ? '' : 'flex-row-reverse'}`}>
       <div
         className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
-          isAssistant ? 'border border-slate-200 bg-white' : 'bg-slate-600'
+          isAssistant ? 'border border-slate-200 bg-white' : 'bg-[#6F8F5B]'
         }`}
       >
         {isAssistant ? (
@@ -143,8 +143,8 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({ role, content, isTypin
         <div
           className={`px-4 py-2.5 text-sm leading-relaxed ${
             isAssistant
-              ? 'rounded-2xl rounded-tl-[4px] bg-slate-100 text-slate-800'
-              : 'rounded-2xl rounded-tr-[4px] bg-slate-600 text-white shadow-sm'
+              ? 'rounded-2xl rounded-tl-[4px] border border-slate-100 bg-white text-slate-800 shadow-sm'
+              : 'rounded-2xl rounded-tr-[4px] bg-[#6F8F5B] text-white shadow-sm'
           }`}
         >
           {renderContent(isAssistant ? displayedText : content)}

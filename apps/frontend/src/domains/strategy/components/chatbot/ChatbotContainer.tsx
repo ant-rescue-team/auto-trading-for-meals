@@ -312,7 +312,7 @@ export const ChatbotContainer: React.FC<ChatbotContainerProps> = ({
             }
             setIsOpen(!isOpen);
           }}
-          className={`flex h-16 w-16 cursor-pointer items-center justify-center rounded-full bg-slate-600 shadow-2xl transition-all duration-300 hover:scale-105 hover:shadow-[0_20px_40px_-5px_rgba(0,0,0,0.3)] ${
+          className={`flex h-16 w-16 cursor-pointer items-center justify-center rounded-full bg-[#6F8F5B] shadow-2xl transition-all duration-300 hover:scale-105 hover:shadow-[0_20px_40px_-5px_rgba(0,0,0,0.3)] ${
             isOpen ? 'rotate-90' : 'hover:scale-105'
           } ${isDragging ? 'scale-110 shadow-[0_20px_40px_-5px_rgba(0,0,0,0.4)]' : ''}`}
         >
@@ -345,7 +345,7 @@ export const ChatbotContainer: React.FC<ChatbotContainerProps> = ({
         }}
       >
         {/* Header */}
-        <div className="flex items-center justify-between bg-slate-600 px-5 py-4 text-white">
+        <div className="flex items-center justify-between bg-[#6F8F5B] px-5 py-4 text-white">
           <div className="flex items-center gap-2">
             <Image
               src="/babbory.png"

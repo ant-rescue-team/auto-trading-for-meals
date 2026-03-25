@@ -1,7 +1,7 @@
 import React from 'react';
 import { RecommendedStrategy } from '../../api/chatbotApi';
 import { ArrowRight } from 'lucide-react';
-import { formatKoreanLine, sectionMeta } from '@/domains/strategy/constants';
+import { formatKoreanLine, sectionMeta, sectionCardTone } from '@/domains/strategy/constants';
 import { Section, FilterTemplateOption } from '@/domains/strategy/types';
 
 const NUMBER_REGEX = /-?\d+(?:\.\d+)?/g;
@@ -91,9 +91,9 @@ export const StrategyPreviewCard: React.FC<StrategyPreviewCardProps> = ({
 }) => {
   return (
     <div className="mr-4 ml-11 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-lg shadow-slate-100/80">
-      <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-4 py-3">
-        <h4 className="line-clamp-1 text-sm font-bold text-slate-800">{strategy.name}</h4>
-        <span className="rounded-full bg-slate-500 px-2 py-0.5 text-[10px] font-medium text-white">
+      <div className="flex items-center justify-between bg-[#6F8F5B] px-4 py-3">
+        <h4 className="line-clamp-1 text-sm font-bold text-white">{strategy.name}</h4>
+        <span className="rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-medium text-white">
           AI 추천
         </span>
       </div>
@@ -110,7 +110,7 @@ export const StrategyPreviewCard: React.FC<StrategyPreviewCardProps> = ({
           </div>
 
           {strategy.buyPriority?.primaryCode && (
-            <div className="flex items-center gap-1.5 rounded-md border border-stone-200 bg-stone-100 px-2 py-1 text-[10px] font-bold text-stone-700">
+            <div className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-100 px-2 py-1 text-[10px] font-bold text-slate-700">
               <span className="text-[9px] opacity-60">1순위</span>
               {strategy.buyPriority.primaryCode === 'per-ttm'
                 ? 'PER'
@@ -132,7 +132,7 @@ export const StrategyPreviewCard: React.FC<StrategyPreviewCardProps> = ({
             </div>
           )}
           {strategy.buyPriority?.secondaryCode && (
-            <div className="flex items-center gap-1.5 rounded-md border border-zinc-200 bg-zinc-100 px-2 py-1 text-[10px] font-bold text-zinc-700">
+            <div className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-100 px-2 py-1 text-[10px] font-bold text-slate-700">
               <span className="text-[9px] opacity-60">2순위</span>
               {strategy.buyPriority.secondaryCode === 'per-ttm'
                 ? 'PER'
@@ -174,7 +174,9 @@ export const StrategyPreviewCard: React.FC<StrategyPreviewCardProps> = ({
 
               return (
                 <div key={section} className="flex flex-col gap-1.5">
-                  <div className="text-[9.5px] font-bold tracking-wider text-slate-400 uppercase">
+                  <div
+                    className={`text-[10.5px] font-extrabold tracking-wider ${sectionCardTone[sectionType].value}`}
+                  >
                     {sectionLabel}
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -198,7 +200,7 @@ export const StrategyPreviewCard: React.FC<StrategyPreviewCardProps> = ({
                       return (
                         <div
                           key={`${section}-${idx}`}
-                          className="rounded border border-slate-200 bg-slate-100 px-2 py-1 text-[10px] font-medium text-slate-600"
+                          className={`rounded border px-2 py-1 text-[10px] font-medium ${sectionCardTone[sectionType].shell} ${sectionCardTone[sectionType].row} ${sectionCardTone[sectionType].value}`}
                         >
                           {displayText}
                         </div>
@@ -213,7 +215,7 @@ export const StrategyPreviewCard: React.FC<StrategyPreviewCardProps> = ({
 
         <button
           onClick={onApply}
-          className="mt-2 flex w-full transform items-center justify-center gap-2 rounded-full bg-slate-600 py-2.5 text-xs font-bold text-white shadow-md shadow-slate-200 transition-all hover:bg-slate-700 active:scale-[0.98]"
+          className="mt-2 flex w-full transform items-center justify-center gap-2 rounded-full bg-[#6F8F5B] py-2.5 text-xs font-bold text-white shadow-md shadow-slate-200 transition-all duration-200 hover:bg-[#5E7A4D] active:scale-[0.98]"
         >
           전략 적용하기
           <ArrowRight className="h-3.5 w-3.5" />
