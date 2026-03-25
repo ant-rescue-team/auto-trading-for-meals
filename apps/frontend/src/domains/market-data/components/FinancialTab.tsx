@@ -200,13 +200,13 @@ function FinancialTable({
   data: FinancialRow[];
 }) {
   return (
-    <div className="mb-6 overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
-      <div className="flex items-center gap-2 border-b border-gray-100 bg-gray-50/50 p-4">
-        <span className="text-gray-500">{icon}</span>
-        <h3 className="font-semibold text-gray-800">{title}</h3>
+    <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+      <div className="flex items-center gap-2 border-b border-gray-100 bg-gray-50/50 px-4 py-3.5">
+        <span className="text-gray-400">{icon}</span>
+        <h3 className="text-xs font-black tracking-tight text-gray-700">{title}</h3>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full text-right text-sm whitespace-nowrap">
+        <table className="w-full whitespace-nowrap text-right text-[11px]">
           <thead>
             <tr className="border-b border-gray-100 bg-gray-50/50 text-gray-500">
               <th className="w-[150px] px-4 py-3 text-left font-medium">항목</th>
@@ -231,7 +231,7 @@ function FinancialTable({
                   )}
                 </td>
                 {row.values.map((value, idx) => (
-                  <td key={`${row.label}-${columns[idx]}`} className="px-4 py-3 text-gray-800">
+                  <td key={`${row.label}-${columns[idx] ?? idx}`} className="px-4 py-3 text-gray-800">
                     {value}
                   </td>
                 ))}
@@ -270,17 +270,17 @@ export default function FinancialTab({ symbolId }: FinancialTabProps) {
   const chartData = makeChartData(years);
 
   return (
-    <div className="w-full space-y-4 py-4">
-      <FinancialTable title="주요 재무 요약" icon={<BookOpen size={18} />} columns={columns} data={rows} />
+    <div className="w-full space-y-6">
+      <FinancialTable title="주요 재무 요약" icon={<BookOpen size={14} />} columns={columns} data={rows} />
 
-      <div className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
-        <div className="flex items-center gap-2 border-b border-gray-200 p-4">
-          <span className="text-gray-500">
-            <TrendingUp size={18} />
+      <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+        <div className="flex items-center gap-2 border-b border-gray-200 bg-gray-50/50 px-4 py-3.5">
+          <span className="text-gray-400">
+            <TrendingUp size={14} />
           </span>
-          <h3 className="font-semibold text-gray-800">매출/영업이익 추이</h3>
+          <h3 className="text-xs font-black tracking-tight text-gray-700">매출/영업이익 추이</h3>
         </div>
-        <div className="h-[300px] p-4">
+        <div className="h-[240px] p-4">
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart data={chartData} margin={{ top: 20, right: 30, left: 10, bottom: 5 }}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E5E7EB" />
@@ -308,7 +308,6 @@ export default function FinancialTab({ symbolId }: FinancialTabProps) {
                   strokeDasharray: '3 3',
                 }}
               />
-
               <Bar
                 yAxisId="left"
                 dataKey="revenue"

@@ -1,7 +1,7 @@
-﻿'use client';
+'use client';
 
 import React, { useState } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import SymbolSummary from '@/domains/market-data/components/SymbolSummary';
 import MainChart from '@/domains/market-data/components/MainChart';
@@ -25,6 +25,7 @@ const DEFAULT_VISIBLE_COUNT = 60;
 const MIN_VISIBLE_COUNT = 20;
 const MAX_VISIBLE_COUNT = 240;
 const ZOOM_STEP = 10;
+const BACKTEST_RETURN_STATE_KEY = 'strategy-backtest-return';
 
 export type TimeframeType = '1D' | '1W' | '1M' | '1m';
 
@@ -92,6 +93,7 @@ export default function MarketDataPage() {
 }
 
 function MarketDataPageContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const user = useAuthStore((state) => state.user);
   const fallbackSymbolId =
@@ -112,6 +114,9 @@ function MarketDataPageContent() {
   const apiSymbolCode = symbolInfo?.code?.trim().toUpperCase() ?? '';
   const resolvedSymbolCode = apiSymbolCode || normalizedSymbolCodeParam || null;
   const symbolNameParam = searchParams.get('name') ?? undefined;
+  const restoreBacktestId = searchParams.get('backtestId');
+  const restoreStrategyLabel = searchParams.get('strategyLabel');
+  const canReturnToBacktest = searchParams.get('fromBacktest') === '1' && !!restoreBacktestId;
   const [timeframe, setTimeframe] = useState<TimeframeType>('1D');
   const {
     data: apiCandles,
@@ -288,6 +293,49 @@ function MarketDataPageContent() {
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   React.useEffect(() => {
+    if (!canReturnToBacktest || !restoreBacktestId || typeof window === 'undefined') {
+      return;
+    }
+    window.sessionStorage.setItem(
+      BACKTEST_RETURN_STATE_KEY,
+      JSON.stringify({
+        restoreFrom: 'market-data-backtest',
+        restoreBacktestId,
+        restoreStrategyLabel: restoreStrategyLabel ?? null,
+      }),
+    );
+  }, [canReturnToBacktest, restoreBacktestId, restoreStrategyLabel]);
+
+  const handleReturnToBacktest = React.useCallback(() => {
+    if (!restoreBacktestId) {
+      router.push('/strategy');
+      return;
+    }
+
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.setItem(
+        BACKTEST_RETURN_STATE_KEY,
+        JSON.stringify({
+          restoreFrom: 'market-data-backtest',
+          restoreBacktestId,
+          restoreStrategyLabel: restoreStrategyLabel ?? null,
+        }),
+      );
+    }
+
+    const restoreQuery = new URLSearchParams({
+      restoreFrom: 'market-data-backtest',
+      restoreBacktestId,
+    });
+
+    if (restoreStrategyLabel) {
+      restoreQuery.set('restoreStrategyLabel', restoreStrategyLabel);
+    }
+
+    router.push(`/strategy?${restoreQuery.toString()}`);
+  }, [restoreBacktestId, restoreStrategyLabel, router]);
+
+  React.useEffect(() => {
     const handleFullscreenChange = () => {
       setIsFullscreen(!!document.fullscreenElement);
     };
@@ -352,7 +400,20 @@ function MarketDataPageContent() {
   return (
     <div className="flex flex-col bg-[#FDFCF9]" style={{ height: 'calc(100vh - 3.5rem)' }}>
       {!isFullscreen && (
-        <div className="border-b border-gray-200 bg-white px-4 py-2">{controlBar}</div>
+        <div className="border-b border-gray-200 bg-white px-4 py-2">
+          {controlBar}
+          {canReturnToBacktest && (
+            <div className="mt-1.5 flex justify-end">
+              <button
+                type="button"
+                onClick={handleReturnToBacktest}
+                className="rounded-lg bg-[var(--color-oatmeal-brown)] px-4 py-1.5 text-xs font-bold text-white transition-all hover:bg-[#6b5f42] active:scale-95"
+              >
+                ← 전략으로 돌아가기
+              </button>
+            </div>
+          )}
+        </div>
       )}
       <main className="flex flex-1 overflow-hidden">
         <section className="flex min-h-0 flex-1 flex-col overflow-y-auto border-r border-gray-200 bg-white">

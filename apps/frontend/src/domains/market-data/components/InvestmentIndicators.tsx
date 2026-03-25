@@ -367,7 +367,7 @@ export default function InvestmentIndicators({ symbolId }: InvestmentIndicatorsP
   }
 
   return (
-    <div className="w-full space-y-4 py-4">
+    <div className="w-full space-y-6">
       <IndicatorTable
         title="주당지표 (Per-Share)"
         icon={<DollarSign size={18} />}

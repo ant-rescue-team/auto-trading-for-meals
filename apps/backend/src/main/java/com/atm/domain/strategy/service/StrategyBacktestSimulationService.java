@@ -77,7 +77,7 @@ public class StrategyBacktestSimulationService {
         List<StrategyBacktestReturn> rows = new ArrayList<>();
         LocalDate firstTradingDate = tradingDates.get(0);
         LocalDate lastTradingDate = tradingDates.get(tradingDates.size() - 1);
-        Set<LocalDate> snapshotDates = resolveMonthlySnapshotDates(tradingDates, firstTradingDate);
+        Set<LocalDate> snapshotDates = resolveMonthlySnapshotDates(tradingDates, backtest.getStartDate());
         StrategyExitRuleEvaluator.ExitRuleConfigs exitRuleConfigs = strategyExitService.resolveConfigs(draft);
         StrategySizingConfigResolver.SizingConfigs sizingConfigs = strategySizingService.resolveConfigs(draft);
         int rebalanceCandidateLimit = Math.min(Math.max(backtest.getMaxHoldings() * 10, backtest.getMaxHoldings()), 200);
@@ -104,9 +104,30 @@ public class StrategyBacktestSimulationService {
         double maxDrawdown = 0.0;
         List<Double> dayReturns = new ArrayList<>();
         boolean firstRebalancePending = true;
-        Double kospiBasePrice = resolveBenchmarkBasePrice(MarketDataCommonSymbols.KOSPI, firstTradingDate, benchmarkPriceCache);
-        Double kosdaqBasePrice = resolveBenchmarkBasePrice(MarketDataCommonSymbols.KOSDAQ, firstTradingDate, benchmarkPriceCache);
-        Long previousSnapshotAsset = null;
+        Double kospiBasePrice = resolveBenchmarkBasePrice(MarketDataCommonSymbols.KOSPI, backtest.getStartDate(), benchmarkPriceCache);
+        Double kosdaqBasePrice = resolveBenchmarkBasePrice(MarketDataCommonSymbols.KOSDAQ, backtest.getStartDate(), benchmarkPriceCache);
+        Long previousSnapshotAsset = backtest.getCapital();
+        rows.add(new StrategyBacktestReturn(
+                backtest,
+                backtest.getStartDate(),
+                backtest.getCapital(),
+                0.0,
+                0.0,
+                resolveBenchmarkReturn(MarketDataCommonSymbols.KOSPI, kospiBasePrice, backtest.getStartDate(), benchmarkPriceCache),
+                resolveBenchmarkReturn(MarketDataCommonSymbols.KOSDAQ, kosdaqBasePrice, backtest.getStartDate(), benchmarkPriceCache)
+        ));
+        if (backtest.getStartDate().isBefore(firstTradingDate)) {
+            saveEventSnapshot(
+                    backtest,
+                    backtest.getStartDate(),
+                    "BACKTEST_START",
+                    null,
+                    null,
+                    portfolio,
+                    tradedSymbols,
+                    candleCache
+            );
+        }
         if (kospiBasePrice == null || kosdaqBasePrice == null) {
             log.warn("[StrategyBacktest] benchmark base price missing backtestId={} kospiBase={} kosdaqBase={}",
                     backtest.getPublicId(), kospiBasePrice, kosdaqBasePrice);
@@ -136,7 +157,7 @@ public class StrategyBacktestSimulationService {
                 maxDrawdown = Math.min(maxDrawdown, drawdown);
             }
 
-            if (snapshotDates.contains(date)) {
+            if (snapshotDates.contains(date) && !date.equals(backtest.getStartDate())) {
                 double periodRt = previousSnapshotAsset != null && previousSnapshotAsset > 0
                         ? ((double) asset / previousSnapshotAsset - 1.0) * 100.0
                         : 0.0;

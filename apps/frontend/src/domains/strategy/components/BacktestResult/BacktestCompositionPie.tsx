@@ -154,8 +154,8 @@ export function BacktestCompositionPie({ loading, error, data }: BacktestComposi
   if (!currentData) return null;
 
   return (
-    <div className="flex flex-col gap-4" ref={containerRef}>
-      <div className="relative mb-2 flex min-h-[450px] flex-1 flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+    <div className="flex h-full flex-col gap-4" ref={containerRef}>
+      <div className="relative mb-2 flex min-h-0 flex-1 flex-col overflow-hidden rounded-[2rem] border border-slate-200 bg-white shadow-sm">
         <div className="border-b border-slate-100 bg-slate-50/50 px-6 py-4">
           <div className="mb-3 flex items-center justify-between">
             <div className="flex items-center gap-4">

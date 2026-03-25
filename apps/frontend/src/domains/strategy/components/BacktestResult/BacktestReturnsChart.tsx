@@ -34,7 +34,7 @@ export function BacktestReturnsChart({ loading, error, data }: BacktestReturnsCh
   if (!data) return null;
 
   return (
-    <div className="h-[calc(90vh-290px)] max-h-[500px] min-h-[320px] w-full rounded-3xl border border-zinc-200 bg-white p-5 shadow-sm">
+    <div className="h-full min-h-[320px] w-full rounded-[2rem] border border-white/50 bg-white/60 p-6 shadow-sm backdrop-blur-md">
       <div className="mb-3 flex items-center justify-between">
         <div className="flex items-center gap-2 text-sm font-bold text-zinc-900">
           <TrendingUp size={16} className="text-[#16a34a]" />
@@ -90,7 +90,7 @@ export function BacktestReturnsChart({ loading, error, data }: BacktestReturnsCh
             {data.returns.map((entry, index) => (
               <Cell
                 key={`cell-${index}`}
-                fill={entry.periodRt >= 0 ? '#94a3b8' : '#fca5a5'}
+                fill={entry.periodRt >= 0 ? '#fca5a5' : '#94a3b8'}
                 opacity={0.8}
               />
             ))}

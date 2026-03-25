@@ -11,6 +11,7 @@
 :root {
   --background: #ffffff;
   --foreground: #171717;
+  color-scheme: light;
 }
 
 @theme inline {
@@ -79,6 +80,29 @@ body {
 
 .hide-scrollbar::-webkit-scrollbar {
   display: none;
+}
+
+.indicators-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(122, 110, 77, 0.55) transparent;
+}
+
+.indicators-scrollbar::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+.indicators-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.indicators-scrollbar::-webkit-scrollbar-thumb {
+  background: linear-gradient(90deg, rgba(214, 204, 164, 0.85), rgba(122, 110, 77, 0.55));
+  border-radius: 999px;
+}
+
+.indicators-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(90deg, rgba(202, 188, 140, 0.95), rgba(122, 110, 77, 0.72));
 }
 
 /* Broker tab switching animation */

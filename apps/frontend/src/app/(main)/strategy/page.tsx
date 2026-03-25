@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { prefetchSectorHierarchy } from '@/domains/market-data/api/symbolApi';
 import { StrategyBuilderTopBar } from '@/domains/strategy/components/StrategyBuilderTopBar';
 import { StrategyBuilderWorkspace } from '@/domains/strategy/components/StrategyBuilderWorkspace';
@@ -61,6 +62,7 @@ type DataScope = Pick<DataBlock, 'universeMarkets' | 'sectorScope'>;
 const NUMBER_REGEX = /-?\d+(?:\.\d+)?/g;
 
 const MAX_STRATEGY_COUNT = 5;
+const BACKTEST_RETURN_STATE_KEY = 'strategy-backtest-return';
 const DEFAULT_UNIVERSE_MARKETS: UniverseMarket[] = ['KOSPI'];
 const INITIAL_STRATEGY_STATE = fromStrategyWorkspaceJson(DEFAULT_STRATEGY_WORKSPACE);
 const INITIAL_SELECTED_DATA_ID = INITIAL_STRATEGY_STATE.dataBlocks[0]?.id ?? null;
@@ -431,7 +433,9 @@ const isSectionSatisfied = (
   return selected >= minSelectable && selected <= maxSelectable;
 };
 
-export default function StrategyBuilderPage() {
+function StrategyBuilderPageContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const [dataBlocks, setDataBlocks] = useState<DataBlock[]>(INITIAL_STRATEGY_STATE.dataBlocks);
   const [strategies, setStrategies] = useState<Record<string, StrategyMap>>(
     INITIAL_STRATEGY_STATE.strategies,
@@ -450,6 +454,7 @@ export default function StrategyBuilderPage() {
   const [resultBacktestTiming, setResultBacktestTiming] = useState<StrategyBacktestTiming | null>(
     null,
   );
+  const [resultBacktestParams, setResultBacktestParams] = useState<BacktestRunParams | null>(null);
   const [lastBatchRunSummary, setLastBatchRunSummary] = useState<string | null>(null);
   const [strategyLimitNotice, setStrategyLimitNotice] = useState<string | null>(null);
   const [backtestParams, setBacktestParams] = useState<BatchBacktestParams>(
@@ -469,6 +474,7 @@ export default function StrategyBuilderPage() {
 
   const viewportRefMap = useRef<Record<string, HTMLDivElement | null>>({});
   const selectedDataIdRef = useRef<string | null>(INITIAL_SELECTED_DATA_ID);
+  const restoredBacktestKeyRef = useRef<string | null>(null);
 
   const selectedData = useMemo(
     () => dataBlocks.find((item) => item.id === selectedDataId) ?? null,
@@ -523,6 +529,65 @@ export default function StrategyBuilderPage() {
   );
 
   useEffect(() => {
+    let restoreFrom = searchParams.get('restoreFrom');
+    let restoreBacktestId = searchParams.get('restoreBacktestId');
+    let restoreStrategyLabel = searchParams.get('restoreStrategyLabel');
+
+    if (!restoreBacktestId && typeof window !== 'undefined') {
+      const rawRestoreState = window.sessionStorage.getItem(BACKTEST_RETURN_STATE_KEY);
+      if (rawRestoreState) {
+        try {
+          const parsed = JSON.parse(rawRestoreState) as {
+            restoreFrom?: string;
+            restoreBacktestId?: string;
+            restoreStrategyLabel?: string | null;
+          };
+          if (parsed.restoreBacktestId) {
+            restoreFrom = parsed.restoreFrom ?? 'market-data-backtest';
+            restoreBacktestId = parsed.restoreBacktestId;
+            restoreStrategyLabel = parsed.restoreStrategyLabel ?? null;
+          }
+        } catch {
+          // Ignore malformed session payload and continue default flow
+        }
+      }
+    }
+
+    if (restoreFrom !== 'market-data-backtest' || !restoreBacktestId) {
+      return;
+    }
+
+    const restoreKey = `${restoreFrom}:${restoreBacktestId}`;
+    if (restoredBacktestKeyRef.current === restoreKey) {
+      return;
+    }
+
+    restoredBacktestKeyRef.current = restoreKey;
+    setResultBacktestId(restoreBacktestId);
+    setResultStrategyLabel(restoreStrategyLabel);
+    setResultBacktestTiming(null);
+
+    // If we came from query params, clean up the URL to keep it pretty
+    if (searchParams.get('restoreBacktestId')) {
+      router.replace('/strategy');
+    }
+  }, [searchParams, router]);
+
+  // Sync modal state to sessionStorage for persistence across sidebar navigations
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    if (resultBacktestId) {
+      const state = {
+        restoreFrom: 'market-data-backtest',
+        restoreBacktestId: resultBacktestId,
+        restoreStrategyLabel: resultStrategyLabel,
+      };
+      window.sessionStorage.setItem(BACKTEST_RETURN_STATE_KEY, JSON.stringify(state));
+    }
+  }, [resultBacktestId, resultStrategyLabel]);
+
+  useEffect(() => {
     let isMounted = true;
 
     const loadWorkspace = async () => {
@@ -545,8 +610,7 @@ export default function StrategyBuilderPage() {
         const nextSectionPolicies = catalog
           ? groupSectionPoliciesBySection(catalog.sectionPolicies)
           : createDefaultSectionPolicies();
-        const isBootstrapWorkspace =
-          !workspace || (workspace?.strategies?.length ?? 0) === 0;
+        const isBootstrapWorkspace = !workspace || (workspace?.strategies?.length ?? 0) === 0;
 
         const nextStrategies = Object.fromEntries(
           Object.entries(loadedState.strategies).map(([dataId, strategy]) => {
@@ -625,10 +689,7 @@ export default function StrategyBuilderPage() {
   }, []);
 
   const persistWorkspace = useCallback(
-    async (
-      nextDataBlocks: DataBlock[],
-      options?: { failureNotice?: string },
-    ) => {
+    async (nextDataBlocks: DataBlock[], options?: { failureNotice?: string }) => {
       if (isWorkspacePersisting) {
         return false;
       }
@@ -661,7 +722,9 @@ export default function StrategyBuilderPage() {
 
         return true;
       } catch {
-        setWorkspaceSyncNotice(options?.failureNotice ?? '완료 저장에 실패했습니다. 다시 시도해 주세요.');
+        setWorkspaceSyncNotice(
+          options?.failureNotice ?? '완료 저장에 실패했습니다. 다시 시도해 주세요.',
+        );
         return false;
       } finally {
         setIsWorkspacePersisting(false);
@@ -955,16 +1018,17 @@ export default function StrategyBuilderPage() {
         isSectionSatisfied(targetStrategy[section], sectionPolicies[section]),
       );
       if (!isComplete) return;
-      const completedDataBlocks: DataBlock[] = dataBlocks.map((item): DataBlock =>
-        item.id === dataId
-          ? {
-              ...item,
-              mode: 'preset',
-              isCompleted: true,
-              hasCompletedOnce: true,
-              editingSection: null,
-            }
-          : item,
+      const completedDataBlocks: DataBlock[] = dataBlocks.map(
+        (item): DataBlock =>
+          item.id === dataId
+            ? {
+                ...item,
+                mode: 'preset',
+                isCompleted: true,
+                hasCompletedOnce: true,
+                editingSection: null,
+              }
+            : item,
       );
       setDataBlocks(completedDataBlocks);
       await persistWorkspace(completedDataBlocks);
@@ -1001,26 +1065,29 @@ export default function StrategyBuilderPage() {
     );
   };
 
-  const updateDataScope = useCallback((id: string, scope: DataScope) => {
-    if (isBlockLocked(id)) return;
-    setDataBlocks((prev) =>
-      prev.map((block) =>
-        block.id === id
-          ? {
-              ...block,
-              targetMode: 'universe',
-              universeMarkets: [...scope.universeMarkets],
-              targets: [],
-              sectorScope: cloneSectorScope(scope.sectorScope),
-              name: summarizeDataScope(scope),
-              mode: 'custom',
-              isCompleted: false,
-              editingSection: null,
-            }
-          : block,
-      ),
-    );
-  }, [isBlockLocked]);
+  const updateDataScope = useCallback(
+    (id: string, scope: DataScope) => {
+      if (isBlockLocked(id)) return;
+      setDataBlocks((prev) =>
+        prev.map((block) =>
+          block.id === id
+            ? {
+                ...block,
+                targetMode: 'universe',
+                universeMarkets: [...scope.universeMarkets],
+                targets: [],
+                sectorScope: cloneSectorScope(scope.sectorScope),
+                name: summarizeDataScope(scope),
+                mode: 'custom',
+                isCompleted: false,
+                editingSection: null,
+              }
+            : block,
+        ),
+      );
+    },
+    [isBlockLocked],
+  );
 
   const updateDataBuyPriority = useCallback(
     (id: string, buyPriority: DataBlock['buyPriority']) => {
@@ -1062,21 +1129,24 @@ export default function StrategyBuilderPage() {
     [focusSectionInCanvasWithRetry, isBlockLocked],
   );
 
-  const enterEditMode = useCallback((dataId: string) => {
-    if (isBlockLocked(dataId)) {
-      setWorkspaceSyncNotice('자동매매에서 사용 중인 전략은 수정할 수 없습니다.');
-      return;
-    }
-    setDataBlocks((prev) =>
-      prev.map((item) =>
-        item.id === dataId
-          ? { ...item, mode: 'custom', isCompleted: false, editingSection: null }
-          : item,
-      ),
-    );
-    setSelectedDataId(dataId);
-    setActiveItem(null);
-  }, [isBlockLocked]);
+  const enterEditMode = useCallback(
+    (dataId: string) => {
+      if (isBlockLocked(dataId)) {
+        setWorkspaceSyncNotice('자동매매에서 사용 중인 전략은 수정할 수 없습니다.');
+        return;
+      }
+      setDataBlocks((prev) =>
+        prev.map((item) =>
+          item.id === dataId
+            ? { ...item, mode: 'custom', isCompleted: false, editingSection: null }
+            : item,
+        ),
+      );
+      setSelectedDataId(dataId);
+      setActiveItem(null);
+    },
+    [isBlockLocked],
+  );
 
   const applySavedStrategyToBlock = (dataId: string, savedId: string) => {
     if (isBlockLocked(dataId)) return;
@@ -1157,9 +1227,11 @@ export default function StrategyBuilderPage() {
         rebalanceCycle: params.rebalanceCycle,
         maxHoldings: String(params.maxHoldings),
       }));
-      setLastBatchRunSummary(isCompleted
-        ? `요청 완료: ${target.label} · 전략ID ${result.strategyId} · 상태 ${result.status} · 요청ID ${result.requestId} · 소요 ${result.elapsedMs ?? '-'}ms`
-        : `요청 접수: ${target.label} · 전략ID ${result.strategyId} · 상태 ${result.status} · 요청ID ${result.requestId} (백그라운드 실행 중)`);
+      setLastBatchRunSummary(
+        isCompleted
+          ? `요청 완료: ${target.label} · 전략ID ${result.strategyId} · 상태 ${result.status} · 요청ID ${result.requestId} · 소요 ${result.elapsedMs ?? '-'}ms`
+          : `요청 접수: ${target.label} · 전략ID ${result.strategyId} · 상태 ${result.status} · 요청ID ${result.requestId} (백그라운드 실행 중)`,
+      );
       setResultBacktestId(result.requestId);
       setResultStrategyLabel(target.label);
       setResultBacktestTiming({
@@ -1167,6 +1239,7 @@ export default function StrategyBuilderPage() {
         finishedAt: result.finishedAt,
         elapsedMs: result.elapsedMs,
       });
+      setResultBacktestParams(params);
       setIsBatchBacktestOpen(false);
     } catch (error) {
       const message = axios.isAxiosError(error)
@@ -1183,7 +1256,9 @@ export default function StrategyBuilderPage() {
       return;
     }
 
-    const isEditingMode = dataBlocks.some((block) => block.mode === 'custom' && block.hasCompletedOnce);
+    const isEditingMode = dataBlocks.some(
+      (block) => block.mode === 'custom' && block.hasCompletedOnce,
+    );
     if (isEditingMode) {
       const hasSaved = await persistWorkspace(dataBlocks, {
         failureNotice: '편집 중인 전략 저장에 실패해 백테스트를 열 수 없습니다.',
@@ -1193,15 +1268,16 @@ export default function StrategyBuilderPage() {
       }
 
       setDataBlocks((prev) =>
-        prev.map((block): DataBlock =>
-          block.mode === 'custom' && block.hasCompletedOnce
-            ? {
-                ...block,
-                mode: 'preset',
-                isCompleted: true,
-                editingSection: null,
-              }
-            : block,
+        prev.map(
+          (block): DataBlock =>
+            block.mode === 'custom' && block.hasCompletedOnce
+              ? {
+                  ...block,
+                  mode: 'preset',
+                  isCompleted: true,
+                  editingSection: null,
+                }
+              : block,
         ),
       );
       setActiveItem(null);
@@ -1368,13 +1444,7 @@ export default function StrategyBuilderPage() {
       setWorkspaceSyncNotice('AI 추천 전략이 적용되었습니다.');
       setTimeout(() => setWorkspaceSyncNotice(null), 3000);
     },
-    [
-      selectedDataId,
-      filterTemplateOptionsBySection,
-      dataBlocks,
-      buyPriorityOptions,
-      isBlockLocked,
-    ],
+    [selectedDataId, filterTemplateOptionsBySection, dataBlocks, buyPriorityOptions, isBlockLocked],
   );
 
   const currentStrategyContext = useMemo(() => {
@@ -1518,10 +1588,15 @@ export default function StrategyBuilderPage() {
         backtestId={resultBacktestId}
         strategyLabel={resultStrategyLabel}
         timing={resultBacktestTiming}
+        params={resultBacktestParams}
         onClose={() => {
           setResultBacktestId(null);
           setResultStrategyLabel(null);
           setResultBacktestTiming(null);
+          setResultBacktestParams(null);
+          if (typeof window !== 'undefined') {
+            window.sessionStorage.removeItem(BACKTEST_RETURN_STATE_KEY);
+          }
         }}
       />
       <ChatbotContainer
@@ -1531,5 +1606,19 @@ export default function StrategyBuilderPage() {
         templateOptions={filterTemplateOptionsBySection}
       />
     </div>
+  );
+}
+
+export default function StrategyBuilderPage() {
+  return (
+    <React.Suspense
+      fallback={
+        <div className="flex h-[calc(100vh-3.5rem)] items-center justify-center bg-[#f8f6f0] text-sm text-zinc-500">
+          전략 페이지를 불러오는 중...
+        </div>
+      }
+    >
+      <StrategyBuilderPageContent />
+    </React.Suspense>
   );
 }

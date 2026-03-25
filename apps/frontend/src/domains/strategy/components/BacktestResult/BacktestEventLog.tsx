@@ -1,24 +1,8 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
-import {
-  Loader2,
-  Calendar,
-  PieChart,
-  ArrowRightLeft,
-  MousePointer2,
-  DollarSign,
-} from 'lucide-react';
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  Cell,
-  ResponsiveContainer,
-} from 'recharts';
+import React, { useState, useMemo } from 'react';
+import { Loader2, Calendar, PieChart, ArrowRightLeft, DollarSign } from 'lucide-react';
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { StrategyBacktestEventsResult } from '@/domains/strategy/api/strategyBacktestApi';
-import { getColorByCode, getMonochromaticColors } from './BacktestResultUtils';
+import { getMonochromaticColors } from './BacktestResultUtils';
 
 type BacktestEventLogProps = {
   loading: boolean;
@@ -32,46 +16,82 @@ type PortfolioWeightRow = {
   [key: string]: string | number;
 };
 
+const MAX_STACKED_SYMBOLS = 10;
+
 export function BacktestEventLog({ loading, error, data }: BacktestEventLogProps) {
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [selectedEventIndex, setSelectedEventIndex] = useState<number | null>(null);
 
-  // 차트용 데이터 변환 (날짜별 마지막 이벤트의 포지션 비중)
-  const chartData = useMemo(() => {
-    if (!data) return [];
-
-    const dateMap = new Map<string, PortfolioWeightRow>();
-    data.events.forEach((event) => {
-      const date = event.eventDate;
-      const positionsObj: PortfolioWeightRow = {
-        date,
-        cash: (event.cash / event.totalAsset) * 100,
+  const { chartData, stackedSymbols, colorMap } = useMemo(() => {
+    if (!data) {
+      return {
+        chartData: [] as PortfolioWeightRow[],
+        stackedSymbols: [] as Array<{ code: string; name: string }>,
+        colorMap: {} as Record<string, string>,
       };
-      event.positions.forEach((pos) => {
-        positionsObj[pos.code] = pos.weight;
-        positionsObj[`${pos.code}_name`] = pos.name;
-      });
-      dateMap.set(date, positionsObj);
-    });
+    }
 
-    return Array.from(dateMap.values()).sort((a, b) => a.date.localeCompare(b.date));
-  }, [data]);
+    const latestByDate = new Map<string, StrategyBacktestEventsResult['events'][number]>();
+    const symbolScoreMap = new Map<string, { name: string; score: number }>();
 
-  // 차트에 표시될 모든 종목 정보 추출 (코드 및 이름)
-  const allSymbols = useMemo(() => {
-    if (!data) return [];
-    const symbolMap = new Map<string, string>();
     data.events.forEach((event) => {
+      latestByDate.set(event.eventDate, event);
       event.positions.forEach((pos) => {
-        symbolMap.set(pos.code, pos.name);
+        const current = symbolScoreMap.get(pos.code);
+        if (!current) {
+          symbolScoreMap.set(pos.code, { name: pos.name, score: pos.weight });
+          return;
+        }
+        current.score += pos.weight;
       });
     });
-    return Array.from(symbolMap.entries()).map(([code, name]) => ({ code, name }));
-  }, [data]);
 
-  const colorMap = useMemo(() => {
-    if (!data) return {};
-    return getMonochromaticColors(data.events);
+    const topSymbols = Array.from(symbolScoreMap.entries())
+      .sort((left, right) => right[1].score - left[1].score)
+      .slice(0, MAX_STACKED_SYMBOLS)
+      .map(([code, meta]) => ({ code, name: meta.name }));
+    const topCodeSet = new Set(topSymbols.map((item) => item.code));
+
+    const rows = Array.from(latestByDate.values())
+      .sort((a, b) => a.eventDate.localeCompare(b.eventDate))
+      .map((event) => {
+        const totalAsset = event.totalAsset > 0 ? event.totalAsset : 1;
+        const cashWeight = Math.max(0, Math.min(100, (event.cash / totalAsset) * 100));
+        const row: PortfolioWeightRow = {
+          date: event.eventDate,
+          cash: cashWeight,
+        };
+
+        let usedWeight = 0;
+        event.positions.forEach((pos) => {
+          if (!topCodeSet.has(pos.code)) return;
+          row[pos.code] = pos.weight;
+          usedWeight += pos.weight;
+        });
+
+        const otherWeight = Math.max(0, 100 - cashWeight - usedWeight);
+        if (otherWeight > 0.05) {
+          row.__others = otherWeight;
+        }
+
+        return row;
+      });
+
+    const hasOthers = rows.some((row) => typeof row.__others === 'number');
+    const legendSymbols = hasOthers
+      ? [...topSymbols, { code: '__others', name: '기타' }]
+      : topSymbols;
+
+    const nextColorMap = getMonochromaticColors(data.events);
+    if (hasOthers) {
+      nextColorMap.__others = '#cbd5e1';
+    }
+
+    return {
+      chartData: rows,
+      stackedSymbols: legendSymbols,
+      colorMap: nextColorMap,
+    };
   }, [data]);
 
   // 선택된 날짜의 이벤트들
@@ -173,16 +193,8 @@ export function BacktestEventLog({ loading, error, data }: BacktestEventLogProps
                 stroke="none"
                 maxBarSize={40}
                 isAnimationActive={false}
-              >
-                {chartData.map((entry, index) => (
-                  <Cell
-                    key={`cell-cash-${index}`}
-                    fill={selectedDate === entry.date ? '#d4d4d8' : '#e4e4e7'}
-                    stroke="none"
-                  />
-                ))}
-              </Bar>
-              {allSymbols.map(({ code, name }) => {
+              />
+              {stackedSymbols.map(({ code, name }) => {
                 const color = colorMap[code] || '#cbd5e1';
                 return (
                   <Bar
@@ -194,16 +206,7 @@ export function BacktestEventLog({ loading, error, data }: BacktestEventLogProps
                     stroke="none"
                     maxBarSize={40}
                     isAnimationActive={false}
-                  >
-                    {chartData.map((entry, index) => (
-                      <Cell
-                        key={`cell-${code}-${index}`}
-                        fill={color}
-                        fillOpacity={selectedDate === entry.date ? 1 : 0.8}
-                        stroke="none"
-                      />
-                    ))}
-                  </Bar>
+                  />
                 );
               })}
             </BarChart>

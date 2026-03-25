@@ -21,7 +21,7 @@ export type StrategyBacktestRequestResult = {
 };
 
 export type StrategyBacktestOverviewResult = {
-  status: string;
+  status?: string;
   requestedAt: string | null;
   finishedAt: string | null;
   summary: {
@@ -35,6 +35,7 @@ export type StrategyBacktestOverviewResult = {
     totalAsset: number;
   };
   stocks: Array<{
+    symbolId: number | null;
     code: string;
     name: string;
   }>;

@@ -32,10 +32,18 @@ public class MarketDataService {
 
         CandleTimeframe tf = mapTimeframe(timeframe);
 
-        ensureTwoYearsIfEmpty(symbolId, tf);
+        try {
+            ensureTwoYearsIfEmpty(symbolId, tf);
 
-        if (tf == CandleTimeframe.D) {
-            backfillIfNeeded(symbolId);
+            if (tf == CandleTimeframe.D) {
+                backfillIfNeeded(symbolId);
+            }
+        } catch (IllegalArgumentException e) {
+            log.warn("[MarketDataService] Candle seed/backfill skipped. symbolId={} timeframe={} reason={}",
+                    symbolId, tf, e.getMessage());
+        } catch (Exception e) {
+            log.error("[MarketDataService] Candle seed/backfill failed. symbolId={} timeframe={}",
+                    symbolId, tf, e);
         }
 
         List<Candle> candles = candleRepository.findBySymbolIdAndTimeframeOrderByTsDesc(symbolId, tf);

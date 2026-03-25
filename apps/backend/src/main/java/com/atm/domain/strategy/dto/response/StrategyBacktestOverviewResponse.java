@@ -31,6 +31,7 @@ public class StrategyBacktestOverviewResponse {
     @Getter
     @Builder
     public static class StockItem {
+        private Long symbolId;
         private String code;
         private String name;
     }

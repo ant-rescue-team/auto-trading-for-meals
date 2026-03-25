@@ -54,6 +54,7 @@ public class StrategyBacktestQueryService {
                         .build())
                 .stocks(strategyBacktestStockRepository.findByBacktestOrderByCodeAsc(backtest).stream()
                         .map(stock -> StrategyBacktestOverviewResponse.StockItem.builder()
+                                .symbolId(stock.getSymbolId())
                                 .code(stock.getCode())
                                 .name(stock.getName())
                                 .build())
