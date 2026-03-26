@@ -153,7 +153,11 @@ export const getStrategyBacktestProgressSseUrl = (backtestId: string): string =>
   return `${baseUrl}/api/strategies/backtests/${encodeURIComponent(backtestId)}/progress/stream`;
 };
 
-export const getStrategyBacktestGlobalProgressSseUrl = (): string => {
+export const getStrategyBacktestGlobalProgressSseUrl = (accessToken?: string | null): string => {
   const baseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080';
-  return `${baseUrl}/api/strategies/backtests/progress/stream`;
+  const url = new URL(`${baseUrl}/api/strategies/backtests/progress/stream`);
+  if (accessToken && accessToken.trim()) {
+    url.searchParams.set('accessToken', accessToken.trim());
+  }
+  return url.toString();
 };

@@ -8,6 +8,7 @@ import com.atm.domain.strategy.dto.response.StrategyBacktestRequestResponse;
 import com.atm.domain.strategy.dto.response.StrategyBacktestReturnsResponse;
 import com.atm.domain.strategy.dto.response.StrategyFilterDiagnosticsResponse;
 import com.atm.domain.strategy.dto.response.StrategyLatestBacktestSummaryResponse;
+import com.atm.domain.auth.jwt.JwtTokenProvider;
 import com.atm.domain.strategy.service.StrategyBacktestProgressSseService;
 import com.atm.domain.strategy.service.StrategyBacktestQueryService;
 import com.atm.domain.strategy.service.StrategyBacktestRequestService;
@@ -36,6 +37,7 @@ public class StrategyBacktestController {
     private final StrategyBacktestQueryService strategyBacktestQueryService;
     private final StrategyBacktestProgressSseService strategyBacktestProgressSseService;
     private final StrategyFilterDiagnosticsService strategyFilterDiagnosticsService;
+    private final JwtTokenProvider jwtTokenProvider;
 
     @PostMapping("/requests")
     @ResponseStatus(HttpStatus.ACCEPTED)
@@ -80,14 +82,27 @@ public class StrategyBacktestController {
 
     @GetMapping(value = "/progress/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter streamMyBacktestProgress(
-            @AuthenticationPrincipal Long userId
+            @AuthenticationPrincipal Long userId,
+            @RequestParam(required = false) String accessToken
     ) {
-        if (userId == null) {
+        Long resolvedUserId = userId;
+        if (resolvedUserId == null && accessToken != null && !accessToken.isBlank()) {
+            try {
+                String normalizedToken = accessToken.trim();
+                if (jwtTokenProvider.validateToken(normalizedToken) && jwtTokenProvider.isAccessToken(normalizedToken)) {
+                    resolvedUserId = jwtTokenProvider.getUserIdFromToken(normalizedToken);
+                }
+            } catch (Exception ignored) {
+                // no-op
+            }
+        }
+
+        if (resolvedUserId == null) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다.");
         }
 
         StrategyBacktestProgressSseService.UserRegistration registration =
-                strategyBacktestProgressSseService.registerUser(userId);
+                strategyBacktestProgressSseService.registerUser(resolvedUserId);
         SseEmitter emitter = registration.emitter();
 
         Runnable cleanup = () -> strategyBacktestProgressSseService.unregisterUser(

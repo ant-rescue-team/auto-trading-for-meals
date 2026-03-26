@@ -2,6 +2,7 @@ import {
   getStrategyBacktestGlobalProgressSseUrl,
   StrategyBacktestProgressResult,
 } from '@/domains/strategy/api/strategyBacktestApi';
+import { getAccessToken } from '@/lib/authToken';
 
 const TERMINAL_STATUSES = new Set(['COMPLETED', 'SUCCESS', 'SUCCEEDED', 'PREPARED', 'FAILED', 'CANCELED', 'CANCELLED']);
 const SUCCESS_STATUSES = new Set(['COMPLETED', 'SUCCESS', 'SUCCEEDED', 'PREPARED']);
@@ -32,8 +33,10 @@ class BacktestProgressNotificationManager {
 
   private connect() {
     if (this.eventSource) return;
+    const accessToken = getAccessToken();
+    if (!accessToken) return;
 
-    const eventSource = new EventSource(getStrategyBacktestGlobalProgressSseUrl(), {
+    const eventSource = new EventSource(getStrategyBacktestGlobalProgressSseUrl(accessToken), {
       withCredentials: true,
     });
 
