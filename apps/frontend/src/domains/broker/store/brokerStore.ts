@@ -51,8 +51,8 @@ interface BrokerState {
   setHasAgreedToTerms: (value: boolean) => void;
   connect: () => void;
   disconnect: () => void;
-  fetchStatus: () => void;
-  initConnections: () => void;
+  fetchStatus: () => Promise<void>;
+  initConnections: () => Promise<void>;
   reset: () => void;
 
   // 현재 모드의 연결 상태 가져오기 헬퍼

@@ -8,10 +8,19 @@ import { getActiveSessions } from '@/domains/trading/api/tradingApi';
 import { useBrokerStore } from '@/domains/broker/store/brokerStore';
 
 export function useDashboard() {
+  const investmentMode = useBrokerStore((s) => s.investmentMode);
+  const paperConn = useBrokerStore((s) => s.paperConnection);
+  const liveConn = useBrokerStore((s) => s.liveConnection);
+  const initConnections = useBrokerStore((s) => s.initConnections);
+
+  const storeIsConnected =
+    (investmentMode === 'live' ? liveConn : paperConn).connectionStatus === 'connected';
+
   const [activeStrategyId, setActiveStrategyId] = useState<string>('');
-  const [isConnected, setIsConnected] = useState(true);
+  const [isConnected, setIsConnected] = useState(true); // 초기엔 낙관적으로 연결된 것으로 간주 (플리커 방지)
+  const [isInitializing, setIsInitializing] = useState(true); // 연동 확인 중인 상태 추가
   const [isLoading, setIsLoading] = useState(true);
-  const [chartTimeframe, setChartTimeframe] = useState<ChartTimeframe>('All');
+  const [chartTimeframe, setChartTimeframe] = useState<ChartTimeframe>('1M');
   const [elapsedTime, setElapsedTime] = useState<ElapsedTime>({
     days: 0,
     hours: 0,
@@ -19,7 +28,6 @@ export function useDashboard() {
     seconds: 0,
   });
 
-  const investmentMode = useBrokerStore((s) => s.investmentMode);
   const tradingMode = investmentMode === 'live' ? 'LIVE' : 'PAPER';
 
   // 백엔드 활성 세션 폴링 및 탭 포커스 시 동기화
@@ -87,16 +95,30 @@ export function useDashboard() {
     return () => clearInterval(id);
   }, [isActive, tradingStartedAt, mockStartTime]);
 
-  // 로딩 스켈레톤
+  // 로딩 스켈레톤 및 연동 초기화
   useEffect(() => {
+    // 앱 진입 시 또는 새로고침 시 연동 상태를 백엔드와 동기화
+    initConnections().finally(() => {
+      setIsInitializing(false);
+      setIsConnected(storeIsConnected); // 연동 확인이 끝난 후 실제 상태로 동기화
+    });
+
     const t = setTimeout(() => setIsLoading(false), 1_200);
     return () => clearTimeout(t);
-  }, []);
+  }, [initConnections, storeIsConnected]);
+
+  // 스토어 상태가 변경되면 로컬 isConnected 동기화 (초기화 작업이 끝난 이후에만 유효)
+  useEffect(() => {
+    if (!isInitializing && storeIsConnected !== isConnected) {
+      queueMicrotask(() => setIsConnected(storeIsConnected));
+    }
+  }, [storeIsConnected, isInitializing, isConnected]);
 
   return {
     // 상태
     activeStrategyId,
     isConnected,
+    isInitializing,
     isLoading,
     chartTimeframe,
     elapsedTime,

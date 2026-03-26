@@ -47,6 +47,10 @@ export interface AccountSummary {
   totalAsset: string; // 총 자산
   todayPnl: string; // 오늘 손익
   todayPnlRate: string; // 오늘 수익률 %
+  cumulativeReturn: string; // 누적 수익률 %
+  mdd: string; // 최대 낙폭 %
+  winRate: string; // 평균 승률 %
+  todayWinRate: string; // 당일 승률 %
   tradingMode: string; // PAPER | LIVE
 }
 

@@ -1,5 +1,9 @@
 package com.atm.domain.strategy.service;
 
+import com.atm.domain.portfolio.entity.PortfolioAccount;
+import com.atm.domain.portfolio.entity.PortfolioHistoryDaily;
+import com.atm.domain.portfolio.repository.PortfolioAccountRepository;
+import com.atm.domain.portfolio.repository.PortfolioHistoryDailyRepository;
 import com.atm.domain.strategy.dto.payload.StrategyWorkspacePayload;
 import com.atm.domain.strategy.dto.StrategyBacktestRangeMode;
 import com.atm.domain.strategy.entity.*;
@@ -18,8 +22,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.stream.Collectors;
+
 
 @Service
 @Slf4j
@@ -47,6 +54,8 @@ public class StrategyWorkspaceService {
     private final StrategyDraftRepository strategyDraftRepository;
     private final LiveTradingSessionRepository liveTradingSessionRepository;
     private final UserRepository userRepository;
+    private final PortfolioAccountRepository portfolioAccountRepository;
+    private final PortfolioHistoryDailyRepository portfolioHistoryDailyRepository;
 
     public StrategyWorkspacePayload getWorkspace(Long userId) {
         User user = resolveOrCreateUser(userId);
@@ -520,8 +529,63 @@ public class StrategyWorkspaceService {
         uiPayload.setSavedStrategyId(draft.getSavedStrategyId());
         payload.setUi(uiPayload);
 
+        // 연동된 PortfolioAccount 정보 조회 (실시간 성과 반영)
+        // 1. 전략 전용 계좌 조회 -> 2. 없으면 해당 모드(PAPER/LIVE)의 전체 계좌 조회 (폴백)
+        Optional<PortfolioAccount> accountOpt = portfolioAccountRepository.findFirstByStrategyDraftIdOrderByUpdatedAtDesc(draft.getId());
+        if (accountOpt.isEmpty()) {
+            accountOpt = portfolioAccountRepository.findFirstByUser_IdAndTradingModeOrderByUpdatedAtDesc(
+                    draft.getUser().getId(), 
+                    draft.getTargetMode().equalsIgnoreCase("live") ? "LIVE" : "PAPER"
+            );
+        }
+
+        accountOpt.ifPresent(account -> {
+            // KPI 설정
+            StrategyWorkspacePayload.KpiPayload kpis = new StrategyWorkspacePayload.KpiPayload();
+            BigDecimal totalAsset = account.getTotalAsset() != null ? account.getTotalAsset() : BigDecimal.ZERO;
+            BigDecimal todayPnl = account.getTodayPnl() != null ? account.getTodayPnl() : BigDecimal.ZERO;
+            BigDecimal todayPnlRate = account.getTodayPnlRate() != null ? account.getTodayPnlRate() : BigDecimal.ZERO;
+            BigDecimal cumReturn = account.getCumulativeReturn() != null ? account.getCumulativeReturn() : BigDecimal.ZERO;
+            BigDecimal mdd = account.getMdd() != null ? account.getMdd() : BigDecimal.ZERO;
+            BigDecimal winRate = account.getWinRate() != null ? account.getWinRate() : BigDecimal.ZERO;
+
+            java.text.DecimalFormat df = new java.text.DecimalFormat("#,##0");
+            java.text.DecimalFormat dfRate = new java.text.DecimalFormat("#,##0.00");
+
+            kpis.setTotalAsset(df.format(totalAsset));
+            kpis.setDailyReturn(df.format(todayPnl)); 
+            kpis.setDailyReturnPercent(todayPnlRate.doubleValue());
+            kpis.setTotalReturn(dfRate.format(cumReturn) + "%");
+            kpis.setReturnPositive(cumReturn.compareTo(BigDecimal.ZERO) >= 0);
+            kpis.setMdd(dfRate.format(mdd) + "%");
+            kpis.setWinRate(dfRate.format(winRate) + "%");
+            payload.setKpis(kpis);
+
+            // 설정 정보 (전략 속성 반영)
+            StrategyWorkspacePayload.ConfigPayload config = new StrategyWorkspacePayload.ConfigPayload();
+            config.setMaxLeverage("1.0x");
+            config.setRebalancePeriod(draft.getTargetMode().equalsIgnoreCase("live") ? "실시간" : "매주");
+            config.setTargetVolatility("15%");
+            payload.setConfig(config);
+
+            // 차트 데이터 (자산 추이)
+            List<PortfolioHistoryDaily> history = portfolioHistoryDailyRepository.findByPortfolioIdOrderByTradeDateAsc(account.getId());
+            DateTimeFormatter formatter = DateTimeFormatter.ofPattern("MM/dd");
+            payload.setEquityData(history.stream()
+                    .map(h -> {
+                        StrategyWorkspacePayload.EquityPointPayload point = new StrategyWorkspacePayload.EquityPointPayload();
+                        point.setDate(h.getTradeDate().format(formatter));
+                        point.setValue(h.getTotalAsset() != null ? h.getTotalAsset() : BigDecimal.ZERO);
+                        return point;
+                    }).toList());
+        });
+
         return payload;
     }
+
+
+
+
 
     private StrategyWorkspacePayload.BacktestDefaultsPayload toBacktestDefaultsPayload(StrategyBacktestDefaults defaults) {
         StrategyWorkspacePayload.BacktestDefaultsPayload payload = new StrategyWorkspacePayload.BacktestDefaultsPayload();

@@ -27,7 +27,7 @@ function TradingModeToggle() {
   const setInvestmentMode = useBrokerStore((s) => s.setInvestmentMode);
 
   return (
-    <div className="hidden items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 p-1 sm:flex">
+    <div className="hidden h-10 items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 p-1 sm:flex">
       <button
         onClick={() => setInvestmentMode('paper')}
         className={cn(
@@ -61,7 +61,7 @@ function MarketStatusBadge() {
   return (
     <div
       className={cn(
-        'hidden items-center gap-2 rounded-lg border px-3 py-1.5 sm:flex',
+        'hidden h-10 items-center gap-2 rounded-lg border px-3 py-1.5 sm:flex',
         isOpen ? 'border-[#16a34a]/20 bg-[#16a34a]/5' : 'border-zinc-200 bg-zinc-50',
       )}
     >
@@ -157,7 +157,7 @@ export function DashboardTopBar({
           <div className="flex gap-1.5">
             <Link
               href="/broker"
-              className="flex h-8 items-center gap-1.5 rounded-md bg-[#16a34a] px-3 text-xs font-medium text-white transition-colors hover:bg-[#15803d]"
+              className="flex h-10 items-center gap-1.5 rounded-md bg-[#16a34a] px-3 text-xs font-medium text-white transition-colors hover:bg-[#15803d]"
             >
               <TrendingUp className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">자동매매 하러 가기</span>

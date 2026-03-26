@@ -122,7 +122,7 @@ const LiveTradingForm = () => {
             <input
               type="text"
               value={liveAppKey}
-              onChange={(e) => setLiveAppKey(e.target.value)}
+              onChange={(e) => setLiveAppKey(e.target.value.replace(/\s/g, ''))}
               disabled={!hasAgreedToTerms || isConnected}
               placeholder="PSxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
               className="w-full rounded-xl border border-amber-200 bg-amber-50/30 px-4 py-3 text-sm text-zinc-900 placeholder-zinc-400 transition-colors focus:border-amber-500 focus:bg-white focus:ring-2 focus:ring-amber-200 focus:outline-none disabled:cursor-not-allowed disabled:bg-zinc-100"
@@ -136,7 +136,7 @@ const LiveTradingForm = () => {
               <input
                 type={showSecret ? 'text' : 'password'}
                 value={liveAppSecret}
-                onChange={(e) => setLiveAppSecret(e.target.value)}
+                onChange={(e) => setLiveAppSecret(e.target.value.replace(/\s/g, ''))}
                 disabled={!hasAgreedToTerms || isConnected}
                 placeholder="••••••••••••••••••••••••"
                 className="w-full rounded-xl border border-amber-200 bg-amber-50/30 px-4 py-3 pr-12 text-sm text-zinc-900 placeholder-zinc-400 transition-colors focus:border-amber-500 focus:bg-white focus:ring-2 focus:ring-amber-200 focus:outline-none disabled:cursor-not-allowed disabled:bg-zinc-100"

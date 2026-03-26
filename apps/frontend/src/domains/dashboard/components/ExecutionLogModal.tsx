@@ -44,7 +44,7 @@ const INITIAL_LOGS: TerminalLog[] = [
     time: '09:00:02',
     level: 'INFO',
     category: 'INIT',
-    msg: '계좌 정보 로드 — 예수금 ₩2,500,000 확인',
+    msg: '계좌 정보 로드 — 예수금 2,500,000원 확인',
   },
   {
     time: '09:00:05',
@@ -152,7 +152,7 @@ const INITIAL_LOGS: TerminalLog[] = [
     time: '14:32:20',
     level: 'INFO',
     category: 'EXEC',
-    msg: '체결 완료 — 삼성전자 78,500원 × 15주 = ₩1,177,500',
+    msg: '체결 완료 — 삼성전자 78,500원 × 15주 = 1,177,500원',
   },
   {
     time: '14:32:20',
@@ -201,112 +201,102 @@ export function ExecutionLogModal({ strategy, isTrading, onClose }: ExecutionLog
       onClick={onClose}
     >
       <div
-        className="flex w-full max-w-3xl flex-col overflow-hidden rounded-xl shadow-2xl"
-        style={{ height: 'min(620px, 85vh)', background: '#0d1117', border: '1px solid #30363d' }}
+        className="flex w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-zinc-200 bg-zinc-50 shadow-2xl"
+        style={{ height: 'min(620px, 85vh)' }}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* 터미널 타이틀바 */}
-        <div
-          className="flex shrink-0 items-center justify-between px-4 py-3"
-          style={{ background: '#161b22', borderBottom: '1px solid #30363d' }}
-        >
+        {/* 모달 창 타이틀바 (페이지 테마) */}
+        <div className="flex shrink-0 items-center justify-between border-b border-zinc-200 bg-white px-4 py-3">
           <div className="flex items-center gap-3">
-            <div className="flex gap-1.5">
-              <button
-                onClick={onClose}
-                className="h-3 w-3 rounded-full bg-[#ff5f57] transition-opacity hover:opacity-80"
-              />
-              <div className="h-3 w-3 rounded-full bg-[#febc2e]" />
-              <div className="h-3 w-3 rounded-full bg-[#28c840]" />
-            </div>
-            <span className="font-mono text-xs text-zinc-400">
+            <span className="text-sm font-semibold text-zinc-900">
               실행 로그 — {strategy?.name ?? '전략 미선택'}
             </span>
           </div>
-          <button onClick={onClose} className="text-zinc-600 transition-colors hover:text-zinc-400">
+          <button onClick={onClose} className="text-zinc-400 transition-colors hover:text-zinc-600">
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* 상태 + 필터 바 */}
-        <div
-          className="flex shrink-0 items-center justify-between px-4 py-2"
-          style={{ background: '#0d1117', borderBottom: '1px solid #21262d' }}
-        >
-          <div className="flex items-center gap-2">
-            <div
-              className={cn(
-                'h-1.5 w-1.5 rounded-full',
-                isTrading ? 'animate-pulse bg-green-400' : 'bg-zinc-600',
-              )}
-            />
-            <span className="font-mono text-[10px] text-zinc-500">
-              {isTrading
-                ? 'LIVE STREAMING — 실시간 마켓 트래킹 서버 연동 중'
-                : 'OFFLINE — 스냅샷 표시 중'}
-            </span>
-          </div>
-          <div className="flex gap-0.5">
-            {(['ALL', 'INFO', 'WARN', 'ERROR'] as const).map((f) => (
-              <button
-                key={f}
-                onClick={() => setFilter(f)}
-                className={cn(
-                  'rounded px-2 py-0.5 font-mono text-[10px] transition-colors',
-                  filter === f ? 'bg-zinc-700 text-zinc-200' : 'text-zinc-600 hover:text-zinc-400',
-                )}
-              >
-                {f}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* 로그 출력 */}
-        <div className="flex-1 space-y-0.5 overflow-y-auto p-4">
-          {filtered.length === 0 ? (
-            <p className="mt-8 text-center font-mono text-xs text-zinc-600">로그 없음</p>
-          ) : (
-            filtered.map((log, i) => (
-              <div key={i} className="flex gap-2 font-mono text-xs leading-5">
-                <span className="w-[52px] shrink-0 text-zinc-600">{log.time}</span>
-                <span
+        <div className="flex flex-1 flex-col overflow-hidden bg-zinc-50 p-4">
+          {/* Windows CMD 터미널 컨테이너 */}
+          <div className="flex flex-1 flex-col overflow-hidden rounded-md border border-zinc-800 bg-black font-mono text-sm text-zinc-300 shadow-inner">
+            {/* 상태 + 필터 바 */}
+            <div className="flex shrink-0 items-center justify-between border-b border-zinc-800/50 bg-[#0d1117] px-4 py-2">
+              <div className="flex items-center gap-2">
+                <div
                   className={cn(
-                    'w-[38px] shrink-0 font-semibold',
-                    LEVEL_COLOR[log.level] ?? 'text-zinc-400',
+                    'h-1.5 w-1.5 rounded-full',
+                    isTrading ? 'animate-pulse bg-green-400' : 'bg-zinc-600',
                   )}
-                >
-                  {log.level}
+                />
+                <span className="text-[10px] text-zinc-500">
+                  {isTrading
+                    ? 'LIVE STREAMING — 실시간 마켓 트래킹 서버 연동 중'
+                    : 'OFFLINE — 스냅샷 표시 중'}
                 </span>
-                <span
-                  className={cn(
-                    'w-[54px] shrink-0 text-right text-[11px]',
-                    CAT_COLOR[log.category] ?? 'text-zinc-500',
-                  )}
-                >
-                  [{log.category}]
-                </span>
-                <span className="break-all text-zinc-300">{log.msg}</span>
               </div>
-            ))
-          )}
-          <div ref={bottomRef} />
-        </div>
+              <div className="flex gap-0.5">
+                {(['ALL', 'INFO', 'WARN', 'ERROR'] as const).map((f) => (
+                  <button
+                    key={f}
+                    onClick={() => setFilter(f)}
+                    className={cn(
+                      'rounded px-2 py-0.5 text-[10px] transition-colors',
+                      filter === f
+                        ? 'bg-zinc-700 text-zinc-200'
+                        : 'text-zinc-600 hover:text-zinc-400',
+                    )}
+                  >
+                    {f}
+                  </button>
+                ))}
+              </div>
+            </div>
 
-        {/* 터미널 프롬프트 */}
-        <div
-          className="flex shrink-0 items-center gap-2 px-4 py-2.5"
-          style={{ borderTop: '1px solid #21262d' }}
-        >
-          <span className="font-mono text-xs text-[#4ade80]">$</span>
-          <span className="font-mono text-xs text-zinc-600">
-            {isTrading
-              ? `리얼타임 시스템 로그 조회 중 — ${filtered.length}건 수집됨`
-              : '자동매매가 시작되면 실시간 시스템 로그가 연동됩니다.'}
-          </span>
-          {isFetching && (
-            <span className="bg-oatmeal-green mb-[1px] ml-[1px] inline-block h-2 w-2 animate-ping rounded-full md:ml-1" />
-          )}
+            {/* 로그 출력 */}
+            <div className="flex-1 space-y-0.5 overflow-y-auto bg-[#0c0c0c] p-4">
+              {filtered.length === 0 ? (
+                <p className="mt-8 text-center text-xs text-zinc-600">로그 없음</p>
+              ) : (
+                filtered.map((log, i) => (
+                  <div key={i} className="flex gap-2 text-xs leading-5">
+                    <span className="w-[52px] shrink-0 text-zinc-500">{log.time}</span>
+                    <span
+                      className={cn(
+                        'w-[38px] shrink-0 font-semibold',
+                        LEVEL_COLOR[log.level] ?? 'text-zinc-400',
+                      )}
+                    >
+                      {log.level}
+                    </span>
+                    <span
+                      className={cn(
+                        'w-[54px] shrink-0 text-right text-[11px]',
+                        CAT_COLOR[log.category] ?? 'text-zinc-500',
+                      )}
+                    >
+                      [{log.category}]
+                    </span>
+                    <span className="break-all">{log.msg}</span>
+                  </div>
+                ))
+              )}
+              <div ref={bottomRef} />
+            </div>
+
+            {/* 터미널 프롬프트 */}
+            <div className="flex shrink-0 items-center gap-2 border-t border-zinc-900 bg-[#0c0c0c] px-4 py-2">
+              <span className="text-zinc-400">C:\ATM\Strategy{'>'}</span>
+              <span className="text-xs text-zinc-500">
+                {isTrading
+                  ? `리얼타임 시스템 로그 조회 중 — ${filtered.length}건 수집됨`
+                  : '자동매매가 시작되면 실시간 시스템 로그가 연동됩니다.'}
+              </span>
+              {isFetching && (
+                <span className="ml-1 inline-block h-3 w-1.5 animate-pulse bg-zinc-400" />
+              )}
+            </div>
+          </div>
         </div>
       </div>
     </div>

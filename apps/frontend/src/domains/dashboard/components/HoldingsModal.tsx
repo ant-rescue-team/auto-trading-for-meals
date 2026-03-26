@@ -2,7 +2,7 @@
 
 import { X, ArrowUpRight, ArrowDownRight } from 'lucide-react';
 import { Holding } from '../types';
-import { PROFIT, LOSS } from '../constants';
+import { UP_COLOR, DOWN_COLOR } from '../constants';
 
 interface HoldingsModalProps {
   strategyName: string;
@@ -61,28 +61,28 @@ export function HoldingsModal({ strategyName, holdings, onClose }: HoldingsModal
                 return (
                   <tr
                     key={h.code}
-                    className="border-b border-zinc-50 last:border-0 hover:bg-zinc-50/60"
+                    className="border-b border-zinc-50 last:border-0 odd:bg-zinc-50/30 hover:bg-zinc-50/60"
                   >
                     <td className="px-5 py-3.5">
-                      <p className="text-sm font-medium text-zinc-900">{h.name}</p>
+                      <p className="text-sm font-bold text-zinc-900">{h.name}</p>
                       <p className="font-mono text-[10px] text-zinc-400">{h.code}</p>
                     </td>
                     <td className="px-3 py-3.5 text-right font-mono text-sm text-zinc-700">
                       {h.qty.toLocaleString()}
                     </td>
                     <td className="px-3 py-3.5 text-right font-mono text-sm text-zinc-500">
-                      ₩{h.avgPrice.toLocaleString()}
+                      {Math.round(h.avgPrice).toLocaleString()}원
                     </td>
                     <td className="px-3 py-3.5 text-right font-mono text-sm text-zinc-700">
-                      ₩{h.currentPrice.toLocaleString()}
+                      {Math.round(h.currentPrice).toLocaleString()}원
                     </td>
-                    <td className="px-3 py-3.5 text-right font-mono text-sm text-zinc-700">
-                      ₩{marketValue.toLocaleString()}
+                    <td className="px-3 py-3.5 text-right font-mono text-sm font-bold text-zinc-900">
+                      {Math.round(marketValue).toLocaleString()}원
                     </td>
                     <td className="px-5 py-3.5 text-right">
                       <span
-                        className="inline-flex items-center gap-0.5 font-mono text-sm font-semibold"
-                        style={{ color: h.pnl >= 0 ? PROFIT : LOSS }}
+                        className="inline-flex items-center gap-0.5 font-mono text-sm font-bold"
+                        style={{ color: h.pnl >= 0 ? UP_COLOR : DOWN_COLOR }}
                       >
                         {h.pnl >= 0 ? (
                           <ArrowUpRight className="h-3 w-3" />
@@ -104,7 +104,10 @@ export function HoldingsModal({ strategyName, holdings, onClose }: HoldingsModal
         <div className="flex shrink-0 items-center justify-between border-t border-zinc-100 bg-zinc-50 px-5 py-3">
           <span className="text-xs text-zinc-500">총 평가금액</span>
           <span className="font-mono text-sm font-bold text-zinc-800">
-            ₩{holdings.reduce((sum, h) => sum + h.currentPrice * h.qty, 0).toLocaleString()}
+            {Math.round(
+              holdings.reduce((sum, h) => sum + h.currentPrice * h.qty, 0),
+            ).toLocaleString()}
+            원
           </span>
         </div>
       </div>

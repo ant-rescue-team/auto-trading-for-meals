@@ -351,7 +351,11 @@ const toReadableLineParts = (
     case 'exit-breakout-failure':
       return [textPart('진입 후 '), numberPart(0), textPart('일 내 종가가 진입가 아래면 청산')];
     case 'exit-no-progress':
-      return [textPart('진입 후 '), numberPart(0), textPart('일 내 종가가 진입가를 넘지 못하면 청산')];
+      return [
+        textPart('진입 후 '),
+        numberPart(0),
+        textPart('일 내 종가가 진입가를 넘지 못하면 청산'),
+      ];
     default:
       return splitLineByNumbers(expression.replace(/\s*=\s*1\s*$/, ''));
   }
@@ -438,11 +442,24 @@ const formatDisplayNumber = (value: string): string => {
 };
 
 const normalizeStrategy = (value: Partial<StrategyMap> | null | undefined): StrategyMap => ({
-  universe: Array.isArray(value?.universe) ? value.universe.map((rule) => ({ ...rule, params: rule.params.map((param) => ({ ...param })) })) : [],
-  entry: Array.isArray(value?.entry) ? value.entry.map((rule) => ({ ...rule, params: rule.params.map((param) => ({ ...param })) })) : [],
-  exit: Array.isArray(value?.exit) ? value.exit.map((rule) => ({ ...rule, params: rule.params.map((param) => ({ ...param })) })) : [],
-  regime: Array.isArray(value?.regime) ? value.regime.map((rule) => ({ ...rule, params: rule.params.map((param) => ({ ...param })) })) : [],
-  sizing: Array.isArray(value?.sizing) ? value.sizing.map((rule) => ({ ...rule, params: rule.params.map((param) => ({ ...param })) })) : [],
+  universe: Array.isArray(value?.universe)
+    ? value.universe.map((rule) => ({
+        ...rule,
+        params: rule.params.map((param) => ({ ...param })),
+      }))
+    : [],
+  entry: Array.isArray(value?.entry)
+    ? value.entry.map((rule) => ({ ...rule, params: rule.params.map((param) => ({ ...param })) }))
+    : [],
+  exit: Array.isArray(value?.exit)
+    ? value.exit.map((rule) => ({ ...rule, params: rule.params.map((param) => ({ ...param })) }))
+    : [],
+  regime: Array.isArray(value?.regime)
+    ? value.regime.map((rule) => ({ ...rule, params: rule.params.map((param) => ({ ...param })) }))
+    : [],
+  sizing: Array.isArray(value?.sizing)
+    ? value.sizing.map((rule) => ({ ...rule, params: rule.params.map((param) => ({ ...param })) }))
+    : [],
 });
 
 export type StrategyBoardProps = {
@@ -556,7 +573,10 @@ export function StrategyBoard({
             ? `자동매매 ${lockInfo.modes.map((mode) => TRADING_MODE_LABELS[mode] ?? mode).join('/')} 사용 중`
             : null;
           const canEditInBoard =
-            isSidebarOpen && selectedDataId === block.id && block.mode === 'custom' && !isStrategyLocked;
+            isSidebarOpen &&
+            selectedDataId === block.id &&
+            block.mode === 'custom' &&
+            !isStrategyLocked;
           const isCompact = Boolean(block.isCompleted) && !canEditInBoard;
           const isAnyBlockEditing = visibleBlocks.some(
             (b) =>
@@ -572,13 +592,19 @@ export function StrategyBoard({
                 ref={(el) => {
                   blockContainerRefMap.current[block.id] = el;
                 }}
-                className={`rounded-xl border p-3 transition shadow-sm ${isOtherEditing ? 'pointer-events-none border-zinc-200 bg-zinc-100 opacity-40' : isStrategyLocked ? 'cursor-not-allowed border-zinc-200 bg-zinc-100' : 'cursor-pointer border-zinc-200 bg-white hover:border-zinc-300 hover:shadow-md'}`}
+                className={`group relative rounded-xl border p-3 shadow-sm transition ${isOtherEditing ? 'pointer-events-none border-zinc-200 bg-zinc-100 opacity-40' : isStrategyLocked ? 'cursor-not-allowed border-zinc-200 bg-zinc-100' : 'cursor-pointer border-zinc-200 bg-white hover:border-zinc-300 hover:shadow-md'}`}
                 onClick={() => {
                   if (!isOtherEditing && !isStrategyLocked) {
                     onEnterEditMode(block.id);
                   }
                 }}
               >
+                {isStrategyLocked && (
+                  <div className="pointer-events-none absolute top-full left-1/2 z-[70] mt-2 w-max -translate-x-1/2 translate-y-1 rounded-xl bg-[var(--color-oatmeal-brown)] px-3 py-1.5 text-[11px] font-bold text-white opacity-0 shadow-lg transition-all duration-300 group-hover:translate-y-0 group-hover:opacity-100">
+                    실행중인 전략은 변경할 수 없습니다.
+                    <div className="absolute -top-1 left-1/2 h-2 w-2 -translate-x-1/2 rotate-45 bg-[var(--color-oatmeal-brown)]" />
+                  </div>
+                )}
                 <div className="mb-2.5 flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <div>
@@ -726,6 +752,12 @@ export function StrategyBoard({
                 className={`w-full min-w-0 rounded-xl border ${isCompact ? 'p-2.5' : 'p-3'} ${selectedDataId === block.id ? 'border-[var(--color-oatmeal-brown)]/40 bg-white ring-1 ring-[var(--color-oatmeal-brown)]/20' : 'border-zinc-200 bg-white'}`}
                 onClick={() => setSelectedDataId(block.id)}
               >
+                {isStrategyLocked && (
+                  <div className="pointer-events-none absolute top-full left-1/2 z-[70] mt-2 w-max -translate-x-1/2 translate-y-1 rounded-xl bg-[var(--color-oatmeal-brown)] px-3 py-1.5 text-[11px] font-bold text-white opacity-0 shadow-lg transition-all duration-300 group-hover:translate-y-0 group-hover:opacity-100">
+                    실행중인 전략은 변경할 수 없습니다.
+                    <div className="absolute -top-1 left-1/2 h-2 w-2 -translate-x-1/2 rotate-45 bg-[var(--color-oatmeal-brown)]" />
+                  </div>
+                )}
                 <div className={isCompact ? 'mb-2' : 'mb-3'}>
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
@@ -1024,7 +1056,10 @@ export function StrategyBoard({
                         };
                         setMaxUnlockedSectionIndexByDataId((prev) => ({
                           ...prev,
-                          [block.id]: Math.max(prev[block.id] ?? maxUnlockedSectionIndex, nextSectionIndex),
+                          [block.id]: Math.max(
+                            prev[block.id] ?? maxUnlockedSectionIndex,
+                            nextSectionIndex,
+                          ),
                         }));
                         setActiveSection(next);
                         scrollNextSectionToBottom();
@@ -1207,13 +1242,12 @@ export function StrategyBoard({
                                                 const isBlockedOption =
                                                   (isDisabledByLimit || isBlockedByDependency) &&
                                                   !isOptionSelected;
-                                                const parseResult =
-                                                  isOptionSelected
-                                                    ? parseTemplateNumbersStrict(
-                                                        displayedExpression,
-                                                        option,
-                                                      )
-                                                    : null;
+                                                const parseResult = isOptionSelected
+                                                  ? parseTemplateNumbersStrict(
+                                                      displayedExpression,
+                                                      option,
+                                                    )
+                                                  : null;
                                                 const parseError = parseResult?.error ?? null;
                                                 const canAdjust =
                                                   option.parameterCount > 0 &&
@@ -1249,7 +1283,7 @@ export function StrategyBoard({
                                                       }
                                                     }}
                                                     aria-disabled={isBlockedOption}
-                                                    className={`w-full rounded-md border px-2.5 py-1.5 text-left transition ${isOptionSelected ? isRequiredOption ? 'border-l-[3px] border-l-amber-400 border-y-zinc-200 border-r-zinc-200 bg-white shadow-sm' : 'border-l-[3px] border-l-emerald-400 border-y-zinc-200 border-r-zinc-200 bg-white shadow-sm' : isDisabledByLimit ? 'cursor-not-allowed border-zinc-200 bg-zinc-100 opacity-50' : 'cursor-pointer border-zinc-200 bg-white hover:bg-zinc-50'}`}
+                                                    className={`w-full rounded-md border px-2.5 py-1.5 text-left transition ${isOptionSelected ? (isRequiredOption ? 'border-l-[3px] border-y-zinc-200 border-r-zinc-200 border-l-amber-400 bg-white shadow-sm' : 'border-l-[3px] border-y-zinc-200 border-r-zinc-200 border-l-emerald-400 bg-white shadow-sm') : isDisabledByLimit ? 'cursor-not-allowed border-zinc-200 bg-zinc-100 opacity-50' : 'cursor-pointer border-zinc-200 bg-white hover:bg-zinc-50'}`}
                                                   >
                                                     <div className="flex items-center justify-between gap-1">
                                                       <div className="flex min-w-0 items-center gap-1">
@@ -1265,36 +1299,33 @@ export function StrategyBoard({
                                                         )}
                                                       </div>
                                                       <div className="flex items-center gap-1">
-                                                        {isOptionSelected &&
-                                                          !isRequiredOption && (
-                                                            <button
-                                                              type="button"
-                                                              onClick={(e) => {
-                                                                e.stopPropagation();
-                                                                onRemoveTemplateLine(
-                                                                  block.id,
-                                                                  section,
-                                                                  option.id,
-                                                                );
-                                                                setOpenAdvancedEditorBySection(
-                                                                  (prev) => ({
-                                                                    ...prev,
-                                                                    [pickerKey]: false,
-                                                                  }),
-                                                                );
-                                                                setTemplateDraftBySection(
-                                                                  (prev) => {
-                                                                    const next = { ...prev };
-                                                                    delete next[pickerKey];
-                                                                    return next;
-                                                                  },
-                                                                );
-                                                              }}
-                                                              className="rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[9px] font-semibold text-rose-600 hover:bg-rose-100"
-                                                            >
-                                                              취소
-                                                            </button>
-                                                          )}
+                                                        {isOptionSelected && !isRequiredOption && (
+                                                          <button
+                                                            type="button"
+                                                            onClick={(e) => {
+                                                              e.stopPropagation();
+                                                              onRemoveTemplateLine(
+                                                                block.id,
+                                                                section,
+                                                                option.id,
+                                                              );
+                                                              setOpenAdvancedEditorBySection(
+                                                                (prev) => ({
+                                                                  ...prev,
+                                                                  [pickerKey]: false,
+                                                                }),
+                                                              );
+                                                              setTemplateDraftBySection((prev) => {
+                                                                const next = { ...prev };
+                                                                delete next[pickerKey];
+                                                                return next;
+                                                              });
+                                                            }}
+                                                            className="rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[9px] font-semibold text-rose-600 hover:bg-rose-100"
+                                                          >
+                                                            취소
+                                                          </button>
+                                                        )}
                                                         <Tooltip
                                                           content={
                                                             <div className="max-w-[230px] space-y-1.5 text-[11px] leading-snug whitespace-normal">
@@ -1331,7 +1362,8 @@ export function StrategyBoard({
                                                       !hasBreakoutEntrySelected &&
                                                       !isOptionSelected && (
                                                         <div className="mt-1 rounded border border-sky-200 bg-sky-50 px-2 py-1 text-[10px] font-medium text-sky-700">
-                                                          진입조건에서 `신고가 돌파`를 선택하면 사용할 수 있습니다.
+                                                          진입조건에서 `신고가 돌파`를 선택하면
+                                                          사용할 수 있습니다.
                                                         </div>
                                                       )}
                                                     <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[11px] text-zinc-600">
@@ -1350,7 +1382,9 @@ export function StrategyBoard({
                                                           <button
                                                             key={`${section}-${group.id}-${option.id}-param-${partIndex}`}
                                                             type="button"
-                                                            disabled={isBlockedOption || Boolean(parseError)}
+                                                            disabled={
+                                                              isBlockedOption || Boolean(parseError)
+                                                            }
                                                             onClick={(e) => {
                                                               if (isBlockedOption) return;
                                                               if (parseError) {
@@ -1363,10 +1397,11 @@ export function StrategyBoard({
                                                               const draftExpression =
                                                                 selectedRule?.expression ??
                                                                 option.line;
-                                                              const parsed = parseTemplateNumbersStrict(
-                                                                draftExpression,
-                                                                option,
-                                                              );
+                                                              const parsed =
+                                                                parseTemplateNumbersStrict(
+                                                                  draftExpression,
+                                                                  option,
+                                                                );
                                                               if (parsed.error) {
                                                                 window.alert(
                                                                   `[${option.summaryName}] 필터 표현식 오류: ${parsed.error}\n현재 값: ${draftExpression}`,
@@ -1742,7 +1777,7 @@ export function StrategyBoard({
                         <X size={14} />
                       </button>
                     </div>
-                    <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4">
+                    <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
                       <StrategyScopeEditor
                         block={block}
                         onChangeScope={(scope) => {

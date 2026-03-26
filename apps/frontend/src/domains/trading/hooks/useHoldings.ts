@@ -23,9 +23,11 @@ export function useHoldings() {
     queryKey: ['broker', 'holdings', tradingMode],
     queryFn: () => getBrokerHoldings(tradingMode),
     enabled: isConnected,
-    refetchInterval: 30_000,
+    refetchInterval: 15_000, // 자동매매 페이지와 동일한 15초 주기로 단축
     staleTime: 10_000,
-    retry: 1,
-    placeholderData: [],
+    gcTime: 5 * 60_000, // 캐시를 5분간 유지하여 에러 시 이전 데이터 보존
+    retry: 3, // API 제한 에러 대비 3회 재시도
+    retryDelay: (attempt) => Math.min(1000 * 2 ** attempt, 10_000), // 지수 백오프 (1s → 2s → 4s)
+    placeholderData: (prevData) => prevData, // 에러 발생 시(API 제한 등) 이전 데이터를 유지하여 깜빡임 방지
   });
 }

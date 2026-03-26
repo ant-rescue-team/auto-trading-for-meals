@@ -6,7 +6,9 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
+
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -48,7 +50,41 @@ public class StrategyWorkspacePayload {
         private Map<String, List<RulePayload>> rulesBySection = new LinkedHashMap<>();
         private String backtestState;
         private UiPayload ui;
+        private KpiPayload kpis;
+        private ConfigPayload config;
+        private List<EquityPointPayload> equityData = new ArrayList<>();
     }
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    public static class KpiPayload {
+        private String totalAsset;
+        private String dailyReturn;
+        private double dailyReturnPercent;
+        private String totalReturn;
+        private boolean returnPositive;
+        private String mdd;
+        private String winRate;
+    }
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    public static class ConfigPayload {
+        private String maxLeverage;
+        private String rebalancePeriod;
+        private String targetVolatility;
+    }
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    public static class EquityPointPayload {
+        private String date;
+        private BigDecimal value;
+    }
+
 
     @Getter
     @Setter

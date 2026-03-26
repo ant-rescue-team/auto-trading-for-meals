@@ -26,7 +26,10 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.DayOfWeek;
+
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -139,6 +142,10 @@ public class BrokerService {
     private final StringRedisTemplate     stringRedisTemplate;
     private final RedissonClient          redissonClient;
     private final EntityManager           entityManager;
+    private final com.atm.domain.portfolio.service.PortfolioService portfolioService;
+    private final com.atm.domain.portfolio.repository.PortfolioAccountRepository portfolioAccountRepository;
+
+
     private static final ZoneId KST_ZONE = ZoneId.of("Asia/Seoul");
     private static final DateTimeFormatter CONNECTED_AT_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
     private static final DateTimeFormatter TOKEN_EXPIRES_AT_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
@@ -368,38 +375,98 @@ public class BrokerService {
         return getAccountBalance(userId, parseTradingMode(tradingMode));
     }
 
-    /**
-     * 대시보드용 계좌 요약 조회.
-     * KIS inquire-balance output2 를 기반으로 예수금 / 주식평가금액 / 총자산 / 오늘 손익 / 수익률을 반환한다.
-     */
     @Transactional
     public BrokerBalanceSummaryResponse getBalanceSummary(Long userId, TradingMode tradingMode) {
         TradingMode mode = tradingMode;
         KisApiContext ctx = buildContext(userId, mode);
 
-        KisBalanceResponse balance = callInquireBalance(userId, ctx, mode);
-        List<KisBalanceOutput2> output2 = balance.output2();
+        try {
+            KisBalanceResponse balance = callInquireBalance(userId, ctx, mode);
+            List<KisBalanceOutput2> output2 = balance.output2();
 
-        if (output2 == null || output2.isEmpty()) {
-            log.warn("[Dashboard] KIS inquire-balance output2 없음 - userId={}", userId);
-            return new BrokerBalanceSummaryResponse("0", "0", "0", "0", "0", mode.name());
+            if (output2 == null || output2.isEmpty()) {
+                log.warn("[Dashboard] KIS inquire-balance output2 없음 - userId={}", userId);
+                return getFallbackSummary(userId, mode);
+            }
+
+            KisBalanceOutput2 summary = output2.get(0);
+            BigDecimal deposit = parseAsset(summary.depositAmount());
+            BigDecimal stockValue = parseAsset(summary.stockEvalAmount());
+            BigDecimal totalAsset = parseAsset(summary.totalEvalAmount());
+            BigDecimal todayPnl = parseAsset(summary.todayPnl());
+            BigDecimal todayPnlRate = parseAsset(summary.todayPnlRate());
+
+            // 실시간 성과 지표 동기화
+            com.atm.domain.portfolio.entity.PortfolioAccount account =
+                    portfolioService.syncPortfolioPerformance(userId, mode.name(), deposit, stockValue, totalAsset, todayPnl, todayPnlRate);
+
+            BigDecimal todayWinRate = portfolioService.calculateTodayWinRate(userId, mode.name());
+
+            return new BrokerBalanceSummaryResponse(
+                    nvl(summary.depositAmount()),
+                    nvl(summary.stockEvalAmount()),
+                    nvl(summary.totalEvalAmount()),
+                    nvl(summary.todayPnl()),
+                    nvl(summary.todayPnlRate()),
+                    formatBigDecimal(account != null ? account.getCumulativeReturn() : null),
+                    formatBigDecimal(account != null ? account.getMdd() : null),
+                    formatBigDecimal(account != null ? account.getWinRate() : null),
+                    formatBigDecimal(todayWinRate),
+                    mode.name()
+            );
+        } catch (Exception e) {
+            log.error("[Dashboard] KIS 요약 조회 실패 - DB 폴백 시도. userId={}, mode={}, error={}", userId, mode, e.getMessage());
+            return getFallbackSummary(userId, mode);
         }
+    }
 
-        KisBalanceOutput2 summary = output2.get(0);
-        return new BrokerBalanceSummaryResponse(
-                nvl(summary.depositAmount()),
-                nvl(summary.stockEvalAmount()),
-                nvl(summary.totalEvalAmount()),
-                nvl(summary.todayPnl()),
-                nvl(summary.todayPnlRate()),
-                mode.name()
-        );
+    private BrokerBalanceSummaryResponse getFallbackSummary(Long userId, TradingMode mode) {
+        return portfolioAccountRepository.findFirstByUser_IdAndTradingModeOrderByUpdatedAtDesc(userId, mode.name())
+                .map(account -> {
+                    BigDecimal todayWinRate = portfolioService.calculateTodayWinRate(userId, mode.name());
+                    return new BrokerBalanceSummaryResponse(
+                            formatBigDecimal(account.getDeposit()),
+                            formatBigDecimal(account.getStockValue()),
+                            formatBigDecimal(account.getTotalAsset()),
+                            formatBigDecimal(account.getTodayPnl()),
+                            formatBigDecimal(account.getTodayPnlRate()),
+                            formatBigDecimal(account.getCumulativeReturn()),
+                            formatBigDecimal(account.getMdd()),
+                            formatBigDecimal(account.getWinRate()),
+                            formatBigDecimal(todayWinRate),
+                            mode.name()
+                    );
+                })
+                .orElseGet(() -> new BrokerBalanceSummaryResponse("0", "0", "0", "0", "0", "0", "0", "0", "0", mode.name()));
     }
 
     @Transactional
     public BrokerBalanceSummaryResponse getBalanceSummary(Long userId, String tradingMode) {
         return getBalanceSummary(userId, parseTradingMode(tradingMode));
     }
+
+    private String formatBigDecimal(BigDecimal val) {
+        if (val == null) return "0";
+        java.text.DecimalFormat df = new java.text.DecimalFormat("#,##0.##");
+        return df.format(val);
+    }
+
+
+
+
+    private BigDecimal parseAsset(String raw) {
+        if (raw == null) return BigDecimal.ZERO;
+        String normalized = raw.replace(",", "").trim();
+        if (normalized.isBlank() || "-".equals(normalized)) return BigDecimal.ZERO;
+        try {
+            return new BigDecimal(normalized).setScale(4, RoundingMode.HALF_UP);
+        } catch (NumberFormatException e) {
+            return BigDecimal.ZERO;
+        }
+    }
+
+
+
 
     /**
      * 보유 종목 목록 조회.
@@ -505,73 +572,84 @@ public class BrokerService {
         final String startStr = startDate.format(fmt);
         final String endStr   = endDate.format(fmt);
 
-        try {
-            rateLimiter.acquire(userId, mode);
-            KisCcldResponse resp = restClient.get()
-                    .uri(uriBuilder -> uriBuilder
-                            .scheme("https").host(ctx.host()).port(ctx.port())
-                            .path("/uapi/domestic-stock/v1/trading/inquire-daily-ccld")
-                            .queryParam("CANO",             ctx.cano())
-                            .queryParam("ACNT_PRDT_CD",     ctx.prdtCd())
-                            .queryParam("INQR_STRT_DT",     startStr)
-                            .queryParam("INQR_END_DT",      endStr)
-                            .queryParam("SLL_BUY_DVSN_CD",  "00")   // 00=전체
-                            .queryParam("INQR_DVSN",        "00")   // 00=역순
-                            .queryParam("PDNO",             "")
-                            .queryParam("CCLD_DVSN",        "01")   // 01=체결만
-                            .queryParam("ORD_GNO_BRNO",     "")
-                            .queryParam("ODNO",             "")
-                            .queryParam("INQR_DVSN_3",      "00")
-                            .queryParam("INQR_DVSN_1",      "")
-                            .queryParam("CTX_AREA_FK100",   "")
-                            .queryParam("CTX_AREA_NK100",   "")
-                            .build())
-                    .header("authorization", "Bearer " + ctx.token())
-                    .header("appkey",    ctx.appKey())
-                    .header("appsecret", ctx.appSecret())
-                    .header("tr_id",     trId)
-                    .retrieve()
-                    .body(KisCcldResponse.class);
+        int maxRateLimitRetries = 2;
+        for (int attempt = 0; attempt <= maxRateLimitRetries; attempt++) {
+            try {
+                rateLimiter.acquire(userId, mode);
+                KisCcldResponse resp = restClient.get()
+                        .uri(uriBuilder -> uriBuilder
+                                .scheme("https").host(ctx.host()).port(ctx.port())
+                                .path("/uapi/domestic-stock/v1/trading/inquire-daily-ccld")
+                                .queryParam("CANO",             ctx.cano())
+                                .queryParam("ACNT_PRDT_CD",     ctx.prdtCd())
+                                .queryParam("INQR_STRT_DT",     startStr)
+                                .queryParam("INQR_END_DT",      endStr)
+                                .queryParam("SLL_BUY_DVSN_CD",  "00")   // 00=전체
+                                .queryParam("INQR_DVSN",        "00")   // 00=역순
+                                .queryParam("PDNO",             "")
+                                .queryParam("CCLD_DVSN",        "01")   // 01=체결만
+                                .queryParam("ORD_GNO_BRNO",     "")
+                                .queryParam("ODNO",             "")
+                                .queryParam("INQR_DVSN_3",      "00")
+                                .queryParam("INQR_DVSN_1",      "")
+                                .queryParam("CTX_AREA_FK100",   "")
+                                .queryParam("CTX_AREA_NK100",   "")
+                                .build())
+                        .header("authorization", "Bearer " + ctx.token())
+                        .header("appkey",    ctx.appKey())
+                        .header("appsecret", ctx.appSecret())
+                        .header("tr_id",     trId)
+                        .retrieve()
+                        .body(KisCcldResponse.class);
 
-            if (resp == null || resp.output1() == null) return Collections.emptyList();
+                if (resp == null || resp.output1() == null) return Collections.emptyList();
 
-            return resp.output1().stream()
-                    .filter(item -> parseLong(item.quantity()) > 0)
-                    .map(item -> {
-                        String rawDate = nvl(item.orderDate());
-                        String rawTime = nvl(item.orderTime());
-                        String formattedDate = rawDate.length() == 8
-                                ? rawDate.substring(0, 4) + "-" + rawDate.substring(4, 6) + "-" + rawDate.substring(6)
-                                : rawDate;
-                        String formattedTime = rawTime.length() == 6
-                                ? rawTime.substring(0, 2) + ":" + rawTime.substring(2, 4) + ":" + rawTime.substring(4)
-                                : rawTime;
+                return resp.output1().stream()
+                        .filter(item -> parseLong(item.quantity()) > 0)
+                        .map(item -> {
+                            String rawDate = nvl(item.orderDate());
+                            String rawTime = nvl(item.orderTime());
+                            String formattedDate = rawDate.length() == 8
+                                    ? rawDate.substring(0, 4) + "-" + rawDate.substring(4, 6) + "-" + rawDate.substring(6)
+                                    : rawDate;
+                            String formattedTime = rawTime.length() == 6
+                                    ? rawTime.substring(0, 2) + ":" + rawTime.substring(2, 4) + ":" + rawTime.substring(4)
+                                    : rawTime;
 
-                        String side    = "01".equals(item.sideCode()) ? "SELL" : "BUY";
-                        long   qty     = parseLong(item.quantity());
-                        long   price   = parseLong(item.price());
-                        long   amount  = parseLong(item.amount());
+                            String side    = "01".equals(item.sideCode()) ? "SELL" : "BUY";
+                            long   qty     = parseLong(item.quantity());
+                            long   price   = parseLong(item.price());
+                            long   amount  = parseLong(item.amount());
 
-                        Double pnlRate = null;
-                        if ("SELL".equals(side)) {
-                            double avgBuy = parseDouble(item.avgBuyPrice());
-                            if (avgBuy > 0) pnlRate = (price - avgBuy) / avgBuy * 100.0;
-                        }
+                            Double pnlRate = null;
+                            if ("SELL".equals(side)) {
+                                double avgBuy = parseDouble(item.avgBuyPrice());
+                                if (avgBuy > 0) pnlRate = (price - avgBuy) / avgBuy * 100.0;
+                            }
 
-                        return new BrokerTradeResponse(
-                                formattedDate, formattedTime,
-                                nvl(item.orderNo()),
-                                nvl(item.symbolCode()),
-                                nvl(item.symbolName()),
-                                side, qty, price, amount, pnlRate
-                        );
-                    })
-                    .toList();
+                            return new BrokerTradeResponse(
+                                    formattedDate, formattedTime,
+                                    nvl(item.orderNo()),
+                                    nvl(item.symbolCode()),
+                                    nvl(item.symbolName()),
+                                    side, qty, price, amount, pnlRate
+                            );
+                        })
+                        .toList();
 
-        } catch (Exception e) {
-            log.error("[Trades] KIS inquire-daily-ccld 호출 실패 - userId={}: {}", userId, e.getMessage(), e);
-            return Collections.emptyList();
+            } catch (Exception e) {
+                // 초당 호출 제한 → 1초 대기 후 재시도
+                if (isPerSecondLimitExceeded(e) && attempt < maxRateLimitRetries) {
+                    log.warn("[Trades] KIS rate limit exceeded (attempt {}/{}). Retrying after 1s - userId={}",
+                            attempt + 1, maxRateLimitRetries, userId);
+                    try { Thread.sleep(1000); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
+                    continue;
+                }
+                log.error("[Trades] KIS inquire-daily-ccld 호출 실패 - userId={}: {}", userId, e.getMessage(), e);
+                return Collections.emptyList();
+            }
         }
+        return Collections.emptyList();
     }
 
     @Transactional
@@ -612,18 +690,31 @@ public class BrokerService {
 
     private KisBalanceResponse callInquireBalance(Long userId, KisApiContext ctx, TradingMode mode, boolean retriedAfterRefresh) {
         String trId = KisTrId.of(KisTrId.INQUIRE_BALANCE_PAPER, KisTrId.INQUIRE_BALANCE_LIVE, mode.name());
-        try {
-            KisBalanceResponse resp = requestInquireBalance(userId, ctx, trId, mode);
-            return resp != null ? resp : new KisBalanceResponse(Collections.emptyList(), Collections.emptyList());
-        } catch (RestClientResponseException e) {
-            if (!retriedAfterRefresh && isTokenExpiredError(e)) {
-                log.warn("[BrokerBalance] token expired on inquire-balance. refreshing token and retrying - userId={}, mode={}",
-                        userId, mode);
-                KisApiContext refreshedCtx = buildContextWithForcedTokenRefresh(userId, mode);
-                return callInquireBalance(userId, refreshedCtx, mode, true);
+
+        int maxRateLimitRetries = 2;
+        for (int attempt = 0; attempt <= maxRateLimitRetries; attempt++) {
+            try {
+                KisBalanceResponse resp = requestInquireBalance(userId, ctx, trId, mode);
+                return resp != null ? resp : new KisBalanceResponse(Collections.emptyList(), Collections.emptyList());
+            } catch (RestClientResponseException e) {
+                // 토큰 만료 → 갱신 후 재시도
+                if (!retriedAfterRefresh && isTokenExpiredError(e)) {
+                    log.warn("[BrokerBalance] token expired on inquire-balance. refreshing token and retrying - userId={}, mode={}",
+                            userId, mode);
+                    KisApiContext refreshedCtx = buildContextWithForcedTokenRefresh(userId, mode);
+                    return callInquireBalance(userId, refreshedCtx, mode, true);
+                }
+                // 초당 호출 제한 → 1초 대기 후 재시도
+                if (isPerSecondLimitExceeded(e) && attempt < maxRateLimitRetries) {
+                    log.warn("[BrokerBalance] KIS rate limit exceeded (attempt {}/{}). Retrying after 1s - userId={}, mode={}",
+                            attempt + 1, maxRateLimitRetries, userId, mode);
+                    try { Thread.sleep(1000); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
+                    continue;
+                }
+                throw e;
             }
-            throw e;
         }
+        return new KisBalanceResponse(Collections.emptyList(), Collections.emptyList());
     }
 
     private KisBalanceResponse requestInquireBalance(Long userId, KisApiContext ctx, String trId, TradingMode mode) {

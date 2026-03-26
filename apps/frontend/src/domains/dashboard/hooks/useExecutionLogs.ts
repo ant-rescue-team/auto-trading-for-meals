@@ -99,7 +99,7 @@ export function useExecutionLogs(tradingMode: TradingMode, strategyId?: number, 
           if (strategyId && exec.strategyId !== strategyId) return;
 
           const sideText = exec.side === 'BUY' ? '매수' : '매도';
-          const msg = `[체결 완료] ${sideText} — ${exec.symbolName} ₩${exec.price?.toLocaleString() || 0} × ${exec.quantity}`;
+          const msg = `[체결 완료] ${sideText} — ${exec.symbolName} ${exec.price?.toLocaleString() || 0}원 × ${exec.quantity}`;
 
           logs.push({
             time: formatTime(exec.executedAt),
@@ -115,7 +115,7 @@ export function useExecutionLogs(tradingMode: TradingMode, strategyId?: number, 
       logs.sort((a, b) => a.timestamp - b.timestamp);
 
       // We drop the timestamp from output
-      return logs.map(({ timestamp: _timestamp, ...rest }) => rest);
+      return logs.map(({ timestamp: _, ...rest }) => rest);
     },
     // If trading is active, refetch every 3 seconds to act as a real-time monitor
     refetchInterval: isTrading ? 3_000 : false,

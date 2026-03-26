@@ -39,11 +39,30 @@ import {
   type TradingSession,
 } from '@/domains/trading/api/tradingApi';
 import {
-  Wifi, WifiOff, Shield, ShieldAlert, Clock, Zap,
-  Play, Pause, Square, RotateCcw, AlertTriangle,
-  CheckCircle2, XCircle, CircleDot, ChevronDown,
-  TrendingUp, Activity, FileText, History,
-  ArrowUpRight, ArrowDownRight, Radio, Ban, Loader2,
+  Wifi,
+  WifiOff,
+  Shield,
+  ShieldAlert,
+  Clock,
+  Zap,
+  Play,
+  Pause,
+  Square,
+  RotateCcw,
+  AlertTriangle,
+  CheckCircle2,
+  XCircle,
+  CircleDot,
+  ChevronDown,
+  TrendingUp,
+  Activity,
+  FileText,
+  History,
+  ArrowUpRight,
+  ArrowDownRight,
+  Radio,
+  Ban,
+  Loader2,
 } from 'lucide-react';
 
 type SessionStatus = 'IDLE' | 'RUNNING' | 'PAUSED' | 'STOPPED';
@@ -133,7 +152,9 @@ const toPositionRowsFromHoldings = (holdings: BrokerHolding[]): PositionRow[] =>
   const totalValue = holdings.reduce((sum, holding) => sum + holding.evaluationAmount, 0);
   return holdings
     .map((holding) => {
-      const pnlAmount = Math.round((holding.currentPrice - holding.avgBuyPrice) * holding.holdingQty);
+      const pnlAmount = Math.round(
+        (holding.currentPrice - holding.avgBuyPrice) * holding.holdingQty,
+      );
       const weight = totalValue > 0 ? (holding.evaluationAmount / totalValue) * 100 : 0;
       return {
         symbol: holding.symbolCode,
@@ -208,9 +229,7 @@ const formatUniverseMarketSummary = (markets: string[] | null | undefined): stri
     return '미선택';
   }
 
-  return markets
-    .map((market) => BROKER_UNIVERSE_MARKET_LABELS[market] ?? market)
-    .join(', ');
+  return markets.map((market) => BROKER_UNIVERSE_MARKET_LABELS[market] ?? market).join(', ');
 };
 
 const normalizeRebalanceCycle = (value: string | null | undefined): RebalanceCycle | null => {
@@ -295,7 +314,11 @@ const buildStrategyHighlights = (
   draft: StrategyDraftJson,
   defaults: BatchBacktestParams | null | undefined,
 ) => {
-  const findRuleNumeric = (section: keyof StrategyDraftJson['rulesBySection'], templateCode: string, paramOrder = 1) => {
+  const findRuleNumeric = (
+    section: keyof StrategyDraftJson['rulesBySection'],
+    templateCode: string,
+    paramOrder = 1,
+  ) => {
     const rule = draft.rulesBySection?.[section]?.find(
       (item) => item.enabled && item.templateCode === templateCode,
     );
@@ -307,7 +330,9 @@ const buildStrategyHighlights = (
 
   const highlights: string[] = [];
   const rebalanceRaw = defaults?.rebalanceCycle?.trim();
-  const rebalanceLabel = rebalanceRaw ? (BROKER_REBALANCE_LABELS[rebalanceRaw] ?? rebalanceRaw) : null;
+  const rebalanceLabel = rebalanceRaw
+    ? (BROKER_REBALANCE_LABELS[rebalanceRaw] ?? rebalanceRaw)
+    : null;
   if (rebalanceLabel) {
     highlights.push(`리밸런싱 ${rebalanceLabel}`);
   }
@@ -383,11 +408,7 @@ function OrderRealtimeQuoteCells({ symbolCode }: { symbolCode: string }) {
 }
 
 const isFutureScheduledBatchOrder = (order: TradingOrderActivity) => {
-  if (
-    order.status !== 'PENDING' ||
-    order.dispatchMode !== 'BATCH_OPEN' ||
-    !order.scheduledAt
-  ) {
+  if (order.status !== 'PENDING' || order.dispatchMode !== 'BATCH_OPEN' || !order.scheduledAt) {
     return false;
   }
   const scheduledAtMs = new Date(order.scheduledAt).getTime();
@@ -463,56 +484,81 @@ const toOrderRows = (orders: TradingOrderActivity[]): OrderRow[] =>
   });
 
 // ── 상단 고정 바 ───────────────────────────────────────────────
+// ── 상단 고정 바 ───────────────────────────────────────────────
 function TopStatusBar({
   isConnected,
   connection,
   onKillSwitch,
+  // 실행 제어 props
+  status,
+  hasStrategy,
+  canApplyStrategy,
+  isSubmitting,
+  onStart,
+  onPause,
+  onResume,
+  onStop,
 }: {
   isConnected: boolean;
   connection: ModeConnectionState;
   onKillSwitch?: () => void;
+  status: SessionStatus;
+  hasStrategy: boolean;
+  canApplyStrategy: boolean;
+  isSubmitting: boolean;
+  onStart: () => void;
+  onPause: () => void;
+  onResume: () => void;
+  onStop: () => void;
 }) {
-  const tokenLabel =
-    connection.tokenStatus === '발급됨'
-      ? connection.tokenExpiresAt
-        ? `만료 시각 ${connection.tokenExpiresAt}`
-        : '발급됨'
-      : connection.tokenStatus;
-
-  const pills = isConnected
-    ? [
-        { label: '계좌', value: connection.accountNumber ?? '-', tone: 'ok', icon: <Shield size={12} /> },
-        { label: 'API 연동', value: '정상', tone: 'ok', icon: <Wifi size={12} /> },
-        { label: '토큰', value: tokenLabel, tone: connection.tokenStatus === '발급됨' ? 'ok' : 'warn', icon: <Clock size={12} /> },
-        { label: '장 상태', value: connection.marketStatus, tone: connection.marketOpen ? 'ok' : 'warn', icon: <Activity size={12} /> },
-      ]
-    : [
-        { label: 'API 연동', value: '미연결', tone: 'bad', icon: <WifiOff size={12} /> },
-      ];
+  const isApplyMode = status === 'RUNNING' || status === 'PAUSED';
+  const startLabel = isApplyMode ? '전략 적용' : '시작';
+  const startDisabled = !hasStrategy || isSubmitting || (isApplyMode && !canApplyStrategy);
 
   return (
     <div className="relative z-50 flex h-14 items-center justify-between border-b border-zinc-200 bg-white px-6">
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-6">
         <InvestmentModeSelector variant="compact" />
-        {pills.map((p) => (
-          <div
-            key={p.label}
-            className={`flex items-center gap-1.5 rounded-full border border-zinc-200 px-2.5 py-1 text-[11px] ${
-              p.tone === 'bad' ? 'bg-rose-50' : p.tone === 'warn' ? 'bg-amber-50' : ''
-            }`}
-          >
-            <span
-              className={
-                p.tone === 'ok' ? 'text-emerald-600' : p.tone === 'warn' ? 'text-amber-600' : 'text-rose-500'
-              }
+
+        {/* 가로형 실행 제어 버튼 (상단바 통합) */}
+        {isConnected && (
+          <div className="flex items-center gap-2 border-l border-zinc-200 pl-6">
+            <button
+              type="button"
+              onClick={onStart}
+              disabled={startDisabled}
+              className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              {p.icon}
-            </span>
-            <span className="font-medium text-zinc-500">{p.label}</span>
-            <span className="font-semibold text-zinc-800">{p.value}</span>
+              <Play size={12} /> {startLabel}
+            </button>
+            <button
+              type="button"
+              onClick={onPause}
+              disabled={status !== 'RUNNING' || isSubmitting}
+              className="flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm transition hover:bg-amber-600 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Pause size={12} /> 일시정지
+            </button>
+            <button
+              type="button"
+              onClick={onResume}
+              disabled={status !== 'PAUSED' || isSubmitting}
+              className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm transition hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <RotateCcw size={12} /> 재개
+            </button>
+            <button
+              type="button"
+              onClick={onStop}
+              disabled={status === 'IDLE' || status === 'STOPPED' || isSubmitting}
+              className="flex items-center gap-1.5 rounded-lg bg-zinc-700 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm transition hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Square size={12} /> 중지
+            </button>
           </div>
-        ))}
+        )}
       </div>
+
       {isConnected && onKillSwitch && (
         <button
           type="button"
@@ -522,6 +568,93 @@ function TopStatusBar({
           <Zap size={14} />
           킬스위치
         </button>
+      )}
+    </div>
+  );
+}
+
+// ── 사이드바 상세 상태 패널 ──────────────────────────────────────────
+function ConnectionStatusCard({
+  isConnected,
+  connection,
+}: {
+  isConnected: boolean;
+  connection: ModeConnectionState;
+}) {
+  const tokenLabel =
+    connection.tokenStatus === '발급됨'
+      ? connection.tokenExpiresAt
+        ? `${connection.tokenExpiresAt}`
+        : '발급됨'
+      : connection.tokenStatus;
+
+  const statusItems = isConnected
+    ? [
+        {
+          label: '계좌',
+          value: connection.accountNumber ?? '-',
+          tone: 'ok' as const,
+          icon: <Shield size={12} />,
+        },
+        { label: 'API 연동', value: '정상', tone: 'ok' as const, icon: <Wifi size={12} /> },
+        {
+          label: '토큰',
+          value: tokenLabel,
+          tone: connection.tokenStatus === '발급됨' ? ('ok' as const) : ('warn' as const),
+          icon: <Clock size={12} />,
+        },
+        {
+          label: '장 상태',
+          value: connection.marketStatus,
+          tone: connection.marketOpen ? ('ok' as const) : ('warn' as const),
+          icon: <Activity size={12} />,
+        },
+      ]
+    : [{ label: 'API 연동', value: '미연결', tone: 'bad' as const, icon: <WifiOff size={12} /> }];
+
+  return (
+    <div className="rounded-xl border border-zinc-200 bg-white p-4">
+      <div className="mb-3 text-[10px] font-bold tracking-wider text-zinc-400 uppercase">
+        연동 상태 상세
+      </div>
+      <div className="space-y-3">
+        {statusItems.map((p) => (
+          <div key={p.label} className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-zinc-500">
+              <span
+                className={
+                  p.tone === 'ok'
+                    ? 'text-emerald-500'
+                    : p.tone === 'warn'
+                      ? 'text-amber-500'
+                      : 'text-rose-500'
+                }
+              >
+                {p.icon}
+              </span>
+              <span className="text-[11px] font-medium">{p.label}</span>
+            </div>
+            <span
+              className={`max-w-[150px] truncate text-right text-[11px] font-bold ${
+                p.tone === 'ok'
+                  ? 'text-zinc-800'
+                  : p.tone === 'warn'
+                    ? 'text-amber-700'
+                    : 'text-rose-600'
+              }`}
+            >
+              {p.value}
+            </span>
+          </div>
+        ))}
+      </div>
+      {isConnected && (
+        <div className="mt-4 border-t border-zinc-100 pt-3">
+          <div className="flex items-center gap-1.5 text-[10px] font-semibold text-emerald-600">
+            <CheckCircle2 size={12} />
+            실시간 마켓 데이터 수신 중
+          </div>
+        </div>
       )}
     </div>
   );
@@ -549,7 +682,9 @@ function SidebarAccordionSection({
         className="flex w-full items-center justify-between rounded-xl border border-zinc-200 bg-white px-3 py-2 text-left shadow-sm transition hover:border-zinc-300"
       >
         <div className="min-w-0">
-          <div className="text-[10px] font-bold tracking-wider text-zinc-400 uppercase">{title}</div>
+          <div className="text-[10px] font-bold tracking-wider text-zinc-400 uppercase">
+            {title}
+          </div>
           <div className="mt-0.5 truncate text-[11px] font-medium text-zinc-600">{summary}</div>
         </div>
         <ChevronDown
@@ -595,7 +730,9 @@ function StrategySelector({
       >
         {hasStrategies ? (
           strategies.map((s) => (
-            <option key={s.id} value={s.id}>{s.name}</option>
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
           ))
         ) : (
           <option value="">전략 없음</option>
@@ -610,9 +747,7 @@ function StrategySelector({
 
       {current && (
         <div className="mt-3 space-y-2">
-          <div className="text-[10px] text-zinc-400">
-            최근 백테스트: {current.lastBacktestDate}
-          </div>
+          <div className="text-[10px] text-zinc-400">최근 백테스트: {current.lastBacktestDate}</div>
           <div className="grid grid-cols-3 gap-2">
             <div className="rounded-lg bg-zinc-50 p-2 text-center">
               <div className="flex items-center justify-center gap-1 text-[10px] text-zinc-400">
@@ -623,7 +758,8 @@ function StrategySelector({
                     <div className="font-sans">
                       <strong>CAGR</strong>
                       <br />
-                      연복리수익률입니다. 백테스트 기간의 누적 수익률을 연간 기준으로 환산한 값입니다.
+                      연복리수익률입니다. 백테스트 기간의 누적 수익률을 연간 기준으로 환산한
+                      값입니다.
                     </div>
                   }
                 />
@@ -639,12 +775,15 @@ function StrategySelector({
                     <div className="font-sans">
                       <strong>MDD</strong>
                       <br />
-                      최대 낙폭입니다. 고점 대비 최저 하락률을 의미하며 낮을수록 변동 리스크가 작습니다.
+                      최대 낙폭입니다. 고점 대비 최저 하락률을 의미하며 낮을수록 변동 리스크가
+                      작습니다.
                     </div>
                   }
                 />
               </div>
-              <div className="text-sm font-bold text-rose-600">{fmtKpiPct(current.mdd, { negative: true })}</div>
+              <div className="text-sm font-bold text-rose-600">
+                {fmtKpiPct(current.mdd, { negative: true })}
+              </div>
             </div>
             <div className="rounded-lg bg-zinc-50 p-2 text-center">
               <div className="text-[10px] text-zinc-400">승률</div>
@@ -726,7 +865,9 @@ function PreflightChecklist({
   return (
     <div className="rounded-xl border border-zinc-200 bg-white p-4">
       <div className="mb-3 flex items-center justify-between">
-        <div className="text-xs font-bold tracking-wider text-zinc-400 uppercase">Pre-flight 체크</div>
+        <div className="text-xs font-bold tracking-wider text-zinc-400 uppercase">
+          Pre-flight 체크
+        </div>
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -734,9 +875,15 @@ function PreflightChecklist({
             disabled={refreshButtonDisabled}
             className="rounded-md border border-zinc-300 px-2 py-0.5 text-[10px] font-bold text-zinc-600 transition hover:border-zinc-400 hover:text-zinc-800 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {isRefreshingCash ? '조회중...' : refreshCooldownMs > 0 ? `${cooldownSeconds}s` : '현금 새로고침'}
+            {isRefreshingCash
+              ? '조회중...'
+              : refreshCooldownMs > 0
+                ? `${cooldownSeconds}s`
+                : '현금 새로고침'}
           </button>
-          <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${allPassed ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
+          <span
+            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${allPassed ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}
+          >
             {passedCount}/{checklist.length}
           </span>
         </div>
@@ -792,7 +939,9 @@ function IntradayFeedbackPanel({
 
   return (
     <div className="rounded-xl border border-zinc-200 bg-white p-4">
-      <div className="mb-3 text-xs font-bold tracking-wider text-zinc-400 uppercase">장중 실행 안내</div>
+      <div className="mb-3 text-xs font-bold tracking-wider text-zinc-400 uppercase">
+        장중 실행 안내
+      </div>
       <div className="space-y-2 text-[11px]">
         <div className="rounded-lg bg-zinc-50 px-3 py-2">
           <div className="mb-1 text-zinc-400">현재 단계</div>
@@ -801,7 +950,10 @@ function IntradayFeedbackPanel({
         </div>
         <div className="rounded-lg bg-sky-50 px-3 py-2 text-zinc-700">
           <div className="mb-1 text-zinc-500">익일 주문 계산 방식</div>
-          <div>기준가 = 전일 종가 × (1 + 갭버퍼 1.0% + 수수료 {feeAssumption} + 슬리피지 {slippageAssumption})</div>
+          <div>
+            기준가 = 전일 종가 × (1 + 갭버퍼 1.0% + 수수료 {feeAssumption} + 슬리피지{' '}
+            {slippageAssumption})
+          </div>
           <div>종목별 예산 = 주문가능현금 ÷ 선정종목수</div>
           <div>주문수량 = floor(종목별 예산 ÷ 기준가)</div>
         </div>
@@ -812,7 +964,9 @@ function IntradayFeedbackPanel({
           </div>
           <div className="rounded-lg bg-zinc-50 px-3 py-2">
             <div className="text-zinc-400">장마감까지</div>
-            <div className="font-mono font-semibold text-zinc-800">{marketOpen ? untilCloseLabel : '-'}</div>
+            <div className="font-mono font-semibold text-zinc-800">
+              {marketOpen ? untilCloseLabel : '-'}
+            </div>
           </div>
           <div className="rounded-lg bg-zinc-50 px-3 py-2">
             <div className="text-zinc-400">익일 주문 예정</div>
@@ -896,14 +1050,20 @@ function ExecutionControls({
             <div className="absolute top-full right-0 z-20 mt-1 w-44 rounded-lg border border-zinc-200 bg-white py-1 shadow-lg">
               <button
                 type="button"
-                onClick={() => { onStop('MARKET'); setShowStopMenu(false); }}
+                onClick={() => {
+                  onStop('MARKET');
+                  setShowStopMenu(false);
+                }}
                 className="w-full px-3 py-2 text-left text-xs font-medium text-zinc-700 hover:bg-zinc-50"
               >
                 🔴 시장가 즉시 청산
               </button>
               <button
                 type="button"
-                onClick={() => { onStop('KEEP'); setShowStopMenu(false); }}
+                onClick={() => {
+                  onStop('KEEP');
+                  setShowStopMenu(false);
+                }}
                 className="w-full px-3 py-2 text-left text-xs font-medium text-zinc-700 hover:bg-zinc-50"
               >
                 🟡 보유 유지 중지
@@ -935,9 +1095,16 @@ function SessionStatusPanel({
   nextRebalanceAt: string | null;
   lastError: string | null;
 }) {
-  const statusConfig: Record<SessionStatus, { label: string; color: string; icon: React.ReactNode }> = {
+  const statusConfig: Record<
+    SessionStatus,
+    { label: string; color: string; icon: React.ReactNode }
+  > = {
     IDLE: { label: '대기', color: 'bg-zinc-100 text-zinc-600', icon: <CircleDot size={14} /> },
-    RUNNING: { label: '운용 중', color: 'bg-emerald-100 text-emerald-700', icon: <Radio size={14} className="animate-pulse" /> },
+    RUNNING: {
+      label: '운용 중',
+      color: 'bg-emerald-100 text-emerald-700',
+      icon: <Radio size={14} className="animate-pulse" />,
+    },
     PAUSED: { label: '일시정지', color: 'bg-amber-100 text-amber-700', icon: <Pause size={14} /> },
     STOPPED: { label: '중지됨', color: 'bg-zinc-200 text-zinc-600', icon: <Ban size={14} /> },
   };
@@ -947,7 +1114,9 @@ function SessionStatusPanel({
     <div className="rounded-xl border border-zinc-200 bg-white p-4">
       <div className="mb-3 flex items-center justify-between">
         <div className="text-xs font-bold tracking-wider text-zinc-400 uppercase">세션 상태</div>
-        <span className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold ${cfg.color}`}>
+        <span
+          className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold ${cfg.color}`}
+        >
           {cfg.icon} {cfg.label}
         </span>
       </div>
@@ -966,7 +1135,11 @@ function SessionStatusPanel({
         </div>
         <div className="rounded-lg bg-zinc-50 px-3 py-2">
           <div className="text-zinc-400">최근 오류</div>
-          <div className={`font-semibold truncate ${lastError ? 'text-rose-600' : 'text-zinc-800'}`}>{lastError ?? '-'}</div>
+          <div
+            className={`truncate font-semibold ${lastError ? 'text-rose-600' : 'text-zinc-800'}`}
+          >
+            {lastError ?? '-'}
+          </div>
         </div>
       </div>
     </div>
@@ -983,7 +1156,10 @@ function PositionsPanel({
   isLoading: boolean;
   errorMessage: string | null;
 }) {
-  const totalValue = positions.reduce((sum, position) => sum + position.currentPrice * position.qty, 0);
+  const totalValue = positions.reduce(
+    (sum, position) => sum + position.currentPrice * position.qty,
+    0,
+  );
   const totalPnl = positions.reduce((sum, position) => sum + position.pnl, 0);
 
   const sectorMap = new Map<string, number>();
@@ -1002,9 +1178,14 @@ function PositionsPanel({
           <span className="text-xs font-bold tracking-wider text-zinc-500 uppercase">포지션</span>
         </div>
         <div className="flex items-center gap-3 text-[11px]">
-          <span className="text-zinc-400">평가금액 <span className="font-bold text-zinc-800">{fmt(totalValue)}원</span></span>
-          <span className={`font-bold ${totalPnl >= 0 ? 'text-[var(--color-positive)]' : 'text-[var(--color-negative)]'}`}>
-            {totalPnl >= 0 ? '+' : ''}{fmt(totalPnl)}원
+          <span className="text-zinc-400">
+            평가금액 <span className="font-bold text-zinc-800">{fmt(totalValue)}원</span>
+          </span>
+          <span
+            className={`font-bold ${totalPnl >= 0 ? 'text-[var(--color-positive)]' : 'text-[var(--color-negative)]'}`}
+          >
+            {totalPnl >= 0 ? '+' : ''}
+            {fmt(totalPnl)}원
           </span>
         </div>
       </div>
@@ -1046,52 +1227,78 @@ function PositionsPanel({
                 </td>
               </tr>
             )}
-            {!isLoading && positions.map((pos) => (
-              <tr key={pos.symbol} className="border-b border-zinc-50 transition hover:bg-zinc-50/50">
-                <td className="px-4 py-2.5">
-                  <div className="font-semibold text-zinc-800">{pos.name}</div>
-                  <div className="text-[10px] text-zinc-400">
-                    {pos.symbol}
-                    {pos.sector ? ` · ${pos.sector}` : ''}
-                  </div>
-                </td>
-                <td className="px-3 py-2.5 text-right font-medium text-zinc-700">{fmt(pos.qty)}</td>
-                <td className="px-3 py-2.5 text-right text-zinc-600">{fmt(Math.floor(pos.avgPrice))}</td>
-                <td className="px-3 py-2.5 text-right font-medium text-zinc-800">{fmt(pos.currentPrice)}</td>
-                <td className={`px-3 py-2.5 text-right font-bold ${pos.pnl >= 0 ? 'text-[var(--color-positive)]' : 'text-[var(--color-negative)]'}`}>
-                  {pos.pnl >= 0 ? '+' : ''}{fmt(pos.pnl)}
-                </td>
-                <td className={`px-3 py-2.5 text-right font-bold ${pos.pnlRate >= 0 ? 'text-[var(--color-positive)]' : 'text-[var(--color-negative)]'}`}>
-                  {fmtPct(pos.pnlRate)}
-                </td>
-                <td className="px-4 py-2.5 text-right">
-                  <div className="flex items-center justify-end gap-1.5">
-                    <div className="h-1.5 w-16 overflow-hidden rounded-full bg-zinc-100">
-                      <div
-                        className="h-full rounded-full bg-[var(--color-oatmeal-brown)]"
-                        style={{ width: `${Math.max(0, Math.min(100, pos.weight))}%` }}
-                      />
+            {!isLoading &&
+              positions.map((pos) => (
+                <tr
+                  key={pos.symbol}
+                  className="border-b border-zinc-50 transition hover:bg-zinc-50/50"
+                >
+                  <td className="px-4 py-2.5">
+                    <div className="font-semibold text-zinc-800">{pos.name}</div>
+                    <div className="text-[10px] text-zinc-400">
+                      {pos.symbol}
+                      {pos.sector ? ` · ${pos.sector}` : ''}
                     </div>
-                    <span className="w-10 text-right text-zinc-600">{pos.weight.toFixed(1)}%</span>
-                  </div>
-                </td>
-              </tr>
-            ))}
+                  </td>
+                  <td className="px-3 py-2.5 text-right font-medium text-zinc-700">
+                    {fmt(pos.qty)}
+                  </td>
+                  <td className="px-3 py-2.5 text-right text-zinc-600">
+                    {fmt(Math.floor(pos.avgPrice))}
+                  </td>
+                  <td className="px-3 py-2.5 text-right font-medium text-zinc-800">
+                    {fmt(pos.currentPrice)}
+                  </td>
+                  <td
+                    className={`px-3 py-2.5 text-right font-bold ${pos.pnl >= 0 ? 'text-[var(--color-positive)]' : 'text-[var(--color-negative)]'}`}
+                  >
+                    {pos.pnl >= 0 ? '+' : ''}
+                    {fmt(pos.pnl)}
+                  </td>
+                  <td
+                    className={`px-3 py-2.5 text-right font-bold ${pos.pnlRate >= 0 ? 'text-[var(--color-positive)]' : 'text-[var(--color-negative)]'}`}
+                  >
+                    {fmtPct(pos.pnlRate)}
+                  </td>
+                  <td className="px-4 py-2.5 text-right">
+                    <div className="flex items-center justify-end gap-1.5">
+                      <div className="h-1.5 w-16 overflow-hidden rounded-full bg-zinc-100">
+                        <div
+                          className="h-full rounded-full bg-[var(--color-oatmeal-brown)]"
+                          style={{ width: `${Math.max(0, Math.min(100, pos.weight))}%` }}
+                        />
+                      </div>
+                      <span className="w-10 text-right text-zinc-600">
+                        {pos.weight.toFixed(1)}%
+                      </span>
+                    </div>
+                  </td>
+                </tr>
+              ))}
           </tbody>
         </table>
       </div>
 
       {sectorMap.size > 0 && (
         <div className="border-t border-zinc-100 px-5 py-3">
-          <div className="mb-2 text-[10px] font-bold tracking-wider text-zinc-400 uppercase">섹터 비중</div>
+          <div className="mb-2 text-[10px] font-bold tracking-wider text-zinc-400 uppercase">
+            섹터 비중
+          </div>
           <div className="flex flex-wrap gap-2">
-            {[...sectorMap.entries()].sort((a, b) => b[1] - a[1]).map(([sector, weight]) => (
-              <div key={sector} className="flex items-center gap-1.5 rounded-full border border-zinc-200 px-2.5 py-1 text-[10px]">
-                <span className="font-medium text-zinc-500">{sector}</span>
-                <span className={`font-bold ${weight > 30 ? 'text-rose-600' : 'text-zinc-700'}`}>{weight.toFixed(1)}%</span>
-                {weight > 30 && <AlertTriangle size={10} className="text-rose-500" />}
-              </div>
-            ))}
+            {[...sectorMap.entries()]
+              .sort((a, b) => b[1] - a[1])
+              .map(([sector, weight]) => (
+                <div
+                  key={sector}
+                  className="flex items-center gap-1.5 rounded-full border border-zinc-200 px-2.5 py-1 text-[10px]"
+                >
+                  <span className="font-medium text-zinc-500">{sector}</span>
+                  <span className={`font-bold ${weight > 30 ? 'text-rose-600' : 'text-zinc-700'}`}>
+                    {weight.toFixed(1)}%
+                  </span>
+                  {weight > 30 && <AlertTriangle size={10} className="text-rose-500" />}
+                </div>
+              ))}
           </div>
         </div>
       )}
@@ -1129,14 +1336,14 @@ function OrdersPanel({
 }) {
   const isPaused = sessionStatus === 'PAUSED';
   const statusStyle: Record<string, string> = {
-    '주문예정': 'bg-violet-100 text-violet-700',
-    '주문요청': 'bg-zinc-100 text-zinc-600',
-    '접수': 'bg-sky-100 text-sky-700',
-    '일시정지': 'bg-amber-100 text-amber-700',
-    '부분체결': 'bg-amber-100 text-amber-700',
-    '체결완료': 'bg-emerald-100 text-emerald-700',
-    '취소': 'bg-zinc-200 text-zinc-500',
-    '거부': 'bg-rose-100 text-rose-700',
+    주문예정: 'bg-violet-100 text-violet-700',
+    주문요청: 'bg-zinc-100 text-zinc-600',
+    접수: 'bg-sky-100 text-sky-700',
+    일시정지: 'bg-amber-100 text-amber-700',
+    부분체결: 'bg-amber-100 text-amber-700',
+    체결완료: 'bg-emerald-100 text-emerald-700',
+    취소: 'bg-zinc-200 text-zinc-500',
+    거부: 'bg-rose-100 text-rose-700',
   };
 
   return (
@@ -1144,7 +1351,9 @@ function OrdersPanel({
       <div className="flex items-center justify-between gap-3 border-b border-zinc-100 px-5 py-3">
         <div className="flex items-center gap-2">
           <FileText size={14} className="text-zinc-400" />
-          <span className="text-xs font-bold tracking-wider text-zinc-500 uppercase">주문 / 체결</span>
+          <span className="text-xs font-bold tracking-wider text-zinc-500 uppercase">
+            주문 / 체결
+          </span>
         </div>
         {executeNowEligibleCount > 0 && (
           <button
@@ -1156,14 +1365,14 @@ function OrdersPanel({
             {isPaused
               ? '일시정지 중'
               : isExecuteNowAllSubmitting
-              ? '일괄 요청중'
-              : `주문예정 전체 시장가 매수 (${executeNowEligibleCount})`}
+                ? '일괄 요청중'
+                : `주문예정 전체 시장가 매수 (${executeNowEligibleCount})`}
           </button>
         )}
       </div>
 
       <div className="overflow-x-auto">
-        <table className="min-w-[1120px] w-full table-fixed text-[11px]">
+        <table className="w-full min-w-[1120px] table-fixed text-[11px]">
           <colgroup>
             <col className="w-[96px]" />
             <col className="w-[130px]" />
@@ -1215,87 +1424,106 @@ function OrdersPanel({
                 </td>
               </tr>
             )}
-            {!isLoading && !errorMessage && orders.map((order) => (
-              <tr key={order.id} className="border-b border-zinc-50 transition hover:bg-zinc-50/50">
-                {(() => {
-                  const shouldShowPausedStatus = isPaused
-                    && (order.status === '주문예정' || order.status === '주문요청' || order.status === '접수');
-                  const displayStatus = shouldShowPausedStatus ? '일시정지' : order.status;
-                  const displayReason = shouldShowPausedStatus
-                    ? '세션 일시정지 (재개 시 주문 진행)'
-                    : (order.reason ?? '-');
-                  return (
-                    <>
-                <td className="px-4 py-2 font-mono text-zinc-500">{order.time}</td>
-                <td className="px-3 py-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void onMoveToMarketData(order);
-                    }}
-                    className="font-semibold text-zinc-800 underline-offset-2 transition hover:text-[var(--color-oatmeal-brown)] hover:underline"
-                    title="시장데이터로 이동"
-                  >
-                    {order.name}
-                  </button>
-                </td>
-                <td className="px-3 py-2 text-center">
-                  <span className={`inline-flex items-center gap-0.5 font-bold ${order.side === 'BUY' ? 'text-[var(--color-positive)]' : 'text-[var(--color-negative)]'}`}>
-                    {order.side === 'BUY' ? <ArrowUpRight size={11} /> : <ArrowDownRight size={11} />}
-                    {order.side === 'BUY' ? '매수' : '매도'}
-                  </span>
-                </td>
-                <td className="px-3 py-2 text-right text-zinc-700">{order.qty}</td>
-                <td className="px-3 py-2 text-right font-medium text-zinc-800">{order.filledQty}</td>
-                <td className="px-3 py-2 text-right text-zinc-600">{order.price != null ? fmt(order.price) : '-'}</td>
-                {order.status === '주문예정' ? (
-                  <OrderRealtimeQuoteCells symbolCode={order.symbol} />
-                ) : (
-                  <>
-                    <td className="px-3 py-2 text-right font-mono text-zinc-400">-</td>
-                    <td className="px-3 py-2 text-right font-mono text-zinc-400">-</td>
-                  </>
-                )}
-                <td className="px-3 py-2 text-center">
-                  <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold whitespace-nowrap ${statusStyle[displayStatus] ?? ''}`}>
-                    {displayStatus}
-                  </span>
-                </td>
-                <td className="px-4 py-2 text-zinc-500">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span
-                      className="min-w-0 flex-1 truncate"
-                      title={displayReason}
-                    >
-                      {displayReason}
-                    </span>
-                    {order.canRetry && (
-                      <button
-                        type="button"
-                        onClick={() => onRetry(order.orderId)}
-                        disabled={retryingOrderId === order.orderId}
-                        className="shrink-0 rounded border border-zinc-300 px-2 py-0.5 text-[10px] font-semibold text-zinc-600 transition hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        {retryingOrderId === order.orderId ? '재시도중' : '재시도'}
-                      </button>
-                    )}
-                    {order.canExecuteNow && !isPaused && (
-                      <button
-                        type="button"
-                        onClick={() => onExecuteNow(order.orderId)}
-                        disabled={executingNowOrderId === order.orderId}
-                        className="shrink-0 rounded border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        {executingNowOrderId === order.orderId ? '요청중' : '지금 시장가 매수'}
-                      </button>
-                    )}
-                  </div>
-                </td>
-                    </>
-                  );
-                })()}
-              </tr>
-            ))}
+            {!isLoading &&
+              !errorMessage &&
+              orders.map((order) => (
+                <tr
+                  key={order.id}
+                  className="border-b border-zinc-50 transition hover:bg-zinc-50/50"
+                >
+                  {(() => {
+                    const shouldShowPausedStatus =
+                      isPaused &&
+                      (order.status === '주문예정' ||
+                        order.status === '주문요청' ||
+                        order.status === '접수');
+                    const displayStatus = shouldShowPausedStatus ? '일시정지' : order.status;
+                    const displayReason = shouldShowPausedStatus
+                      ? '세션 일시정지 (재개 시 주문 진행)'
+                      : (order.reason ?? '-');
+                    return (
+                      <>
+                        <td className="px-4 py-2 font-mono text-zinc-500">{order.time}</td>
+                        <td className="px-3 py-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void onMoveToMarketData(order);
+                            }}
+                            className="font-semibold text-zinc-800 underline-offset-2 transition hover:text-[var(--color-oatmeal-brown)] hover:underline"
+                            title="시장데이터로 이동"
+                          >
+                            {order.name}
+                          </button>
+                        </td>
+                        <td className="px-3 py-2 text-center">
+                          <span
+                            className={`inline-flex items-center gap-0.5 font-bold ${order.side === 'BUY' ? 'text-[var(--color-positive)]' : 'text-[var(--color-negative)]'}`}
+                          >
+                            {order.side === 'BUY' ? (
+                              <ArrowUpRight size={11} />
+                            ) : (
+                              <ArrowDownRight size={11} />
+                            )}
+                            {order.side === 'BUY' ? '매수' : '매도'}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2 text-right text-zinc-700">{order.qty}</td>
+                        <td className="px-3 py-2 text-right font-medium text-zinc-800">
+                          {order.filledQty}
+                        </td>
+                        <td className="px-3 py-2 text-right text-zinc-600">
+                          {order.price != null ? fmt(order.price) : '-'}
+                        </td>
+                        {order.status === '주문예정' ? (
+                          <OrderRealtimeQuoteCells symbolCode={order.symbol} />
+                        ) : (
+                          <>
+                            <td className="px-3 py-2 text-right font-mono text-zinc-400">-</td>
+                            <td className="px-3 py-2 text-right font-mono text-zinc-400">-</td>
+                          </>
+                        )}
+                        <td className="px-3 py-2 text-center">
+                          <span
+                            className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold whitespace-nowrap ${statusStyle[displayStatus] ?? ''}`}
+                          >
+                            {displayStatus}
+                          </span>
+                        </td>
+                        <td className="px-4 py-2 text-zinc-500">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span className="min-w-0 flex-1 truncate" title={displayReason}>
+                              {displayReason}
+                            </span>
+                            {order.canRetry && (
+                              <button
+                                type="button"
+                                onClick={() => onRetry(order.orderId)}
+                                disabled={retryingOrderId === order.orderId}
+                                className="shrink-0 rounded border border-zinc-300 px-2 py-0.5 text-[10px] font-semibold text-zinc-600 transition hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+                                {retryingOrderId === order.orderId ? '재시도중' : '재시도'}
+                              </button>
+                            )}
+                            {order.canExecuteNow && !isPaused && (
+                              <button
+                                type="button"
+                                onClick={() => onExecuteNow(order.orderId)}
+                                disabled={executingNowOrderId === order.orderId}
+                                className="shrink-0 rounded border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+                                {executingNowOrderId === order.orderId
+                                  ? '요청중'
+                                  : '지금 시장가 매수'}
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </>
+                    );
+                  })()}
+                </tr>
+              ))}
           </tbody>
         </table>
       </div>
@@ -1309,7 +1537,9 @@ function AuditTrailPanel({ entries }: { entries: AuditEntry[] }) {
     <div className="rounded-xl border border-zinc-200 bg-white">
       <div className="flex items-center gap-2 border-b border-zinc-100 px-5 py-3">
         <History size={14} className="text-zinc-400" />
-        <span className="text-xs font-bold tracking-wider text-zinc-500 uppercase">이벤트 / 감사 로그</span>
+        <span className="text-xs font-bold tracking-wider text-zinc-500 uppercase">
+          이벤트 / 감사 로그
+        </span>
       </div>
       <div className="max-h-[200px] overflow-y-auto">
         <table className="w-full text-[11px]">
@@ -1331,15 +1561,22 @@ function AuditTrailPanel({ entries }: { entries: AuditEntry[] }) {
             )}
             {entries.map((entry) => (
               <tr key={entry.id} className="border-b border-zinc-50 last:border-b-0">
-                <td className="px-4 py-2 font-mono text-zinc-500 whitespace-nowrap">{entry.timeLabel}</td>
+                <td className="px-4 py-2 font-mono whitespace-nowrap text-zinc-500">
+                  {entry.timeLabel}
+                </td>
                 <td className="px-3 py-2 text-zinc-600">{entry.user}</td>
                 <td className="px-3 py-2">
-                  <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                    entry.action === '킬스위치' ? 'bg-rose-100 text-rose-700' :
-                    entry.action.includes('시작') ? 'bg-emerald-100 text-emerald-700' :
-                    entry.action.includes('중지') ? 'bg-zinc-200 text-zinc-600' :
-                    'bg-sky-100 text-sky-700'
-                  }`}>
+                  <span
+                    className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                      entry.action === '킬스위치'
+                        ? 'bg-rose-100 text-rose-700'
+                        : entry.action.includes('시작')
+                          ? 'bg-emerald-100 text-emerald-700'
+                          : entry.action.includes('중지')
+                            ? 'bg-zinc-200 text-zinc-600'
+                            : 'bg-sky-100 text-sky-700'
+                    }`}
+                  >
                     {entry.action}
                   </span>
                 </td>
@@ -1353,22 +1590,74 @@ function AuditTrailPanel({ entries }: { entries: AuditEntry[] }) {
   );
 }
 
-// ── 킬스위치 확인 모달 ───────────────────────────────────────────
-function KillSwitchModal({ onConfirm, onCancel }: { onConfirm: () => void; onCancel: () => void }) {
+// ── 액션 확인 모달 ───────────────────────────────────────────
+type ActionModalType = 'START' | 'PAUSE' | 'RESUME' | 'STOP';
+
+function ActionConfirmModal({
+  type,
+  onConfirm,
+  onCancel,
+}: {
+  type: ActionModalType;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const config = {
+    START: {
+      title: '전략 실행',
+      message: '전략을 실행하시겠습니까?',
+      detail: '자동매매가 시작됩니다.',
+      confirmLabel: '실행 시작',
+      color: 'bg-emerald-600 hover:bg-emerald-700',
+      icon: <Play size={22} className="text-emerald-600" />,
+      bg: 'bg-emerald-50 text-emerald-700',
+    },
+    PAUSE: {
+      title: '전략 일시정지',
+      message: '전략을 일시정지 하시겠습니까?',
+      detail: '모든 자동매매가 일시정지 됩니다.',
+      confirmLabel: '일시정지 실행',
+      color: 'bg-amber-500 hover:bg-amber-600',
+      icon: <Pause size={22} className="text-amber-600" />,
+      bg: 'bg-amber-50 text-amber-700',
+    },
+    RESUME: {
+      title: '전략 재개',
+      message: '전략을 재게하시겠습니까?',
+      detail: '모든 자동매매가 재개됩니다.',
+      confirmLabel: '재개 실행',
+      color: 'bg-sky-600 hover:bg-sky-700',
+      icon: <RotateCcw size={22} className="text-sky-600" />,
+      bg: 'bg-sky-50 text-sky-700',
+    },
+    STOP: {
+      title: '전략 중지',
+      message: '전략을 중지하시겠습니까?',
+      detail:
+        '더 이상 매수하지 않으며 매도 로직만 실행됩니다. 모든 종목을 매도하면 로직이 종료됩니다.',
+      confirmLabel: '중지 실행',
+      color: 'bg-zinc-700 hover:bg-zinc-800',
+      icon: <Square size={22} className="text-zinc-600" />,
+      bg: 'bg-zinc-50 text-zinc-700',
+    },
+  }[type];
+
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50">
-      <div className="w-[400px] rounded-2xl bg-white p-6 shadow-2xl">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4">
+      <div className="animate-in fade-in zoom-in-95 w-full max-w-[400px] rounded-2xl bg-white p-6 shadow-2xl duration-200">
         <div className="mb-4 flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-rose-100">
-            <ShieldAlert size={22} className="text-rose-600" />
+          <div
+            className={`flex h-10 w-10 items-center justify-center rounded-full ${config.bg.split(' ')[0]}`}
+          >
+            {config.icon}
           </div>
           <div>
-            <div className="text-base font-bold text-zinc-900">긴급 킬스위치</div>
-            <div className="text-xs text-zinc-500">모든 포지션을 시장가로 즉시 청산합니다</div>
+            <div className="text-base font-bold text-zinc-900">{config.title}</div>
+            <div className="text-xs text-zinc-500">{config.message}</div>
           </div>
         </div>
-        <div className="mb-4 rounded-lg bg-rose-50 px-4 py-3 text-xs text-rose-700">
-          ⚠️ 이 작업은 되돌릴 수 없습니다. 현재 보유 중인 모든 종목이 시장가로 매도됩니다. 장외 시간에는 즉시 체결되지 않을 수 있습니다.
+        <div className={`mb-4 rounded-lg px-4 py-3 text-xs font-medium ${config.bg}`}>
+          {config.detail}
         </div>
         <div className="flex justify-end gap-2">
           <button
@@ -1381,7 +1670,46 @@ function KillSwitchModal({ onConfirm, onCancel }: { onConfirm: () => void; onCan
           <button
             type="button"
             onClick={onConfirm}
-            className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-bold text-white hover:bg-rose-700"
+            className={`rounded-lg px-4 py-2 text-sm font-bold text-white transition-colors ${config.color}`}
+          >
+            {config.confirmLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── 킬스위치 확인 모달 ───────────────────────────────────────────
+function KillSwitchModal({ onConfirm, onCancel }: { onConfirm: () => void; onCancel: () => void }) {
+  return (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4">
+      <div className="animate-in fade-in zoom-in-95 w-full max-w-[400px] rounded-2xl bg-white p-6 shadow-2xl duration-200">
+        <div className="mb-4 flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-rose-100">
+            <ShieldAlert size={22} className="text-rose-600" />
+          </div>
+          <div>
+            <div className="text-base font-bold text-zinc-900">긴급 킬스위치</div>
+            <div className="text-xs text-zinc-500">모든 포지션을 시장가로 즉시 청산합니다</div>
+          </div>
+        </div>
+        <div className="mb-4 rounded-lg bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">
+          ⚠️ 이 작업은 되돌릴 수 없습니다. 현재 보유 중인 모든 종목이 시장가로 매도됩니다. 장외
+          시간에는 즉시 체결되지 않을 수 있습니다.
+        </div>
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onCancel}
+            className="rounded-lg border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50"
+          >
+            취소
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-bold text-white shadow-sm transition-colors hover:bg-rose-700"
           >
             전체 청산 실행
           </button>
@@ -1424,6 +1752,7 @@ export default function BrokerPage() {
   const [executeNowAllSubmitting, setExecuteNowAllSubmitting] = useState(false);
   const [controlSubmitting, setControlSubmitting] = useState(false);
   const [controlError, setControlError] = useState<string | null>(null);
+  const [activeConfirmModal, setActiveConfirmModal] = useState<ActionModalType | null>(null);
   const [isBalanceRefreshing, setIsBalanceRefreshing] = useState(false);
   const [nextBalanceRefreshAt, setNextBalanceRefreshAt] = useState(0);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -1457,10 +1786,16 @@ export default function BrokerPage() {
   useEffect(() => {
     let mounted = true;
     const initialize = async () => {
-      try { await initConnections(); } finally { if (mounted) setIsInitializing(false); }
+      try {
+        await initConnections();
+      } finally {
+        if (mounted) setIsInitializing(false);
+      }
     };
     void initialize();
-    return () => { mounted = false; };
+    return () => {
+      mounted = false;
+    };
   }, [initConnections]);
 
   useEffect(() => {
@@ -1490,17 +1825,18 @@ export default function BrokerPage() {
         const feeAssumption = workspace?.backtestDefaults?.fee?.trim() || '-';
 
         const mapped: StrategyTrust[] = drafts.map((draft, index) => {
-          const latest = typeof draft.id === 'number' ? latestByStrategyId.get(draft.id) : undefined;
+          const latest =
+            typeof draft.id === 'number' ? latestByStrategyId.get(draft.id) : undefined;
           const enabledRules = Object.values(draft.rulesBySection ?? {}).reduce(
             (acc, sectionRules) => acc + sectionRules.filter((rule) => rule.enabled).length,
             0,
           );
           const rebalanceCycle =
-            workspaceRebalanceCycle
-            ?? extractRebalanceCycleFromText(draft.description);
-          const scopeLabel = draft.scope.targetMode === 'symbols'
-            ? '종목 지정'
-            : `유니버스(${formatUniverseMarketSummary(draft.scope.universeMarkets)})`;
+            workspaceRebalanceCycle ?? extractRebalanceCycleFromText(draft.description);
+          const scopeLabel =
+            draft.scope.targetMode === 'symbols'
+              ? '종목 지정'
+              : `유니버스(${formatUniverseMarketSummary(draft.scope.universeMarkets)})`;
           const priorityCode = draft.buyPriority.primaryCode;
           const priorityLabel = priorityCode
             ? (priorityLabelByCode.get(priorityCode) ?? priorityCode)
@@ -1656,7 +1992,8 @@ export default function BrokerPage() {
         const sessions = await getActiveSessions();
         if (!active) return;
 
-        const sessionInMode = sessions.find((session) => session.tradingMode === currentMode) ?? null;
+        const sessionInMode =
+          sessions.find((session) => session.tradingMode === currentMode) ?? null;
         applySessionState(sessionInMode);
       } catch (error) {
         if (!active) return;
@@ -1744,9 +2081,9 @@ export default function BrokerPage() {
       return;
     }
     if (
-      (sessionStatus === 'RUNNING' || sessionStatus === 'PAUSED')
-      && activeSession
-      && activeSession.strategyId === strategyId
+      (sessionStatus === 'RUNNING' || sessionStatus === 'PAUSED') &&
+      activeSession &&
+      activeSession.strategyId === strategyId
     ) {
       setControlError('이미 적용된 전략입니다. 전략을 변경한 뒤 적용해주세요.');
       return;
@@ -1779,7 +2116,9 @@ export default function BrokerPage() {
     } catch (error) {
       console.error('[BrokerPage] 자동매매 일시정지 실패:', error);
       const apiError = error as { response?: { data?: { error?: { message?: string } } } };
-      setControlError(apiError?.response?.data?.error?.message ?? '자동매매 일시정지에 실패했습니다.');
+      setControlError(
+        apiError?.response?.data?.error?.message ?? '자동매매 일시정지에 실패했습니다.',
+      );
     } finally {
       setControlSubmitting(false);
     }
@@ -1879,7 +2218,9 @@ export default function BrokerPage() {
       const normalizedCodeWithoutPrefix = normalizedCode.replace(/^A/i, '');
       const exact = response.content.find((item) => {
         const itemCodeWithoutPrefix = item.code.replace(/^A/i, '');
-        return item.code === normalizedCode || itemCodeWithoutPrefix === normalizedCodeWithoutPrefix;
+        return (
+          item.code === normalizedCode || itemCodeWithoutPrefix === normalizedCodeWithoutPrefix
+        );
       });
 
       if (exact?.id && exact.id > 0) {
@@ -1907,25 +2248,34 @@ export default function BrokerPage() {
   };
 
   const positionRows: PositionRow[] = toPositionRowsFromHoldings(holdings);
-  const selectedStrategyName = strategies.find((strategy) => strategy.id === selectedStrategy)?.name ?? null;
-  const selectedStrategyInfo = strategies.find((strategy) => strategy.id === selectedStrategy) ?? null;
-  const effectiveRebalanceCycle = selectedStrategyInfo?.rebalanceCycle ?? strategies[0]?.rebalanceCycle ?? null;
+  const selectedStrategyName =
+    strategies.find((strategy) => strategy.id === selectedStrategy)?.name ?? null;
+  const selectedStrategyInfo =
+    strategies.find((strategy) => strategy.id === selectedStrategy) ?? null;
+  const effectiveRebalanceCycle =
+    selectedStrategyInfo?.rebalanceCycle ?? strategies[0]?.rebalanceCycle ?? null;
   const effectiveRebalanceCycleLabel = effectiveRebalanceCycle
     ? (BROKER_REBALANCE_LABELS[effectiveRebalanceCycle] ?? effectiveRebalanceCycle)
-    : (strategies.length > 0 ? '전략 설정 확인 필요' : '전략 없음');
+    : strategies.length > 0
+      ? '전략 설정 확인 필요'
+      : '전략 없음';
   const selectedStrategyId = Number(selectedStrategy);
   const canApplyStrategy = Boolean(
-    activeSession
-    && Number.isFinite(selectedStrategyId)
-    && selectedStrategyId > 0
-    && activeSession.strategyId !== selectedStrategyId,
+    activeSession &&
+    Number.isFinite(selectedStrategyId) &&
+    selectedStrategyId > 0 &&
+    activeSession.strategyId !== selectedStrategyId,
   );
   const scopedOrderActivities = activeSession
     ? orderActivities.filter((order) => order.sessionId === activeSession.sessionId)
     : orderActivities;
 
-  const nextDayScheduledOrders = scopedOrderActivities.filter((order) => isFutureScheduledBatchOrder(order));
-  const nextDayOpeningBuyOrders = scopedOrderActivities.filter((order) => isExecuteNowOpeningBuyOrder(order));
+  const nextDayScheduledOrders = scopedOrderActivities.filter((order) =>
+    isFutureScheduledBatchOrder(order),
+  );
+  const nextDayOpeningBuyOrders = scopedOrderActivities.filter((order) =>
+    isExecuteNowOpeningBuyOrder(order),
+  );
   const executeNowEligibleCount = nextDayOpeningBuyOrders.length;
   const nextDayOrderCount = nextDayScheduledOrders.length;
 
@@ -1938,7 +2288,9 @@ export default function BrokerPage() {
 
   const lastRebalanceAt = (() => {
     const rebalanceTimeCandidates = scopedOrderActivities
-      .filter((order) => order.orderType === 'REBALANCE_BUY' || order.orderType === 'REBALANCE_SELL')
+      .filter(
+        (order) => order.orderType === 'REBALANCE_BUY' || order.orderType === 'REBALANCE_SELL',
+      )
       .map((order) => order.filledAt ?? order.sentAt ?? order.queuedAt ?? order.requestedAt)
       .filter((value): value is string => Boolean(value));
 
@@ -2007,12 +2359,14 @@ export default function BrokerPage() {
   ].filter(Boolean).length;
 
   const preflightSummary = `${preflightPassedCount}/4 통과 · ${hasOrderableCash ? `${fmt(Math.floor(orderableCashNumber))}원` : '현금 조회 필요'}`;
-  const marketStatusSummary = currentConnection.marketStatus?.trim() || (currentConnection.marketOpen ? '개장 중' : '휴장');
+  const marketStatusSummary =
+    currentConnection.marketStatus?.trim() || (currentConnection.marketOpen ? '개장 중' : '휴장');
   const intradaySummary = `${marketStatusSummary} · 익일 주문 ${nextDayOrderCount}건`;
   const sessionSummary = `${sessionStatusSummaryLabel[sessionStatus]} · ${lastError ? '오류 있음' : '오류 없음'}`;
 
   const auditEntries: AuditEntry[] = (() => {
-    const userLabel = authUser?.nickname?.trim() || (authUser?.id ? `user#${authUser.id}` : '현재 사용자');
+    const userLabel =
+      authUser?.nickname?.trim() || (authUser?.id ? `user#${authUser.id}` : '현재 사용자');
     const actionLabelMap: Record<TradingAuditLog['action'], string> = {
       START: '세션 시작',
       STOP: '세션 중지',
@@ -2043,8 +2397,19 @@ export default function BrokerPage() {
   // ── API 미연결 → 기존 API 키 등록 UI
   if (isInitializing) {
     return (
-      <div className="flex flex-col bg-[#f8f6f0]" style={{ height: 'calc(100vh - 3.5rem)' }}>
-        <TopStatusBar isConnected={false} connection={currentConnection} />
+      <div className="flex flex-col bg-[#faf9f5]" style={{ height: 'calc(100vh - 3.5rem)' }}>
+        <TopStatusBar
+          isConnected={false}
+          connection={currentConnection}
+          status="IDLE"
+          hasStrategy={false}
+          canApplyStrategy={false}
+          isSubmitting={false}
+          onStart={() => {}}
+          onPause={() => {}}
+          onResume={() => {}}
+          onStop={() => {}}
+        />
         <main className="flex flex-1 items-center justify-center">
           <div className="flex items-center gap-3 text-zinc-500">
             <Loader2 size={20} className="animate-spin" />
@@ -2057,10 +2422,21 @@ export default function BrokerPage() {
 
   if (!isCurrentModeConnected) {
     return (
-      <div className="flex flex-col bg-[#f8f6f0]" style={{ height: 'calc(100vh - 3.5rem)' }}>
-        <TopStatusBar isConnected={false} connection={currentConnection} />
-        <main className="flex flex-1 gap-6 overflow-y-auto px-8 pb-8 pt-6">
-          <section className="flex-1 animate-fade-in">
+      <div className="flex flex-col bg-[#faf9f5]" style={{ height: 'calc(100vh - 3.5rem)' }}>
+        <TopStatusBar
+          isConnected={false}
+          connection={currentConnection}
+          status="IDLE"
+          hasStrategy={false}
+          canApplyStrategy={false}
+          isSubmitting={false}
+          onStart={() => {}}
+          onPause={() => {}}
+          onResume={() => {}}
+          onStop={() => {}}
+        />
+        <main className="flex flex-1 gap-6 overflow-y-auto px-8 pt-6 pb-8">
+          <section className="animate-fade-in flex-1">
             {investmentMode === 'paper' ? <PaperTradingForm /> : <LiveTradingForm />}
           </section>
           <aside className="flex w-80 flex-shrink-0 flex-col gap-6">
@@ -2076,12 +2452,21 @@ export default function BrokerPage() {
 
   // ── API 연결됨 → 트레이딩 대시보드
   return (
-    <div className="flex flex-col bg-[#f8f6f0]" style={{ height: 'calc(100vh - 3.5rem)' }}>
+    <div className="flex flex-col bg-[#faf9f5]" style={{ height: 'calc(100vh - 3.5rem)' }}>
       {/* ① 상단 고정 바 */}
       <TopStatusBar
         isConnected={true}
         connection={currentConnection}
         onKillSwitch={() => setShowKillSwitch(true)}
+        // 실행 제어 props 전달 (확인 모달 트리거로 연결)
+        status={sessionStatus}
+        hasStrategy={Boolean(selectedStrategy)}
+        canApplyStrategy={canApplyStrategy}
+        isSubmitting={controlSubmitting}
+        onStart={() => setActiveConfirmModal('START')}
+        onPause={() => setActiveConfirmModal('PAUSE')}
+        onResume={() => setActiveConfirmModal('RESUME')}
+        onStop={() => setActiveConfirmModal('STOP')}
       />
 
       <div className="flex flex-1 overflow-hidden">
@@ -2116,31 +2501,21 @@ export default function BrokerPage() {
 
         {/* ── 우측 사이드바 ── */}
         <aside className="hide-scrollbar flex w-[300px] flex-shrink-0 flex-col gap-3 overflow-y-auto border-l border-zinc-200 bg-[#faf9f5] p-4">
-          {/* ② 전략 선택 + 신뢰정보 */}
+          {/* ② 연결 상태 패널 (세로형) */}
+          <ConnectionStatusCard
+            isConnected={isCurrentModeConnected}
+            connection={currentConnection}
+          />
+
+          {/* ③ 전략 선택 + 신뢰정보 */}
           <StrategySelector
             strategies={strategies}
             selected={selectedStrategy}
             onSelect={setSelectedStrategy}
           />
 
-          {/* ③ 실행 제어 */}
-          <ExecutionControls
-            status={sessionStatus}
-            hasStrategy={Boolean(selectedStrategy)}
-            canApplyStrategy={canApplyStrategy}
-            isSubmitting={controlSubmitting}
-            errorMessage={controlError}
-            onStart={handleStartOrSwitchStrategy}
-            onPause={handlePauseTrading}
-            onResume={handleResumeTrading}
-            onStop={handleStopTrading}
-          />
-
           {/* ④ Pre-flight */}
-          <SidebarAccordionSection
-            title="Pre-flight"
-            summary={preflightSummary}
-          >
+          <SidebarAccordionSection title="Pre-flight" summary={preflightSummary}>
             <PreflightChecklist
               isConnected={isCurrentModeConnected}
               strategyName={selectedStrategyName}
@@ -2153,10 +2528,7 @@ export default function BrokerPage() {
             />
           </SidebarAccordionSection>
 
-          <SidebarAccordionSection
-            title="장중 실행 안내"
-            summary={intradaySummary}
-          >
+          <SidebarAccordionSection title="장중 실행 안내" summary={intradaySummary}>
             <IntradayFeedbackPanel
               sessionStatus={sessionStatus}
               marketOpen={currentConnection.marketOpen}
@@ -2170,10 +2542,7 @@ export default function BrokerPage() {
           </SidebarAccordionSection>
 
           {/* ⑤ 세션 상태 */}
-          <SidebarAccordionSection
-            title="세션 상태"
-            summary={sessionSummary}
-          >
+          <SidebarAccordionSection title="세션 상태" summary={sessionSummary}>
             <SessionStatusPanel
               status={sessionStatus}
               startedAt={activeSession?.startedAt ?? null}
@@ -2188,8 +2557,52 @@ export default function BrokerPage() {
       {/* ⑩+α 킬스위치 모달 */}
       {showKillSwitch && (
         <KillSwitchModal
-          onConfirm={() => { void handleKillSwitchConfirm(); }}
+          onConfirm={() => {
+            handleKillSwitchConfirm();
+          }}
           onCancel={() => setShowKillSwitch(false)}
+        />
+      )}
+
+      {/* ⑪ 각종 액션 확인 모달 */}
+      {activeConfirmModal === 'START' && (
+        <ActionConfirmModal
+          type="START"
+          onConfirm={() => {
+            handleStartOrSwitchStrategy();
+            setActiveConfirmModal(null);
+          }}
+          onCancel={() => setActiveConfirmModal(null)}
+        />
+      )}
+      {activeConfirmModal === 'PAUSE' && (
+        <ActionConfirmModal
+          type="PAUSE"
+          onConfirm={() => {
+            handlePauseTrading();
+            setActiveConfirmModal(null);
+          }}
+          onCancel={() => setActiveConfirmModal(null)}
+        />
+      )}
+      {activeConfirmModal === 'RESUME' && (
+        <ActionConfirmModal
+          type="RESUME"
+          onConfirm={() => {
+            handleResumeTrading();
+            setActiveConfirmModal(null);
+          }}
+          onCancel={() => setActiveConfirmModal(null)}
+        />
+      )}
+      {activeConfirmModal === 'STOP' && (
+        <ActionConfirmModal
+          type="STOP"
+          onConfirm={() => {
+            handleStopTrading('KEEP');
+            setActiveConfirmModal(null);
+          }}
+          onCancel={() => setActiveConfirmModal(null)}
         />
       )}
     </div>

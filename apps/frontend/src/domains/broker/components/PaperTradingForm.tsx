@@ -90,7 +90,7 @@ const PaperTradingForm = () => {
           <input
             type="text"
             value={appKey}
-            onChange={(e) => setAppKey(e.target.value)}
+            onChange={(e) => setAppKey(e.target.value.replace(/\s/g, ''))}
             disabled={isConnected}
             placeholder="PSxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
             className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3 text-sm text-zinc-900 placeholder-zinc-400 transition-colors focus:border-[var(--color-oatmeal-brown)] focus:bg-white focus:ring-2 focus:ring-[var(--color-oatmeal-green)] focus:outline-none disabled:cursor-not-allowed disabled:bg-zinc-100"
@@ -104,7 +104,7 @@ const PaperTradingForm = () => {
             <input
               type={showSecret ? 'text' : 'password'}
               value={appSecret}
-              onChange={(e) => setAppSecret(e.target.value)}
+              onChange={(e) => setAppSecret(e.target.value.replace(/\s/g, ''))}
               disabled={isConnected}
               placeholder="••••••••••••••••••••••••"
               className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3 pr-12 text-sm text-zinc-900 placeholder-zinc-400 transition-colors focus:border-[var(--color-oatmeal-brown)] focus:bg-white focus:ring-2 focus:ring-[var(--color-oatmeal-green)] focus:outline-none disabled:cursor-not-allowed disabled:bg-zinc-100"

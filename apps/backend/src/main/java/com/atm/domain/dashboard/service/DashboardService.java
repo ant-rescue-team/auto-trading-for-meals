@@ -31,6 +31,7 @@ public class DashboardService {
      * 총자산 / 오늘 손익 요약 조회
      * <p>
      * KIS API output2 주요 필드 매핑:
+     * 
      * <pre>
      * tot_evlu_amt      → totalAsset      : 총 평가금액 (예수금 + 주식 평가금액)
      * scts_evlu_amt     → stockEvalAmount : 주식 평가금액
@@ -52,11 +53,11 @@ public class DashboardService {
             BrokerBalanceSummaryResponse summary = brokerService.getBalanceSummary(userId, mode);
 
             // "0" 이 들어오거나 비어있을 수 있지만, 예외가 발생하지 않으면 연결된 것으로 간주
-            BigDecimal totalAsset       = parseBigDecimal(summary.totalAsset());
-            BigDecimal stockEvalAmount  = parseBigDecimal(summary.stockValue());
-            BigDecimal depositAmount    = parseBigDecimal(summary.deposit());
-            BigDecimal todayPnl         = parseBigDecimal(summary.todayPnl());
-            BigDecimal todayPnlRateRaw  = parseBigDecimal(summary.todayPnlRate());
+            BigDecimal totalAsset = parseBigDecimal(summary.totalAsset());
+            BigDecimal stockEvalAmount = parseBigDecimal(summary.stockValue());
+            BigDecimal depositAmount = parseBigDecimal(summary.deposit());
+            BigDecimal todayPnl = parseBigDecimal(summary.todayPnl());
+            BigDecimal todayPnlRateRaw = parseBigDecimal(summary.todayPnlRate());
 
             // 수익률: KIS가 소수 형태(예: 2.35)로 줄 경우 그대로 사용
             BigDecimal todayPnlRate = todayPnlRateRaw != null
@@ -95,9 +96,11 @@ public class DashboardService {
     // 내부 유틸: KIS 응답 String에서 BigDecimal 파싱
     // ─────────────────────────────────────────────────────
     private BigDecimal parseBigDecimal(String val) {
-        if (val == null) return null;
+        if (val == null)
+            return null;
         String str = val.trim();
-        if (str.isEmpty() || str.equals("-")) return null;
+        if (str.isEmpty() || str.equals("-"))
+            return null;
         try {
             return new BigDecimal(str);
         } catch (NumberFormatException e) {

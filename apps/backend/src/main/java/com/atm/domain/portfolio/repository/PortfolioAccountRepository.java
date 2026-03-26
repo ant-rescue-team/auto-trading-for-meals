@@ -12,5 +12,8 @@ public interface PortfolioAccountRepository extends JpaRepository<PortfolioAccou
 
     List<PortfolioAccount> findByTradingModeAndUser_IdIn(String tradingMode, Collection<Long> userIds);
 
+    Optional<PortfolioAccount> findFirstByStrategyDraftIdOrderByUpdatedAtDesc(Long strategyDraftId);
+
     Optional<PortfolioAccount> findFirstByUser_IdAndTradingModeOrderByUpdatedAtDesc(Long userId, String tradingMode);
 }
+

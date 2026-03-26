@@ -11,7 +11,7 @@ export function ChartTooltip({ active, payload, label }: ChartTooltipProps) {
     return (
       <div className="rounded-lg border border-zinc-200 bg-white px-3 py-2 shadow-lg">
         <p className="text-xs text-zinc-500">{label}</p>
-        <p className="font-mono text-sm font-semibold">₩{formatKRW(payload[0].value)}</p>
+        <p className="font-mono text-sm font-semibold">{formatKRW(payload[0].value)}원</p>
       </div>
     );
   }

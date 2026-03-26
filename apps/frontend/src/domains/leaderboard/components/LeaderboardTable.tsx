@@ -41,7 +41,10 @@ const toApiSortBy = (sortOption: '수익률' | '승률' | 'MDD'): LeaderboardSor
   return 'RETURN_RATE';
 };
 
-export default function LeaderboardTable({ currentUserId, onTradingModeChange }: LeaderboardTableProps) {
+export default function LeaderboardTable({
+  currentUserId,
+  onTradingModeChange,
+}: LeaderboardTableProps) {
   const [users, setUsers] = useState<LeaderboardUser[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
@@ -204,8 +207,12 @@ export default function LeaderboardTable({ currentUserId, onTradingModeChange }:
         onSortChange={setSortOption}
       />
 
-      {showPodium && !isLoading && !fetchError && (
-        <TopPodium topUsers={topUsers} currentUserId={currentUserId} />
+      {showPodium && (
+        <div
+          className={`transition-all duration-500 ${isLoading || fetchError ? 'pointer-events-none opacity-0' : 'opacity-100'}`}
+        >
+          <TopPodium topUsers={topUsers} currentUserId={currentUserId} />
+        </div>
       )}
 
       {/* Sticky Top My Rank Bar */}
@@ -215,9 +222,9 @@ export default function LeaderboardTable({ currentUserId, onTradingModeChange }:
         </div>
       )}
 
-      <div className="relative z-0 mb-4 w-full rounded-3xl border border-zinc-200/80 bg-white p-4 sm:p-6 shadow-sm">
+      <div className="relative z-0 mb-4 w-full rounded-3xl border border-zinc-200/80 bg-white p-4 shadow-sm sm:p-6">
         {/* Table Header */}
-        <div className="mb-3 grid grid-cols-[80px_1fr_100px_100px_120px] items-center border-b border-zinc-100 px-4 pb-4 text-[13px] font-bold text-zinc-400 uppercase tracking-wider">
+        <div className="mb-3 grid grid-cols-[80px_1fr_100px_100px_120px] items-center border-b border-zinc-100 px-4 pb-4 text-[13px] font-bold tracking-wider text-zinc-400 uppercase">
           <div className="text-center">Rank</div>
           <div className="ml-4 text-left">Trader</div>
           <div className="group relative cursor-help text-right">
@@ -245,15 +252,21 @@ export default function LeaderboardTable({ currentUserId, onTradingModeChange }:
 
         {/* Table Body */}
         <div className="mt-2 flex flex-col gap-2 pb-2">
-          {isLoading && <div className="py-12 text-center text-zinc-400 font-medium animate-pulse">명예의 전당을 불러오는 중입니다...</div>}
-          {!isLoading && fetchError && <div className="py-12 text-center text-red-500 font-medium">{fetchError}</div>}
+          {isLoading && (
+            <div className="animate-pulse py-12 text-center font-medium text-zinc-400">
+              명예의 전당을 불러오는 중입니다...
+            </div>
+          )}
+          {!isLoading && fetchError && (
+            <div className="py-12 text-center font-medium text-red-500">{fetchError}</div>
+          )}
           {!isLoading &&
             !fetchError &&
             tableUsers.map((user) => (
               <LeaderboardRow key={user.id} user={user} isCurrentUser={currentUserId === user.id} />
             ))}
           {!isLoading && !fetchError && tableUsers.length === 0 && processedUsers.length === 0 && (
-            <div className="py-12 text-center text-zinc-400 font-medium">검색 결과가 없습니다.</div>
+            <div className="py-12 text-center font-medium text-zinc-400">검색 결과가 없습니다.</div>
           )}
         </div>
       </div>

@@ -12,11 +12,8 @@ import com.atm.domain.portfolio.entity.PortfolioAccount;
 import com.atm.domain.portfolio.entity.PortfolioHistoryDaily;
 import com.atm.domain.portfolio.repository.PortfolioAccountRepository;
 import com.atm.domain.portfolio.repository.PortfolioHistoryDailyRepository;
-import com.atm.domain.trading.entity.LiveTradingExecution;
-import com.atm.domain.trading.repository.LiveTradingExecutionRepository;
-import com.atm.domain.user.entity.User;
-import com.atm.domain.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,8 +24,8 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
+
 
 @Slf4j
 @Service
@@ -36,15 +33,15 @@ import java.util.Set;
 public class LeaderboardBatchService {
 
     private static final String DEFAULT_BROKER = "KIS";
-    private static final BigDecimal HUNDRED = new BigDecimal("100");
 
     private final PortfolioAccountRepository portfolioAccountRepository;
     private final PortfolioHistoryDailyRepository portfolioHistoryDailyRepository;
     private final LeaderboardSnapshotRepository snapshotRepository;
     private final UserBrokerKeyRepository userBrokerKeyRepository;
     private final BrokerService brokerService;
-    private final LiveTradingExecutionRepository executionRepository;
-    private final UserRepository userRepository;
+    private final com.atm.domain.portfolio.service.PortfolioService portfolioService;
+
+
 
     @Transactional
     public void generateSnapshots(LocalDate targetDate) {
@@ -92,26 +89,20 @@ public class LeaderboardBatchService {
     private boolean syncSingleUserPortfolio(LocalDate targetDate, Long userId, TradingMode tradingMode) {
         try {
             BrokerBalanceSummaryResponse summary = brokerService.getBalanceSummary(userId, tradingMode);
+            BigDecimal deposit = parseAsset(summary != null ? summary.deposit() : null);
+            BigDecimal stockValue = parseAsset(summary != null ? summary.stockValue() : null);
             BigDecimal totalAsset = parseAsset(summary != null ? summary.totalAsset() : null);
+            BigDecimal todayPnl = parseAsset(summary != null ? summary.todayPnl() : null);
+            BigDecimal todayPnlRate = parseAsset(summary != null ? summary.todayPnlRate() : null);
+
             if (totalAsset == null) {
                 log.warn("[Leaderboard] skip sync - total asset unavailable. userId={}, mode={}", userId, tradingMode);
                 return false;
             }
 
-            PortfolioAccount account = findOrCreatePortfolioAccount(userId, tradingMode.name());
-            if (account == null) {
-                log.warn("[Leaderboard] skip sync - portfolio account create failed. userId={}, mode={}", userId, tradingMode);
-                return false;
-            }
+            // PortfolioService를 통해 통합 동기화 및 성과 지표 계산 수행
+            portfolioService.syncPortfolioPerformance(userId, tradingMode.name(), deposit, stockValue, totalAsset, todayPnl, todayPnlRate);
 
-            upsertDailyHistory(account, targetDate, totalAsset);
-
-            BigDecimal cumulativeReturn = calculateCumulativeReturn(account.getId(), totalAsset);
-            BigDecimal mdd = calculateMdd(account.getId());
-            BigDecimal winRate = calculateWinRate(userId, tradingMode.name());
-
-            account.updatePerformance(totalAsset, cumulativeReturn, mdd, winRate);
-            portfolioAccountRepository.save(account);
             return true;
         } catch (Exception e) {
             log.warn("[Leaderboard] failed to sync user portfolio - userId={}, mode={}, reason={}",
@@ -120,109 +111,6 @@ public class LeaderboardBatchService {
         }
     }
 
-    private PortfolioAccount findOrCreatePortfolioAccount(Long userId, String tradingMode) {
-        Optional<PortfolioAccount> existing =
-                portfolioAccountRepository.findFirstByUser_IdAndTradingModeOrderByUpdatedAtDesc(userId, tradingMode);
-        if (existing.isPresent()) {
-            return existing.get();
-        }
-
-        Optional<User> userOpt = userRepository.findById(userId);
-        if (userOpt.isEmpty()) {
-            return null;
-        }
-
-        return portfolioAccountRepository.save(PortfolioAccount.builder()
-                .user(userOpt.get())
-                .tradingMode(tradingMode)
-                .build());
-    }
-
-    private void upsertDailyHistory(PortfolioAccount account, LocalDate targetDate, BigDecimal totalAsset) {
-        portfolioHistoryDailyRepository.findByPortfolioIdAndTradeDate(account.getId(), targetDate)
-                .ifPresentOrElse(
-                        history -> history.updateTotalAsset(totalAsset),
-                        () -> portfolioHistoryDailyRepository.save(PortfolioHistoryDaily.builder()
-                                .portfolio(account)
-                                .tradeDate(targetDate)
-                                .totalAsset(totalAsset)
-                                .build())
-                );
-    }
-
-    private BigDecimal calculateCumulativeReturn(Long portfolioId, BigDecimal currentAsset) {
-        BigDecimal baseAsset = portfolioHistoryDailyRepository.findTopByPortfolioIdOrderByTradeDateAsc(portfolioId)
-                .map(PortfolioHistoryDaily::getTotalAsset)
-                .orElse(currentAsset);
-
-        if (baseAsset == null || baseAsset.compareTo(BigDecimal.ZERO) <= 0) {
-            return BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP);
-        }
-        return currentAsset.subtract(baseAsset)
-                .divide(baseAsset, 8, RoundingMode.HALF_UP)
-                .multiply(HUNDRED)
-                .setScale(4, RoundingMode.HALF_UP);
-    }
-
-    private BigDecimal calculateMdd(Long portfolioId) {
-        List<PortfolioHistoryDaily> history = portfolioHistoryDailyRepository.findByPortfolioIdOrderByTradeDateAsc(portfolioId);
-        if (history.isEmpty()) {
-            return BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP);
-        }
-
-        BigDecimal peak = BigDecimal.ZERO;
-        BigDecimal maxDrawdown = BigDecimal.ZERO;
-
-        for (PortfolioHistoryDaily day : history) {
-            BigDecimal asset = day.getTotalAsset();
-            if (asset == null || asset.compareTo(BigDecimal.ZERO) <= 0) {
-                continue;
-            }
-
-            if (asset.compareTo(peak) > 0) {
-                peak = asset;
-            }
-            if (peak.compareTo(BigDecimal.ZERO) <= 0) {
-                continue;
-            }
-
-            BigDecimal drawdown = peak.subtract(asset)
-                    .divide(peak, 8, RoundingMode.HALF_UP)
-                    .multiply(HUNDRED);
-            if (drawdown.compareTo(maxDrawdown) > 0) {
-                maxDrawdown = drawdown;
-            }
-        }
-
-        return maxDrawdown.setScale(4, RoundingMode.HALF_UP);
-    }
-
-    private BigDecimal calculateWinRate(Long userId, String tradingMode) {
-        List<LiveTradingExecution> executions = executionRepository.findByUserIdAndTradingMode(userId, tradingMode);
-        long sellCount = 0L;
-        long winCount = 0L;
-
-        for (LiveTradingExecution execution : executions) {
-            if (!"SELL".equalsIgnoreCase(execution.getSide())) {
-                continue;
-            }
-            if (execution.getPnlRate() == null) {
-                continue;
-            }
-            sellCount++;
-            if (execution.getPnlRate() > 0d) {
-                winCount++;
-            }
-        }
-
-        if (sellCount == 0L) {
-            return BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP);
-        }
-
-        return BigDecimal.valueOf(winCount)
-                .multiply(HUNDRED)
-                .divide(BigDecimal.valueOf(sellCount), 4, RoundingMode.HALF_UP);
-    }
 
     private BigDecimal parseAsset(String raw) {
         if (raw == null) {
@@ -238,6 +126,7 @@ public class LeaderboardBatchService {
             return null;
         }
     }
+
 
     private List<PortfolioAccount> filterVisibleAccounts(List<PortfolioAccount> accounts, TradingMode tradingMode) {
         if (accounts == null || accounts.isEmpty()) {

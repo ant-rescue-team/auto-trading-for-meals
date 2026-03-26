@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import {
   AreaChart,
   Area,
@@ -15,7 +15,6 @@ import { ArrowUpRight, ArrowDownRight, Link, Terminal, ChevronRight } from 'luci
 // ── Domain: components ────────────────────────────────────────
 import { StrategyOverview } from '@/domains/dashboard/components/StrategyOverview';
 import { DashboardTopBar } from '@/domains/dashboard/components/DashboardTopBar';
-import { StrategyKpiPanel } from '@/domains/dashboard/components/StrategyKpiPanel';
 import { ExecutionLogModal } from '@/domains/dashboard/components/ExecutionLogModal';
 import { HoldingsModal } from '@/domains/dashboard/components/HoldingsModal';
 import { TradesModal } from '@/domains/dashboard/components/TradesModal';
@@ -28,7 +27,13 @@ import { useHoldings } from '@/domains/trading/hooks/useHoldings';
 import { useTrades } from '@/domains/trading/hooks/useTrades';
 
 // ── Domain: data / constants ──────────────────────────────────
-import { PROFIT, LOSS, CHART_TIMEFRAMES, ChartTimeframe } from '@/domains/dashboard/constants';
+import {
+  PROFIT,
+  UP_COLOR,
+  DOWN_COLOR,
+  CHART_TIMEFRAMES,
+  ChartTimeframe,
+} from '@/domains/dashboard/constants';
 import type { Holding, Trade } from '@/domains/dashboard/types';
 import type { BrokerHolding, BrokerTrade } from '@/domains/broker/api/brokerApi';
 
@@ -60,11 +65,160 @@ function cn(...classes: (string | undefined | null | false)[]) {
   return classes.filter(Boolean).join(' ');
 }
 
-function ConfigRow({ label, value }: { label: string; value: string }) {
+// ── 미니 달력 컴포넌트 ─────────────────────────────────────────
+interface TradeDay {
+  date: string; // 'YYYY-MM-DD'
+  hasBuy: boolean;
+  hasSell: boolean;
+}
+function MiniCalendar({ tradeDays = [] }: { tradeDays?: TradeDay[] }) {
+  const [viewDate, setViewDate] = useState(() => new Date());
+  const today = useMemo(() => new Date(), []);
+
+  const year = viewDate.getFullYear();
+  const month = viewDate.getMonth();
+
+  const firstDay = new Date(year, month, 1).getDay(); // 0=일
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+  const isToday = (d: number) =>
+    d === today.getDate() && month === today.getMonth() && year === today.getFullYear();
+
+  // 거래일 맵 생성
+  const tradeMap = useMemo(() => {
+    const map = new Map<number, { buy: boolean; sell: boolean }>();
+    const vYear = viewDate.getFullYear();
+    const vMonth = viewDate.getMonth();
+
+    for (const td of tradeDays) {
+      const parsed = new Date(td.date);
+      if (parsed.getFullYear() === vYear && parsed.getMonth() === vMonth) {
+        map.set(parsed.getDate(), { buy: td.hasBuy, sell: td.hasSell });
+      }
+    }
+    return map;
+  }, [tradeDays, viewDate]);
+
+  const prevMonth = () => setViewDate(new Date(year, month - 1, 1));
+  const nextMonth = () => setViewDate(new Date(year, month + 1, 1));
+
+  const weeks: (number | null)[][] = [];
+  let week: (number | null)[] = Array(firstDay).fill(null);
+  for (let d = 1; d <= daysInMonth; d++) {
+    week.push(d);
+    if (week.length === 7) {
+      weeks.push(week);
+      week = [];
+    }
+  }
+  if (week.length > 0) {
+    while (week.length < 7) week.push(null);
+    weeks.push(week);
+  }
+
   return (
-    <div className="flex items-center justify-between py-1.5">
-      <span className="text-[10px] text-zinc-500">{label}</span>
-      <span className="font-mono text-sm font-bold text-zinc-800">{value}</span>
+    <div className="select-none">
+      {/* 헤더 */}
+      <div className="mb-3 flex items-center justify-between">
+        <button
+          onClick={prevMonth}
+          className="rounded p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+        >
+          <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2}
+              d="M15 19l-7-7 7-7"
+            />
+          </svg>
+        </button>
+        <span className="text-sm font-semibold text-zinc-800">
+          {year}년 {month + 1}월
+        </span>
+        <button
+          onClick={nextMonth}
+          className="rounded p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+        >
+          <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+          </svg>
+        </button>
+      </div>
+
+      {/* 요일 헤더 */}
+      <div className="mb-1 grid grid-cols-7 gap-0">
+        {['일', '월', '화', '수', '목', '금', '토'].map((d) => (
+          <div key={d} className="py-1 text-center text-[10px] font-medium text-zinc-400">
+            {d}
+          </div>
+        ))}
+      </div>
+
+      {/* 날짜 그리드 */}
+      {weeks.map((w, wi) => (
+        <div key={wi} className="grid grid-cols-7 gap-0">
+          {w.map((d, di) => {
+            const trade = d !== null ? tradeMap.get(d) : undefined;
+            return (
+              <div
+                key={di}
+                className={cn(
+                  'relative flex h-9 flex-col items-center justify-center text-xs transition-colors',
+                  d === null && 'invisible',
+                  d !== null && isToday(d)
+                    ? 'rounded-full bg-[#8c7e6a] font-bold text-white shadow-sm'
+                    : d !== null
+                      ? 'text-zinc-700 hover:rounded-full hover:bg-zinc-100'
+                      : '',
+                )}
+              >
+                <span className={cn(d !== null && isToday(d) ? 'relative z-10' : '')}>{d}</span>
+                {/* 거래일 점 */}
+                {d !== null && trade && (
+                  <div
+                    className={cn(
+                      'absolute bottom-0.5 flex gap-0.5',
+                      isToday(d) ? 'bottom-1' : 'bottom-0.5',
+                    )}
+                  >
+                    {trade.buy && (
+                      <span
+                        className="h-1.5 w-1.5 rounded-full border border-white shadow-[0_0_2px_rgba(0,0,0,0.2)]"
+                        style={{ background: UP_COLOR }}
+                      />
+                    )}
+                    {trade.sell && (
+                      <span
+                        className="h-1.5 w-1.5 rounded-full border border-white shadow-[0_0_2px_rgba(0,0,0,0.2)]"
+                        style={{ background: DOWN_COLOR }}
+                      />
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ))}
+
+      {/* 범례 */}
+      <div className="mt-4 flex items-center justify-center gap-4 text-[10px] font-medium text-zinc-500">
+        <span className="flex items-center gap-1.5">
+          <span
+            className="h-2 w-2 rounded-full border border-white shadow-sm"
+            style={{ background: UP_COLOR }}
+          />
+          매수
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span
+            className="h-2 w-2 rounded-full border border-white shadow-sm"
+            style={{ background: DOWN_COLOR }}
+          />
+          매도
+        </span>
+      </div>
     </div>
   );
 }
@@ -75,11 +229,17 @@ function ConfigRow({ label, value }: { label: string; value: string }) {
 const MAX_PREVIEW = 4; // 보유종목·최근거래 미리보기 최대 개수
 
 export default function DashboardPage() {
+  const [hasMounted, setHasMounted] = useState(false);
+  useEffect(() => {
+    queueMicrotask(() => setHasMounted(true));
+  }, []);
+
   const {
     activeStrategyId,
     isConnected,
     isTrading,
     isPaused,
+    isInitializing,
     isLoading,
     chartTimeframe,
     elapsedTime,
@@ -110,11 +270,39 @@ export default function DashboardPage() {
   const holdings: Holding[] = (kisHoldingsRaw || []).map(toHolding);
   const trades: Trade[] = (kisTradesRaw || []).map(toTrade);
 
+  // ── 달력에 거래일 마킹 데이터 생성 ──────────────────────────────
+  const tradeDays: TradeDay[] = useMemo(() => {
+    if (trades.length === 0) return [];
+    // KIS 거래 데이터는 당일 체결 내역이므로 오늘 날짜를 기준으로 매수/매도 분류
+    const todayStr = new Date().toISOString().split('T')[0]; // 'YYYY-MM-DD'
+    const hasBuy = trades.some((t) => t.type === 'BUY');
+    const hasSell = trades.some((t) => t.type === 'SELL');
+    return [{ date: todayStr, hasBuy, hasSell }];
+  }, [trades]);
+
   const previewHoldings = holdings.slice(0, MAX_PREVIEW);
   const previewTrades = trades.slice(0, MAX_PREVIEW);
   const hasMoreHoldings = holdings.length > MAX_PREVIEW;
   const hasMoreTrades = trades.length > MAX_PREVIEW;
-  const isDataLoading = isLoading || holdingsLoading || tradesLoading;
+
+  // ── 차트 데이터 타임프레임 필터링 ──────────────────────────────
+  const filteredEquityData = useMemo(() => {
+    const data = strategy?.equityData ?? [];
+    if (data.length === 0) return [];
+    const len = data.length;
+    switch (chartTimeframe) {
+      case '1D':
+        // 일간: 마지막 데이터 포인트 몇 개만 표시
+        return data.slice(Math.max(0, len - Math.max(2, Math.ceil(len * 0.08))));
+      case '1W':
+        // 주간: 약 25%의 데이터 포인트 표시
+        return data.slice(Math.max(0, len - Math.max(3, Math.ceil(len * 0.25))));
+      case '1M':
+      default:
+        // 월간: 전체 데이터 표시
+        return data;
+    }
+  }, [strategy?.equityData, chartTimeframe]);
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-[#f8f6f0]">
@@ -129,7 +317,7 @@ export default function DashboardPage() {
       {/* ── Scrollable content ──────────────────────────────── */}
       <div className="relative flex-1 overflow-y-auto">
         {/* Not-connected overlay */}
-        {!isConnected && (
+        {hasMounted && !isInitializing && !isConnected && (
           <div className="absolute inset-0 z-20 flex items-center justify-center bg-white/70 backdrop-blur-sm">
             <div className="mx-4 flex max-w-sm flex-col items-center gap-4 rounded-2xl border border-zinc-200 bg-white p-8 shadow-xl">
               <div className="flex h-16 w-16 items-center justify-center rounded-full bg-zinc-100">
@@ -156,19 +344,13 @@ export default function DashboardPage() {
         <div
           className={cn(
             'flex flex-col gap-6 p-5 lg:p-7',
-            !isConnected && 'pointer-events-none blur-sm',
+            hasMounted && !isInitializing && !isConnected && 'pointer-events-none blur-sm',
           )}
         >
-          {/* ── Section 1: 전체 전략 현황 ─────────────────────── */}
-          <StrategyOverview
-            strategies={strategies}
-            activeStrategyId={activeStrategyId}
-            onSelect={setActiveStrategyId}
-            activeSessions={activeSessions}
-          />
+          {/* ── Section 1: 전략 현황 ─────────────────────────── */}
+          <StrategyOverview strategies={strategies} activeSessions={activeSessions} />
 
-          {/* ── Section 2: 선택 전략 KPI ──────────────────────── */}
-          <StrategyKpiPanel strategy={strategy} isLoading={isDataLoading} />
+          {/* ── Section 2: (삭제됨) ───────────────────────────── */}
 
           {/* ── Section 3+4: 2×2 그리드 ───────────────────────── */}
           <div className="grid gap-6 lg:grid-cols-2">
@@ -224,12 +406,12 @@ export default function DashboardPage() {
                             {h.qty}
                           </td>
                           <td className="px-2 py-3.5 text-right font-mono text-sm text-zinc-700">
-                            ₩{h.currentPrice.toLocaleString()}
+                            {h.currentPrice.toLocaleString()}원
                           </td>
                           <td className="px-5 py-3.5 text-right lg:px-6">
                             <span
                               className="inline-flex items-center gap-0.5 font-mono text-sm font-semibold"
-                              style={{ color: h.pnl >= 0 ? PROFIT : LOSS }}
+                              style={{ color: h.pnl >= 0 ? UP_COLOR : DOWN_COLOR }}
                             >
                               {h.pnl >= 0 ? (
                                 <ArrowUpRight className="h-3 w-3" />
@@ -302,19 +484,20 @@ export default function DashboardPage() {
                           <span
                             className="flex h-7 w-7 items-center justify-center rounded-full"
                             style={{
-                              background: trade.type === 'BUY' ? `${PROFIT}18` : `${LOSS}18`,
+                              background:
+                                trade.type === 'BUY' ? `${UP_COLOR}18` : `${DOWN_COLOR}18`,
                             }}
                           >
                             {trade.type === 'BUY' ? (
-                              <ArrowDownRight className="h-3.5 w-3.5" style={{ color: PROFIT }} />
+                              <ArrowDownRight className="h-3.5 w-3.5" style={{ color: UP_COLOR }} />
                             ) : (
-                              <ArrowUpRight className="h-3.5 w-3.5" style={{ color: LOSS }} />
+                              <ArrowUpRight className="h-3.5 w-3.5" style={{ color: DOWN_COLOR }} />
                             )}
                           </span>
                           <div>
                             <p className="text-sm font-semibold text-zinc-900">{trade.stock}</p>
                             <p className="text-xs text-zinc-500">
-                              ₩{trade.price.toLocaleString()} × {trade.qty}
+                              {trade.price.toLocaleString()}원 × {trade.qty}
                             </p>
                           </div>
                         </div>
@@ -322,7 +505,7 @@ export default function DashboardPage() {
                           {trade.pnl !== undefined ? (
                             <span
                               className="font-mono text-sm font-bold"
-                              style={{ color: trade.pnl >= 0 ? PROFIT : LOSS }}
+                              style={{ color: trade.pnl >= 0 ? UP_COLOR : DOWN_COLOR }}
                             >
                               {trade.pnl >= 0 ? '+' : ''}
                               {trade.pnl.toFixed(1)}%
@@ -376,21 +559,13 @@ export default function DashboardPage() {
                   {strategy ? (
                     <ResponsiveContainer width="100%" height="100%">
                       <AreaChart
-                        data={strategy.equityData}
+                        data={filteredEquityData}
                         margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
                       >
                         <defs>
                           <linearGradient id={`grad-${strategy.id}`} x1="0" y1="0" x2="0" y2="1">
-                            <stop
-                              offset="5%"
-                              stopColor={strategy.kpis.returnPositive ? PROFIT : LOSS}
-                              stopOpacity={0.2}
-                            />
-                            <stop
-                              offset="95%"
-                              stopColor={strategy.kpis.returnPositive ? PROFIT : LOSS}
-                              stopOpacity={0}
-                            />
+                            <stop offset="5%" stopColor={PROFIT} stopOpacity={0.2} />
+                            <stop offset="95%" stopColor={PROFIT} stopOpacity={0} />
                           </linearGradient>
                         </defs>
                         <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,0,0,0.05)" />
@@ -410,7 +585,7 @@ export default function DashboardPage() {
                         <Area
                           type="monotone"
                           dataKey="value"
-                          stroke={strategy.kpis.returnPositive ? PROFIT : LOSS}
+                          stroke={PROFIT}
                           strokeWidth={2}
                           fill={`url(#grad-${strategy.id})`}
                         />
@@ -425,23 +600,13 @@ export default function DashboardPage() {
               </div>
             </section>
 
-            {/* [Row 2, Col 2] 전략 설정 */}
+            {/* [Row 2, Col 2] 달력 */}
             <section className="rounded-2xl border border-zinc-200 bg-white shadow-sm">
               <div className="border-b border-zinc-100 px-5 py-4 lg:px-6">
-                <h3 className="text-base font-semibold text-zinc-900">전략 설정</h3>
+                <h3 className="text-base font-semibold text-zinc-900">달력</h3>
               </div>
-              <div className="flex flex-col px-5 py-4 lg:px-6">
-                {strategy ? (
-                  <>
-                    <ConfigRow label="레버리지" value={strategy.config.maxLeverage} />
-                    <div className="my-1.5 border-t border-zinc-100" />
-                    <ConfigRow label="리밸런싱" value={strategy.config.rebalancePeriod} />
-                    <div className="my-1.5 border-t border-zinc-100" />
-                    <ConfigRow label="목표 변동성" value={strategy.config.targetVolatility} />
-                  </>
-                ) : (
-                  <p className="py-3 text-center text-xs text-zinc-400">전략 선택 필요</p>
-                )}
+              <div className="px-5 py-4 lg:px-6">
+                <MiniCalendar tradeDays={tradeDays} />
               </div>
             </section>
           </div>

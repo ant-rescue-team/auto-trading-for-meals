@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import SearchBar from '@/components/layout/SearchBar';
 import { useAuthStore } from '@/domains/auth/store/authStore';
@@ -40,7 +40,7 @@ export default function AppHeader() {
   };
 
   return (
-    <header className="flex h-14 shrink-0 items-center justify-between border-b border-gray-200 bg-white px-4">
+    <header className="flex h-16 shrink-0 items-center justify-between border-b border-zinc-100 bg-white px-4">
       <div className="w-full max-w-xl flex-1">
         <SearchBar />
       </div>

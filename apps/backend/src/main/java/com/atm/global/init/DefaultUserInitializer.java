@@ -210,7 +210,7 @@ public class DefaultUserInitializer implements ApplicationRunner {
                 .multiply(BigDecimal.ONE.add(returnRate.divide(HUNDRED, 8, RoundingMode.HALF_UP)))
                 .setScale(4, RoundingMode.HALF_UP);
 
-        account.updatePerformance(totalAsset, returnRate, mdd, winRate);
+        account.updatePerformance(BigDecimal.ZERO, BigDecimal.ZERO, totalAsset, BigDecimal.ZERO, BigDecimal.ZERO, returnRate, mdd, winRate);
         portfolioAccountRepository.save(account);
         return new PortfolioSeed(user, account, returnRate, winRate, mdd);
     }

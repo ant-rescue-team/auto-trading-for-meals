@@ -102,6 +102,21 @@ export type StrategyDraftJson = {
   rulesBySection: Record<Section, StrategyRuleJson[]>;
   backtestState: BacktestState;
   ui: StrategyUiMetaJson;
+  kpis?: {
+    totalAsset: string;
+    dailyReturn: string;
+    dailyReturnPercent: number;
+    totalReturn: string;
+    returnPositive: boolean;
+    mdd: string;
+    winRate: string;
+  };
+  config?: {
+    maxLeverage: string;
+    rebalancePeriod: string;
+    targetVolatility: string;
+  };
+  equityData?: { date: string; value: number }[];
 };
 
 export type StrategyWorkspaceJson = {

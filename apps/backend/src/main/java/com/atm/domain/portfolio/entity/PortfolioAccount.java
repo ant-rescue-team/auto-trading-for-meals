@@ -34,6 +34,18 @@ public class PortfolioAccount extends BaseTimeEntity {
     @Column(name = "total_asset", nullable = false, precision = 24, scale = 4)
     private BigDecimal totalAsset = BigDecimal.ZERO;
 
+    @Column(nullable = false, precision = 24, scale = 4)
+    private BigDecimal deposit = BigDecimal.ZERO;
+
+    @Column(name = "stock_value", nullable = false, precision = 24, scale = 4)
+    private BigDecimal stockValue = BigDecimal.ZERO;
+
+    @Column(name = "today_pnl", precision = 24, scale = 4)
+    private BigDecimal todayPnl = BigDecimal.ZERO;
+
+    @Column(name = "today_pnl_rate", precision = 9, scale = 4)
+    private BigDecimal todayPnlRate = BigDecimal.ZERO;
+
     @Column(name = "cumulative_return", nullable = false, precision = 9, scale = 4)
     private BigDecimal cumulativeReturn = BigDecimal.ZERO;
 
@@ -51,11 +63,33 @@ public class PortfolioAccount extends BaseTimeEntity {
         this.user = user;
         this.strategyDraftId = strategyDraftId;
         this.tradingMode = tradingMode;
+        this.tradingMode = tradingMode;
+        this.totalAsset = BigDecimal.ZERO;
+        this.deposit = BigDecimal.ZERO;
+        this.stockValue = BigDecimal.ZERO;
+        this.todayPnl = BigDecimal.ZERO;
+        this.todayPnlRate = BigDecimal.ZERO;
+        this.cumulativeReturn = BigDecimal.ZERO;
+        this.mdd = BigDecimal.ZERO;
+        this.winRate = BigDecimal.ZERO;
     }
 
-    public void updatePerformance(BigDecimal totalAsset, BigDecimal cumulativeReturn, BigDecimal mdd, BigDecimal winRate) {
+
+    public void updatePerformance(BigDecimal deposit, BigDecimal stockValue, BigDecimal totalAsset, BigDecimal todayPnl, BigDecimal todayPnlRate, BigDecimal cumulativeReturn, BigDecimal mdd, BigDecimal winRate) {
+        if (deposit != null) {
+            this.deposit = deposit.setScale(4, RoundingMode.HALF_UP);
+        }
+        if (stockValue != null) {
+            this.stockValue = stockValue.setScale(4, RoundingMode.HALF_UP);
+        }
         if (totalAsset != null) {
             this.totalAsset = totalAsset.setScale(4, RoundingMode.HALF_UP);
+        }
+        if (todayPnl != null) {
+            this.todayPnl = todayPnl.setScale(4, RoundingMode.HALF_UP);
+        }
+        if (todayPnlRate != null) {
+            this.todayPnlRate = todayPnlRate.setScale(4, RoundingMode.HALF_UP);
         }
         if (cumulativeReturn != null) {
             this.cumulativeReturn = cumulativeReturn.setScale(4, RoundingMode.HALF_UP);
@@ -67,4 +101,5 @@ public class PortfolioAccount extends BaseTimeEntity {
             this.winRate = winRate.setScale(4, RoundingMode.HALF_UP);
         }
     }
+
 }

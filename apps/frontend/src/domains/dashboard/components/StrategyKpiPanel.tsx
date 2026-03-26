@@ -1,7 +1,7 @@
 import { Wallet, TrendingUp, TrendingDown, Activity, FlaskConical } from 'lucide-react';
 import { KpiCard, KpiSkeleton } from './KpiCard';
 import { StrategyDef } from '../types';
-import { STATUS_CONFIG, PROFIT, LOSS } from '../constants';
+import { PROFIT, LOSS } from '../constants';
 
 function cn(...classes: (string | undefined | null | false)[]) {
   return classes.filter(Boolean).join(' ');
@@ -58,8 +58,8 @@ export function StrategyKpiPanel({ strategy, isLoading }: StrategyKpiPanelProps)
             <KpiCard
               icon={<Wallet className="h-3.5 w-3.5 text-[var(--color-oatmeal-brown)]" />}
               iconBg="bg-[var(--color-oatmeal-brown)]/10"
-              label="총 자산"
-              value={`₩${strategy.kpis.totalAsset}`}
+              label="전략 평가금액"
+              value={`${strategy.kpis.totalAsset}원`}
             />
 
             {/* 당일 수익: 금액과 퍼센트를 분리 */}
@@ -72,8 +72,8 @@ export function StrategyKpiPanel({ strategy, isLoading }: StrategyKpiPanelProps)
                 )
               }
               iconBg={strategy.kpis.dailyReturnPercent >= 0 ? 'bg-[#16a34a]/10' : 'bg-[#dc2626]/10'}
-              label="당일 수익"
-              value={strategy.kpis.dailyReturn}
+              label="당일 손익"
+              value={`${strategy.kpis.dailyReturn}원`}
               subValue={`${strategy.kpis.dailyReturnPercent >= 0 ? '+' : ''}${strategy.kpis.dailyReturnPercent}%`}
               valueColor={strategy.kpis.dailyReturnPercent >= 0 ? PROFIT : LOSS}
             />

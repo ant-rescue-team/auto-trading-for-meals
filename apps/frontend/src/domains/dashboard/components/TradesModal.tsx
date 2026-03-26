@@ -2,7 +2,7 @@
 
 import { X, ArrowUpRight, ArrowDownRight } from 'lucide-react';
 import { Trade } from '../types';
-import { PROFIT, LOSS } from '../constants';
+import { UP_COLOR, DOWN_COLOR } from '../constants';
 
 interface TradesModalProps {
   strategyName: string;
@@ -55,14 +55,17 @@ export function TradesModal({ strategyName, trades, onClose }: TradesModalProps)
             </thead>
             <tbody>
               {trades.map((trade, i) => (
-                <tr key={i} className="border-b border-zinc-50 last:border-0 hover:bg-zinc-50/60">
+                <tr
+                  key={i}
+                  className="border-b border-zinc-50 last:border-0 odd:bg-zinc-50/20 hover:bg-zinc-50/60"
+                >
                   <td className="px-5 py-3.5 font-mono text-xs text-zinc-500">{trade.time}</td>
                   <td className="px-3 py-3.5">
                     <span
                       className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold"
                       style={{
-                        background: trade.type === 'BUY' ? `${PROFIT}18` : `${LOSS}18`,
-                        color: trade.type === 'BUY' ? PROFIT : LOSS,
+                        background: trade.type === 'BUY' ? `${UP_COLOR}18` : `${DOWN_COLOR}18`,
+                        color: trade.type === 'BUY' ? UP_COLOR : DOWN_COLOR,
                       }}
                     >
                       {trade.type === 'BUY' ? (
@@ -73,9 +76,9 @@ export function TradesModal({ strategyName, trades, onClose }: TradesModalProps)
                       {trade.type === 'BUY' ? '매수' : '매도'}
                     </span>
                   </td>
-                  <td className="px-3 py-3.5 text-sm font-medium text-zinc-900">{trade.stock}</td>
+                  <td className="px-3 py-3.5 text-sm font-bold text-zinc-900">{trade.stock}</td>
                   <td className="px-3 py-3.5 text-right font-mono text-sm text-zinc-700">
-                    ₩{trade.price.toLocaleString()}
+                    {Math.round(trade.price).toLocaleString()}원
                   </td>
                   <td className="px-3 py-3.5 text-right font-mono text-sm text-zinc-700">
                     {trade.qty}
@@ -84,7 +87,7 @@ export function TradesModal({ strategyName, trades, onClose }: TradesModalProps)
                     {trade.pnl !== undefined ? (
                       <span
                         className="font-mono text-sm font-bold"
-                        style={{ color: trade.pnl >= 0 ? PROFIT : LOSS }}
+                        style={{ color: trade.pnl >= 0 ? UP_COLOR : DOWN_COLOR }}
                       >
                         {trade.pnl >= 0 ? '+' : ''}
                         {trade.pnl.toFixed(1)}%
@@ -102,13 +105,13 @@ export function TradesModal({ strategyName, trades, onClose }: TradesModalProps)
         {/* 푸터: 매수/매도 건수 */}
         <div className="flex shrink-0 items-center gap-4 border-t border-zinc-100 bg-zinc-50 px-5 py-3">
           <div className="flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full" style={{ background: PROFIT }} />
+            <span className="h-2 w-2 rounded-full" style={{ background: UP_COLOR }} />
             <span className="text-xs text-zinc-500">
               매수 {trades.filter((t) => t.type === 'BUY').length}건
             </span>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full" style={{ background: LOSS }} />
+            <span className="h-2 w-2 rounded-full" style={{ background: DOWN_COLOR }} />
             <span className="text-xs text-zinc-500">
               매도 {trades.filter((t) => t.type === 'SELL').length}건
             </span>

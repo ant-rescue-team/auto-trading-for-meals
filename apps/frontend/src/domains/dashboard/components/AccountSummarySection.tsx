@@ -86,7 +86,7 @@ export function AccountSummarySection() {
             증권사 계좌 연동 후 실계좌 데이터가 표시됩니다
           </div>
         ) : (
-          <div className="flex flex-col gap-3 sm:flex-row">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {/* 예수금 */}
             <SummaryCard
               icon={<Landmark className="h-3.5 w-3.5" />}
@@ -97,7 +97,7 @@ export function AccountSummarySection() {
                 ) : isError ? (
                   <span className="text-sm text-zinc-400">조회 실패</span>
                 ) : (
-                  `₩${formatKRW(data!.deposit)}`
+                  `${formatKRW(data!.deposit)}원`
                 )
               }
               sub="주문 가능 현금"
@@ -113,7 +113,7 @@ export function AccountSummarySection() {
                 ) : isError ? (
                   <span className="text-sm text-zinc-400">조회 실패</span>
                 ) : (
-                  `₩${formatKRW(data!.stockValue)}`
+                  `${formatKRW(data!.stockValue)}원`
                 )
               }
               sub="주식 평가금액"
@@ -129,14 +129,14 @@ export function AccountSummarySection() {
                 ) : isError ? (
                   <span className="text-sm text-zinc-400">조회 실패</span>
                 ) : (
-                  `₩${formatKRW(data!.totalAsset)}`
+                  `${formatKRW(data!.totalAsset)}원`
                 )
               }
               sub="예수금 + 주식 평가"
               highlight
             />
 
-            {/* 오늘 손익 */}
+            {/* 당일 손익 */}
             <SummaryCard
               icon={
                 isPositive ? (
@@ -145,7 +145,7 @@ export function AccountSummarySection() {
                   <TrendingDown className="h-3.5 w-3.5" style={{ color: LOSS }} />
                 )
               }
-              label="오늘 손익"
+              label="당일 손익"
               value={
                 isLoading ? (
                   <SummarySkeleton />
@@ -153,7 +153,8 @@ export function AccountSummarySection() {
                   <span className="text-sm text-zinc-400">조회 실패</span>
                 ) : (
                   <span style={{ color: isPositive ? PROFIT : LOSS }}>
-                    {isPositive ? '+' : ''}₩{formatKRW(data!.todayPnl)}
+                    {isPositive ? '+' : ''}
+                    {formatKRW(data!.todayPnl)}원
                   </span>
                 )
               }
@@ -165,6 +166,54 @@ export function AccountSummarySection() {
                   </span>
                 )
               }
+            />
+
+            {/* 누적 수익률 */}
+            <SummaryCard
+              icon={<TrendingUp className="h-3.5 w-3.5 text-amber-500" />}
+              label="누적 수익률"
+              value={
+                isLoading ? (
+                  <SummarySkeleton />
+                ) : isError ? (
+                  '-'
+                ) : (
+                  `${parseFloat(data!.cumulativeReturn.replace(/,/g, '')).toFixed(2)}%`
+                )
+              }
+              sub="전체 기간 수익률"
+            />
+
+            {/* 최대 낙폭 (MDD) */}
+            <SummaryCard
+              icon={<TrendingDown className="h-3.5 w-3.5 text-rose-400" />}
+              label="최대 낙폭 (MDD)"
+              value={
+                isLoading ? (
+                  <SummarySkeleton />
+                ) : isError ? (
+                  '-'
+                ) : (
+                  `${parseFloat(data!.mdd.replace(/,/g, '')).toFixed(2)}%`
+                )
+              }
+              sub="고점 대비 최대 하락"
+            />
+
+            {/* 승률 */}
+            <SummaryCard
+              icon={<BarChart3 className="h-3.5 w-3.5 text-emerald-500" />}
+              label="승률"
+              value={
+                isLoading ? (
+                  <SummarySkeleton />
+                ) : isError ? (
+                  '-'
+                ) : (
+                  `${parseFloat(data!.winRate.replace(/,/g, '')).toFixed(1)}%`
+                )
+              }
+              sub="익절 거래 비중"
             />
           </div>
         )}

@@ -16,6 +16,10 @@ public record BrokerBalanceSummaryResponse(
         String totalAsset,
         String todayPnl,
         String todayPnlRate,
+        String cumulativeReturn,
+        String mdd,
+        String winRate,
+        String todayWinRate,
         String tradingMode
 ) {
-}
+}

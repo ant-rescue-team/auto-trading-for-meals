@@ -35,7 +35,7 @@ export default function TopPodium({ topUsers, currentUserId }: TopPodiumProps) {
 
     return (
       <div
-        className={`animate-in slide-in-from-bottom-8 fade-in flex w-1/3 max-w-[140px] flex-col items-center justify-end px-1 duration-700 sm:px-2 ${delayClass}`}
+        className={`flex w-1/3 max-w-[140px] flex-col items-center justify-end px-1 sm:px-2 ${delayClass} animate-in fade-in slide-in-from-bottom-4 fill-mode-both duration-700`}
       >
         {/* Info */}
         <div className="mb-3 flex flex-col items-center">
