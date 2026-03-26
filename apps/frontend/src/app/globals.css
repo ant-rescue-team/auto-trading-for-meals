@@ -150,3 +150,33 @@ body {
 .recharts-wrapper * {
   outline: none !important;
 }
+
+.tutorial-target-emphasis {
+  position: relative;
+  z-index: 105;
+  border-radius: 14px;
+  outline: 2px solid #facc15;
+  box-shadow:
+    0 0 0 3px rgba(250, 204, 21, 0.2),
+    0 8px 16px rgba(15, 23, 42, 0.12);
+  animation: tutorial-pulse 1.2s ease-in-out infinite;
+  transition: outline-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+@keyframes tutorial-pulse {
+  0% {
+    box-shadow:
+      0 0 0 3px rgba(250, 204, 21, 0.18),
+      0 8px 16px rgba(15, 23, 42, 0.1);
+  }
+  50% {
+    box-shadow:
+      0 0 0 5px rgba(250, 204, 21, 0.26),
+      0 10px 20px rgba(15, 23, 42, 0.16);
+  }
+  100% {
+    box-shadow:
+      0 0 0 3px rgba(250, 204, 21, 0.18),
+      0 8px 16px rgba(15, 23, 42, 0.1);
+  }
+}

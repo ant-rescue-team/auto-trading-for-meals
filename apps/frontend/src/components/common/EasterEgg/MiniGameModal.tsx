@@ -351,13 +351,21 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({ onClose }) => {
     }
 
     let isCancelled = false;
+    let isTimedOut = false;
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
 
     const saveScoreIfNewRecord = async () => {
       setHasTriedAutoSave(true);
       setIsAutoSavingScore(true);
+      timeoutId = setTimeout(() => {
+        if (isCancelled) return;
+        isTimedOut = true;
+        setIsAutoSavingScore(false);
+        setStatusMessage('자동 저장이 지연되어 중단했어요. 잠시 후 다시 시도해 주세요.');
+      }, 8000);
       try {
         const result = await createMiniGameRanking({ score });
-        if (isCancelled) return;
+        if (isCancelled || isTimedOut) return;
 
         if (result.newRecord) {
           setStatusMessage(`신기록 ${result.bestScore}점! 자동 저장됐어요.`);
@@ -366,12 +374,15 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({ onClose }) => {
           setStatusMessage(`신기록이 아니어서 저장하지 않았어요. 최고 점수: ${result.bestScore}점`);
         }
       } catch (error) {
-        if (!isCancelled) {
+        if (!isCancelled && !isTimedOut) {
           console.error(error);
           setStatusMessage('자동 저장에 실패했어요. 로그인 상태를 확인해 주세요.');
         }
       } finally {
-        if (!isCancelled) {
+        if (timeoutId) {
+          clearTimeout(timeoutId);
+        }
+        if (!isCancelled && !isTimedOut) {
           setIsAutoSavingScore(false);
         }
       }
@@ -381,6 +392,9 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({ onClose }) => {
 
     return () => {
       isCancelled = true;
+      if (timeoutId) {
+        clearTimeout(timeoutId);
+      }
     };
   }, [gameState, hasTriedAutoSave, score]);
 

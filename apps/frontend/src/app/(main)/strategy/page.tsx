@@ -7,11 +7,16 @@ import { prefetchSectorHierarchy } from '@/domains/market-data/api/symbolApi';
 import { StrategyBuilderTopBar } from '@/domains/strategy/components/StrategyBuilderTopBar';
 import { StrategyBuilderWorkspace } from '@/domains/strategy/components/StrategyBuilderWorkspace';
 import { StrategyBatchBacktestModal } from '@/domains/strategy/components/StrategyBatchBacktestModal';
+import { StrategyBacktestProgressModal } from '@/domains/strategy/components/StrategyBacktestProgressModal';
 import { StrategyBacktestResultModal } from '@/domains/strategy/components/StrategyBacktestResultModal';
+import { StrategyOnboardingTutorialModal } from '@/domains/strategy/components/StrategyOnboardingTutorialModal';
+import { StrategyTutorialPromptModal } from '@/domains/strategy/components/StrategyTutorialPromptModal';
 import { requestStrategyBacktest } from '@/domains/strategy/api/strategyBacktestApi';
 import { fetchStrategyBuyPriorityCatalog } from '@/domains/strategy/api/strategyBuyPriorityApi';
 import { fetchStrategyFilterCatalog } from '@/domains/strategy/api/strategyFilterTemplateApi';
 import { getActiveSessions, TradingSession } from '@/domains/trading/api/tradingApi';
+import { completeFirstStart, getMyProfile } from '@/domains/user/api/userApi';
+import { useAuthStore } from '@/domains/auth/store/authStore';
 import {
   BacktestState,
   BacktestRunParams,
@@ -62,10 +67,18 @@ type DataScope = Pick<DataBlock, 'universeMarkets' | 'sectorScope'>;
 const NUMBER_REGEX = /-?\d+(?:\.\d+)?/g;
 
 const MAX_STRATEGY_COUNT = 5;
+const TUTORIAL_CREATE_LIMIT_NOTICE = '튜토리얼을 시작하려면 전략을 하나 지워주세요!';
 const BACKTEST_RETURN_STATE_KEY = 'strategy-backtest-return';
 const DEFAULT_UNIVERSE_MARKETS: UniverseMarket[] = ['KOSPI'];
 const INITIAL_STRATEGY_STATE = fromStrategyWorkspaceJson(DEFAULT_STRATEGY_WORKSPACE);
 const INITIAL_SELECTED_DATA_ID = INITIAL_STRATEGY_STATE.dataBlocks[0]?.id ?? null;
+const ZERO_SECTION_COUNTS: Record<Section, number> = {
+  universe: 0,
+  entry: 0,
+  regime: 0,
+  sizing: 0,
+  exit: 0,
+};
 const REBALANCE_CYCLE_LABELS: Record<RebalanceCycle, string> = {
   WEEKLY: '1주',
   BIWEEKLY: '2주(BIWEEKLY)',
@@ -75,6 +88,7 @@ const REBALANCE_CYCLE_LABELS: Record<RebalanceCycle, string> = {
   BIMONTHLY: '2개월(격월)',
   QUARTERLY: '3개월',
 };
+const COMPLETED_BACKTEST_STATUSES = new Set(['COMPLETED', 'SUCCESS', 'SUCCEEDED', 'PREPARED']);
 
 const normalizeUniverseMarketsForCache = (markets: UniverseMarket[]): UniverseMarket[] =>
   [...new Set(markets)].sort() as UniverseMarket[];
@@ -314,6 +328,89 @@ const normalizeSectionRules = (
     })
     .sort((left, right) => left.order - right.order);
 
+const enrichAiSectionRules = (
+  section: Section,
+  aiRules: StrategyRuleValue[],
+  options: FilterTemplateOption[],
+  policy?: FilterSectionPolicyJson,
+): StrategyRuleValue[] => {
+  const normalizedAiRules = normalizeSectionRules(section, aiRules, options);
+  const maxSelectable = Math.min(
+    sectionMaxFilters[section],
+    policy?.maxSelectable ?? sectionMaxFilters[section],
+  );
+  const minSelectable = Math.min(Math.max(0, policy?.minSelectable ?? 0), maxSelectable);
+  const optionById = new Map(options.map((option) => [option.id, option]));
+
+  const picked: StrategyRuleValue[] = [];
+  const pickedTemplateCodes = new Set<string>();
+  const pickedExclusiveGroups = new Set<string>();
+
+  const tryPickRule = (rule: StrategyRuleValue): boolean => {
+    if (picked.length >= maxSelectable) {
+      return false;
+    }
+
+    const templateCode = rule.templateCode ?? null;
+    if (templateCode) {
+      if (pickedTemplateCodes.has(templateCode)) {
+        return false;
+      }
+      const option = optionById.get(templateCode);
+      const exclusiveGroup = option?.exclusiveGroup ?? null;
+      if (exclusiveGroup && pickedExclusiveGroups.has(exclusiveGroup)) {
+        return false;
+      }
+      pickedTemplateCodes.add(templateCode);
+      if (exclusiveGroup) {
+        pickedExclusiveGroups.add(exclusiveGroup);
+      }
+    }
+
+    picked.push({
+      ...rule,
+      section,
+      order: picked.length + 1,
+    });
+    return true;
+  };
+
+  const tryPickTemplate = (option: FilterTemplateOption) => {
+    const baseRule = createRuleFromTemplate(section, option);
+    void tryPickRule(baseRule);
+  };
+
+  normalizedAiRules.forEach((rule) => {
+    void tryPickRule(rule);
+  });
+
+  options
+    .filter((option) => option.locked)
+    .forEach((option) => {
+      tryPickTemplate(option);
+    });
+
+  options
+    .filter((option) => option.defaultEnabled && !option.locked)
+    .forEach((option) => {
+      tryPickTemplate(option);
+    });
+
+  if (picked.length < minSelectable) {
+    options.forEach((option) => {
+      if (picked.length >= minSelectable) return;
+      tryPickTemplate(option);
+    });
+  }
+
+  return picked
+    .slice(0, maxSelectable)
+    .map((rule, index) => ({
+      ...rule,
+      order: index + 1,
+    }));
+};
+
 const applyCatalogDefaultsToStrategyMap = (
   source: StrategyMap,
   optionsBySection: Record<Section, FilterTemplateOption[]>,
@@ -444,11 +541,18 @@ function StrategyBuilderPageContent() {
     INITIAL_STRATEGY_STATE.backtestStateByBlock,
   );
   const [savedStrategies] = useState<SavedStrategy[]>([]);
+  const { user, setUser } = useAuthStore();
 
   const [selectedDataId, setSelectedDataId] = useState<string | null>(INITIAL_SELECTED_DATA_ID);
   const [activeItem, setActiveItem] = useState<Section | null>('universe');
   const [isBatchBacktestOpen, setIsBatchBacktestOpen] = useState(false);
   const [isBatchBacktestSubmitting, setIsBatchBacktestSubmitting] = useState(false);
+  const [progressBacktestId, setProgressBacktestId] = useState<string | null>(null);
+  const [progressStrategyLabel, setProgressStrategyLabel] = useState<string | null>(null);
+  const [progressBacktestTiming, setProgressBacktestTiming] = useState<StrategyBacktestTiming | null>(
+    null,
+  );
+  const [progressBacktestParams, setProgressBacktestParams] = useState<BacktestRunParams | null>(null);
   const [resultBacktestId, setResultBacktestId] = useState<string | null>(null);
   const [resultStrategyLabel, setResultStrategyLabel] = useState<string | null>(null);
   const [resultBacktestTiming, setResultBacktestTiming] = useState<StrategyBacktestTiming | null>(
@@ -471,6 +575,11 @@ function StrategyBuilderPageContent() {
   const [isWorkspacePersisting, setIsWorkspacePersisting] = useState(false);
   const [workspaceSyncNotice, setWorkspaceSyncNotice] = useState<string | null>(null);
   const [activeTradingSessions, setActiveTradingSessions] = useState<TradingSession[]>([]);
+  const [isTutorialPromptOpen, setIsTutorialPromptOpen] = useState(false);
+  const [isTutorialDecisionSubmitting, setIsTutorialDecisionSubmitting] = useState(false);
+  const [isTutorialOpen, setIsTutorialOpen] = useState(false);
+  const [isTutorialWaitingCreate, setIsTutorialWaitingCreate] = useState(false);
+  const [tutorialDataId, setTutorialDataId] = useState<string | null>(null);
 
   const viewportRefMap = useRef<Record<string, HTMLDivElement | null>>({});
   const selectedDataIdRef = useRef<string | null>(INITIAL_SELECTED_DATA_ID);
@@ -640,8 +749,9 @@ function StrategyBuilderPageContent() {
         setSectionPolicies(nextSectionPolicies);
         setActiveTradingSessions(sessions);
         setSelectedDataId(loadedState.dataBlocks[0]?.id ?? null);
-        setActiveItem('universe');
+        setActiveItem(loadedState.dataBlocks.length > 0 ? 'universe' : null);
         prefetchStrategyScopeHierarchy(loadedState.dataBlocks);
+
         if (!workspace) {
           setWorkspaceSyncNotice('저장된 전략이 없어 기본 워크스페이스를 불러왔습니다.');
         } else if (!catalog) {
@@ -667,6 +777,35 @@ function StrategyBuilderPageContent() {
       isMounted = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (typeof user?.firstStart === 'boolean') {
+      return;
+    }
+    getMyProfile()
+      .then((profile) => {
+        setUser(profile);
+      })
+      .catch(() => {
+        // no-op
+      });
+  }, [setUser, user?.firstStart]);
+
+  useEffect(() => {
+    if (isWorkspaceLoading) {
+      return;
+    }
+    if (!user?.firstStart) {
+      return;
+    }
+    const hasTemplateCatalog = sections.some(
+      (section) => (filterTemplateOptionsBySection[section] ?? []).length > 0,
+    );
+    if (!hasTemplateCatalog) {
+      return;
+    }
+    setIsTutorialPromptOpen(true);
+  }, [filterTemplateOptionsBySection, isWorkspaceLoading, user?.firstStart]);
 
   useEffect(() => {
     let alive = true;
@@ -773,7 +912,37 @@ function StrategyBuilderPageContent() {
   }, []);
 
   const focusSectionInCanvas = useCallback(
-    (dataId: string, section: Section): boolean => {
+    (dataId: string, section: Section, align: 'center' | 'end' = 'center'): boolean => {
+      const boardRoot = document.querySelector(
+        '[data-tutorial-id="strategy-board-root"]',
+      ) as HTMLElement | null;
+      const sectionCard = document.querySelector(
+        `[data-tutorial-id="strategy-section-${section}"]`,
+      ) as HTMLElement | null;
+      if (boardRoot && sectionCard) {
+        const boardRect = boardRoot.getBoundingClientRect();
+        const cardRect = sectionCard.getBoundingClientRect();
+        const viewportPadding = 12;
+
+        if (align === 'end') {
+          const overflowBottom = cardRect.bottom - boardRect.bottom + viewportPadding;
+          if (overflowBottom > 0) {
+            boardRoot.scrollBy({ top: overflowBottom, behavior: 'smooth' });
+          }
+          const overflowTop = boardRect.top + viewportPadding - cardRect.top;
+          if (overflowTop > 0) {
+            boardRoot.scrollBy({ top: -overflowTop, behavior: 'smooth' });
+          }
+        } else {
+          const targetTop =
+            boardRoot.scrollTop +
+            (cardRect.top - boardRect.top) -
+            (boardRoot.clientHeight - cardRect.height) / 2;
+          boardRoot.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+        }
+        return true;
+      }
+
       const viewport = viewportRefMap.current[dataId];
       const node = viewport?.querySelector(
         `[data-node-section="${section}"]`,
@@ -794,10 +963,15 @@ function StrategyBuilderPageContent() {
   );
 
   const focusSectionInCanvasWithRetry = useCallback(
-    (dataId: string, section: Section, retries = 3) => {
+    (
+      dataId: string,
+      section: Section,
+      align: 'center' | 'end' = 'center',
+      retries = 3,
+    ) => {
       let remaining = retries;
       const tryFocus = () => {
-        const didFocus = focusSectionInCanvas(dataId, section);
+        const didFocus = focusSectionInCanvas(dataId, section, align);
         if (didFocus || remaining <= 0) return;
         remaining -= 1;
         window.requestAnimationFrame(tryFocus);
@@ -807,11 +981,69 @@ function StrategyBuilderPageContent() {
     [focusSectionInCanvas],
   );
 
+  const appendNewDataBlock = useCallback(
+    (limitNotice: string): string | null => {
+      if (dataBlocks.length >= MAX_STRATEGY_COUNT) {
+        setStrategyLimitNotice(limitNotice);
+        return null;
+      }
+
+      const id = `strategy-${makeId()}`;
+      const scope: DataScope = {
+        universeMarkets: [...DEFAULT_UNIVERSE_MARKETS],
+        sectorScope: { majors: [], sectors: [] },
+      };
+      setDataBlocks((prev) => [
+        ...prev,
+        {
+          id,
+          strategyId: null,
+          name: summarizeDataScope(scope),
+          summary: `Universe: ${scope.universeMarkets.join(', ')} · Rebalance: ${REBALANCE_CYCLE_LABELS[backtestParams.rebalanceCycle]} · Max holdings: ${backtestParams.maxHoldings}`,
+          strategyName: `새 전략 ${prev.length + 1}`,
+          targetMode: 'universe',
+          universeMarkets: scope.universeMarkets,
+          targets: [],
+          sectorScope: cloneSectorScope(scope.sectorScope),
+          mode: 'custom',
+          isCompleted: false,
+          hasCompletedOnce: false,
+          editingSection: null,
+          buyPriority:
+            buyPriorityOptions.length > 0
+              ? getDefaultBuyPriorityConfig(buyPriorityOptions)
+              : createEmptyBuyPriorityConfig(),
+        },
+      ]);
+      setStrategies((prev) => ({
+        ...prev,
+        [id]: applyCatalogDefaultsToStrategyMap(
+          emptyStrategy(),
+          filterTemplateOptionsBySection,
+          sections,
+          { includeDefaultEnabled: true },
+        ),
+      }));
+      setBacktestStateByBlock((prev) => ({ ...prev, [id]: 'none' }));
+      setSelectedDataId(id);
+      setActiveItem('universe');
+      setStrategyLimitNotice(null);
+      return id;
+    },
+    [
+      backtestParams.maxHoldings,
+      backtestParams.rebalanceCycle,
+      buyPriorityOptions,
+      dataBlocks.length,
+      filterTemplateOptionsBySection,
+    ],
+  );
+
   const createDataBlock = () => {
     const hasCreatingStrategy = dataBlocks.some((b) => !b.hasCompletedOnce);
     if (hasCreatingStrategy) {
       setStrategyLimitNotice('현재 생성 중인 전략을 먼저 완료해 주세요.');
-      return;
+      return null;
     }
 
     if (selectedDataId) {
@@ -821,57 +1053,30 @@ function StrategyBuilderPageContent() {
       }
     }
 
-    if (!canCreateDataBlock) {
-      setStrategyLimitNotice(`전략은 최대 ${MAX_STRATEGY_COUNT}개까지 생성할 수 있습니다.`);
-      return;
-    }
-    const id = `strategy-${makeId()}`;
-    const scope: DataScope = {
-      universeMarkets: [...DEFAULT_UNIVERSE_MARKETS],
-      sectorScope: { majors: [], sectors: [] },
-    };
-    setDataBlocks((prev) => [
-      ...prev,
-      {
-        id,
-        strategyId: null,
-        name: summarizeDataScope(scope),
-        summary: `Universe: ${scope.universeMarkets.join(', ')} · Rebalance: ${REBALANCE_CYCLE_LABELS[backtestParams.rebalanceCycle]} · Max holdings: ${backtestParams.maxHoldings}`,
-        strategyName: `새 전략 ${prev.length + 1}`,
-        targetMode: 'universe',
-        universeMarkets: scope.universeMarkets,
-        targets: [],
-        sectorScope: cloneSectorScope(scope.sectorScope),
-        mode: 'custom',
-        isCompleted: false,
-        hasCompletedOnce: false,
-        editingSection: null,
-        buyPriority:
-          buyPriorityOptions.length > 0
-            ? getDefaultBuyPriorityConfig(buyPriorityOptions)
-            : createEmptyBuyPriorityConfig(),
-      },
-    ]);
-    setStrategies((prev) => ({
-      ...prev,
-      [id]: applyCatalogDefaultsToStrategyMap(
-        emptyStrategy(),
-        filterTemplateOptionsBySection,
-        sections,
-        { includeDefaultEnabled: true },
-      ),
-    }));
-    setBacktestStateByBlock((prev) => ({ ...prev, [id]: 'none' }));
-    window.requestAnimationFrame(() => {
-      setSelectedDataId(id);
+    const createdId = appendNewDataBlock(
+      `전략은 최대 ${MAX_STRATEGY_COUNT}개까지 생성할 수 있습니다.`,
+    );
+    if (createdId && isTutorialWaitingCreate) {
+      setTutorialDataId(createdId);
+      setIsTutorialWaitingCreate(false);
+      setIsTutorialOpen(true);
       setActiveItem('universe');
-    });
+      window.requestAnimationFrame(() => {
+        focusSectionInCanvasWithRetry(createdId, 'universe');
+      });
+    }
+    return createdId;
   };
 
   const cancelStrategyCreation = (dataId: string) => {
     if (isBlockLocked(dataId)) {
       setWorkspaceSyncNotice('자동매매에서 사용 중인 전략은 수정/삭제할 수 없습니다.');
       return;
+    }
+    if (tutorialDataId === dataId) {
+      setIsTutorialOpen(false);
+      setIsTutorialWaitingCreate(false);
+      setTutorialDataId(null);
     }
     setDataBlocks((prev) => prev.filter((b) => b.id !== dataId));
     setStrategies((prev) => {
@@ -1210,7 +1415,7 @@ function StrategyBuilderPageContent() {
       setIsBatchBacktestSubmitting(true);
       const result = await requestStrategyBacktest(params);
       const normalizedStatus = (result.status ?? '').toUpperCase();
-      const isCompleted = normalizedStatus === 'COMPLETED';
+      const isCompleted = COMPLETED_BACKTEST_STATUSES.has(normalizedStatus);
 
       setBacktestStateByBlock((prev) => ({
         ...prev,
@@ -1232,14 +1437,26 @@ function StrategyBuilderPageContent() {
           ? `요청 완료: ${target.label} · 전략ID ${result.strategyId} · 상태 ${result.status} · 요청ID ${result.requestId} · 소요 ${result.elapsedMs ?? '-'}ms`
           : `요청 접수: ${target.label} · 전략ID ${result.strategyId} · 상태 ${result.status} · 요청ID ${result.requestId} (백그라운드 실행 중)`,
       );
-      setResultBacktestId(result.requestId);
-      setResultStrategyLabel(target.label);
-      setResultBacktestTiming({
+      const nextTiming = {
         startedAt: result.startedAt,
         finishedAt: result.finishedAt,
         elapsedMs: result.elapsedMs,
-      });
-      setResultBacktestParams(params);
+      };
+      if (isCompleted) {
+        setResultBacktestId(result.requestId);
+        setResultStrategyLabel(target.label);
+        setResultBacktestTiming(nextTiming);
+        setResultBacktestParams(params);
+        setProgressBacktestId(null);
+        setProgressStrategyLabel(null);
+        setProgressBacktestTiming(null);
+        setProgressBacktestParams(null);
+      } else {
+        setProgressBacktestId(result.requestId);
+        setProgressStrategyLabel(target.label);
+        setProgressBacktestTiming(nextTiming);
+        setProgressBacktestParams(params);
+      }
       setIsBatchBacktestOpen(false);
     } catch (error) {
       const message = axios.isAxiosError(error)
@@ -1398,13 +1615,13 @@ function StrategyBuilderPageContent() {
             ? emptyStrategy()
             : cloneStrategyMap(prev[finalTargetId!] ?? emptyStrategy());
         const nextStrategy: StrategyMap = { ...currentStrategy };
+        const aiRulesBySection = recommended.rulesBySection ?? {};
 
-        (Object.entries(recommended.rulesBySection) as [Section, ChatbotRule[]][]).forEach(
-          ([section, rules]) => {
-            const targetSection = section as Section;
-            const options = filterTemplateOptionsBySection[targetSection] ?? [];
+        sections.forEach((targetSection) => {
+          const options = filterTemplateOptionsBySection[targetSection] ?? [];
+          const aiSectionRules = aiRulesBySection[targetSection] ?? [];
 
-            const newRules: StrategyRuleValue[] = rules.map(
+          const parsedAiRules: StrategyRuleValue[] = aiSectionRules.map(
               (aiRule: ChatbotRule, index: number) => {
                 const matchedOption = options.find((o) => o.id === aiRule.id);
 
@@ -1431,9 +1648,13 @@ function StrategyBuilderPageContent() {
               },
             );
 
-            nextStrategy[targetSection] = newRules.slice(0, sectionMaxFilters[targetSection]);
-          },
-        );
+          nextStrategy[targetSection] = enrichAiSectionRules(
+            targetSection,
+            parsedAiRules,
+            options,
+            sectionPolicies[targetSection],
+          );
+        });
 
         return {
           ...prev,
@@ -1444,7 +1665,14 @@ function StrategyBuilderPageContent() {
       setWorkspaceSyncNotice('AI 추천 전략이 적용되었습니다.');
       setTimeout(() => setWorkspaceSyncNotice(null), 3000);
     },
-    [selectedDataId, filterTemplateOptionsBySection, dataBlocks, buyPriorityOptions, isBlockLocked],
+    [
+      selectedDataId,
+      filterTemplateOptionsBySection,
+      sectionPolicies,
+      dataBlocks,
+      buyPriorityOptions,
+      isBlockLocked,
+    ],
   );
 
   const currentStrategyContext = useMemo(() => {
@@ -1508,6 +1736,111 @@ function StrategyBuilderPageContent() {
     return JSON.stringify(contextObj, null, 2);
   }, [selectedDataId, dataBlocks, effectiveStrategies]);
 
+  const tutorialStrategyData = useMemo(() => {
+    if (!tutorialDataId) {
+      return null;
+    }
+    const targetBlock = dataBlocks.find((block) => block.id === tutorialDataId);
+    if (!targetBlock) {
+      return null;
+    }
+    if (isBlockLocked(targetBlock.id)) {
+      return null;
+    }
+    return targetBlock;
+  }, [dataBlocks, isBlockLocked, tutorialDataId]);
+
+  const tutorialSelectedSectionCounts = useMemo<Record<Section, number>>(() => {
+    if (!tutorialStrategyData) {
+      return ZERO_SECTION_COUNTS;
+    }
+    const targetStrategy = effectiveStrategies[tutorialStrategyData.id] ?? emptyStrategy();
+    return {
+      universe: targetStrategy.universe.length,
+      entry: targetStrategy.entry.length,
+      regime: targetStrategy.regime.length,
+      sizing: targetStrategy.sizing.length,
+      exit: targetStrategy.exit.length,
+    };
+  }, [effectiveStrategies, tutorialStrategyData]);
+
+  const moveTutorialToSection = useCallback(
+    (section: Section) => {
+      if (!tutorialDataId) {
+        setWorkspaceSyncNotice('튜토리얼 대상 전략을 찾지 못했습니다. 튜토리얼을 다시 시작해 주세요.');
+        return;
+      }
+      const tutorialBlock = dataBlocks.find((block) => block.id === tutorialDataId);
+      if (!tutorialBlock || isBlockLocked(tutorialDataId)) {
+        setWorkspaceSyncNotice('튜토리얼 대상 전략을 찾지 못했습니다. 튜토리얼을 다시 시작해 주세요.');
+        return;
+      }
+      if (tutorialBlock.mode !== 'custom') {
+        enterEditMode(tutorialDataId);
+      }
+      setSelectedDataId(tutorialDataId);
+      setActiveItem(section);
+      window.requestAnimationFrame(() => {
+        focusSectionInCanvasWithRetry(tutorialDataId, section, 'end');
+      });
+    },
+    [dataBlocks, enterEditMode, focusSectionInCanvasWithRetry, isBlockLocked, tutorialDataId],
+  );
+
+  const openGuidedTutorial = useCallback(() => {
+    if (!canCreateDataBlock) {
+      setStrategyLimitNotice(TUTORIAL_CREATE_LIMIT_NOTICE);
+      return;
+    }
+    setTutorialDataId(null);
+    setIsTutorialWaitingCreate(true);
+    setIsTutorialOpen(true);
+    setStrategyLimitNotice(null);
+  }, [canCreateDataBlock]);
+
+  const closeTutorial = useCallback(() => {
+    setIsTutorialOpen(false);
+    setIsTutorialWaitingCreate(false);
+    setTutorialDataId(null);
+  }, []);
+
+  const completeFirstStartAndSyncStore = useCallback(async () => {
+    await completeFirstStart();
+    if (user) {
+      setUser({ ...user, firstStart: false });
+      return;
+    }
+    const profile = await getMyProfile();
+    setUser(profile);
+  }, [setUser, user]);
+
+  const handleTutorialDecision = useCallback(
+    async (openTutorial: boolean) => {
+      if (isTutorialDecisionSubmitting) {
+        return;
+      }
+      setIsTutorialDecisionSubmitting(true);
+      try {
+        await completeFirstStartAndSyncStore();
+        setIsTutorialPromptOpen(false);
+        if (openTutorial) {
+          openGuidedTutorial();
+        } else {
+          setIsTutorialOpen(false);
+        }
+      } catch {
+        setWorkspaceSyncNotice('튜토리얼 상태를 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.');
+      } finally {
+        setIsTutorialDecisionSubmitting(false);
+      }
+    },
+    [completeFirstStartAndSyncStore, isTutorialDecisionSubmitting, openGuidedTutorial],
+  );
+
+  const openTutorialFromHeader = useCallback(() => {
+    openGuidedTutorial();
+  }, [openGuidedTutorial]);
+
   return (
     <div className="flex h-[calc(100vh-3.5rem)] flex-col bg-[#f8f6f0]">
       <StrategyBuilderTopBar
@@ -1515,6 +1848,9 @@ function StrategyBuilderPageContent() {
         strategyCount={dataBlocks.length}
         maxStrategyCount={MAX_STRATEGY_COUNT}
         canCreateDataBlock={canCreateDataBlock}
+        canOpenTutorial={canCreateDataBlock}
+        tutorialDisabledReason={TUTORIAL_CREATE_LIMIT_NOTICE}
+        onOpenTutorial={openTutorialFromHeader}
         onOpenBatchBacktest={() => {
           void openBatchBacktestWithAutoSave();
         }}
@@ -1598,6 +1934,64 @@ function StrategyBuilderPageContent() {
             window.sessionStorage.removeItem(BACKTEST_RETURN_STATE_KEY);
           }
         }}
+      />
+      <StrategyBacktestProgressModal
+        isOpen={Boolean(progressBacktestId)}
+        backtestId={progressBacktestId}
+        strategyLabel={progressStrategyLabel}
+        onClose={() => {
+          setProgressBacktestId(null);
+          setProgressStrategyLabel(null);
+          setProgressBacktestTiming(null);
+          setProgressBacktestParams(null);
+        }}
+        onCompleted={() => {
+          setProgressBacktestId((prev) => {
+            if (prev) {
+              setResultBacktestId(prev);
+            }
+            return null;
+          });
+          setProgressStrategyLabel((prev) => {
+            setResultStrategyLabel(prev);
+            return null;
+          });
+          setProgressBacktestTiming((prev) => {
+            setResultBacktestTiming(prev);
+            return null;
+          });
+          setProgressBacktestParams((prev) => {
+            setResultBacktestParams(prev);
+            return null;
+          });
+        }}
+        onFailed={(message) => {
+          setLastBatchRunSummary(message);
+          setProgressBacktestId(null);
+          setProgressStrategyLabel(null);
+          setProgressBacktestTiming(null);
+          setProgressBacktestParams(null);
+        }}
+      />
+      <StrategyTutorialPromptModal
+        isOpen={isTutorialPromptOpen}
+        isSubmitting={isTutorialDecisionSubmitting}
+        onYes={() => {
+          void handleTutorialDecision(true);
+        }}
+        onNo={() => {
+          void handleTutorialDecision(false);
+        }}
+      />
+      <StrategyOnboardingTutorialModal
+        isOpen={isTutorialOpen}
+        activeSection={activeSection}
+        isStrategyPrepared={Boolean(tutorialStrategyData)}
+        selectedSectionCounts={tutorialSelectedSectionCounts}
+        filterOptionsBySection={filterTemplateOptionsBySection}
+        sectionPolicies={sectionPolicies}
+        onMoveToSection={moveTutorialToSection}
+        onClose={closeTutorial}
       />
       <ChatbotContainer
         strategyId={selectedDataId ?? undefined}

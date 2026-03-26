@@ -11,6 +11,7 @@ export interface UserProfile {
   nickname: string | null;
   provider: string;
   lastViewedSymbolId: number | null;
+  firstStart: boolean;
 }
 
 /** 내 프로필 조회 */
@@ -30,4 +31,9 @@ export const checkNickname = async (nickname: string): Promise<boolean> => {
 /** 닉네임 설정 */
 export const updateNickname = async (nickname: string): Promise<void> => {
   await apiClient.patch('/api/users/nickname', { nickname });
+};
+
+/** 전략/백테스트 첫 시작 튜토리얼 완료 */
+export const completeFirstStart = async (): Promise<void> => {
+  await apiClient.patch('/api/users/first-start/complete');
 };

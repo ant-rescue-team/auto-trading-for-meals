@@ -19,6 +19,7 @@ public class StrategyFilterTemplateItem {
     String filterName;
     String summaryName;
     String detailDescription;
+    String effectDescription;
     int parameterCount;
     String expression;
     Boolean isAdjustable;

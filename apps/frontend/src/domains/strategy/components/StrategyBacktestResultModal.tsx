@@ -7,7 +7,9 @@ import {
   fetchStrategyBacktestReturns,
   StrategyBacktestEventsResult,
   StrategyBacktestOverviewResult,
+  StrategyBacktestProgressResult,
   StrategyBacktestReturnsResult,
+  getStrategyBacktestProgressSseUrl,
 } from '@/domains/strategy/api/strategyBacktestApi';
 import { BacktestRunParams } from '@/domains/strategy/contracts/strategyContract';
 
@@ -21,6 +23,7 @@ const TERMINAL_BACKTEST_STATUSES = new Set([
   'COMPLETED',
   'SUCCESS',
   'SUCCEEDED',
+  'PREPARED',
   'FAILED',
   'CANCELED',
   'CANCELLED',
@@ -66,6 +69,7 @@ const TAB_MAX_POLL_ATTEMPTS = 100;
 const isOverviewReady = (data: StrategyBacktestOverviewResult | null | undefined): boolean => {
   return Boolean(data?.summary);
 };
+const clampPercent = (value: number): number => Math.max(0, Math.min(100, Math.floor(value)));
 
 function StrategyBacktestResultModalContent({
   backtestId,
@@ -83,6 +87,7 @@ function StrategyBacktestResultModalContent({
   const [returnsError, setReturnsError] = useState<string | null>(null);
   const [eventsError, setEventsError] = useState<string | null>(null);
   const [liveStatus, setLiveStatus] = useState<string>('');
+  const [liveProgress, setLiveProgress] = useState<StrategyBacktestProgressResult | null>(null);
   const [overviewPollAttempt, setOverviewPollAttempt] = useState(0);
   const [lastOverviewPingAt, setLastOverviewPingAt] = useState<number | null>(null);
 
@@ -111,6 +116,39 @@ function StrategyBacktestResultModalContent({
   };
 
   useEffect(() => {
+    let eventSource: EventSource | null = null;
+
+    setLiveProgress(null);
+
+    const consumeProgress = (event: MessageEvent<string>) => {
+      try {
+        const payload = JSON.parse(event.data) as StrategyBacktestProgressResult;
+        if (!payload || payload.backtestId !== backtestId) return;
+        setLiveProgress(payload);
+        if (payload.status) {
+          setLiveStatus(payload.status.toUpperCase());
+        }
+      } catch {
+        // no-op
+      }
+    };
+
+    eventSource = new EventSource(getStrategyBacktestProgressSseUrl(backtestId), {
+      withCredentials: true,
+    });
+    eventSource.addEventListener('progress', consumeProgress as EventListener);
+    eventSource.onerror = () => {
+      // Keep overview polling fallback when SSE connection is unstable.
+    };
+
+    return () => {
+      if (eventSource) {
+        eventSource.close();
+      }
+    };
+  }, [backtestId]);
+
+  useEffect(() => {
     let cancelled = false;
     let timeoutId: ReturnType<typeof setTimeout> | null = null;
     let attempts = 0;
@@ -122,6 +160,7 @@ function StrategyBacktestResultModalContent({
     setEventsData(null);
     setEventsError(null);
     setLiveStatus('');
+    setLiveProgress(null);
     setOverviewPollAttempt(0);
     setLastOverviewPingAt(null);
 
@@ -330,29 +369,41 @@ function StrategyBacktestResultModalContent({
   }, [activeTab, backtestId, eventsData, eventsError, overview]);
 
   const overviewLoading = !overview && !overviewError;
-  const status = (overview?.status ?? liveStatus ?? '').toUpperCase();
+  const status = (liveProgress?.status ?? overview?.status ?? liveStatus ?? '').toUpperCase();
   const isOverviewDone = isOverviewReady(overview);
   const isBacktestFailed = FAILED_BACKTEST_STATUSES.has(status);
   const isBacktestRunning = !isOverviewDone && !isBacktestFailed;
   const returnsLoading = activeTab === 'returns' && !returnsData && !returnsError;
   const eventsLoading = activeTab === 'composition' && !eventsData && !eventsError;
+  const hasSseProgress = liveProgress?.progressPercent != null;
   const progressPercent = (() => {
+    if (hasSseProgress) return clampPercent(liveProgress?.progressPercent ?? 0);
     if (isOverviewDone) return 100;
     if (isBacktestFailed) return 100;
-    if (status === 'QUEUED' || status === 'PENDING' || status === 'REQUESTED') return 20;
+    if (status === 'QUEUED' || status === 'PENDING' || status === 'REQUESTED' || status === 'RECEIVED') return 20;
     if (status === 'RUNNING' || status === 'PROCESSING' || status === 'IN_PROGRESS') return 55;
     if (status === 'COMPLETED' || status === 'SUCCESS' || status === 'SUCCEEDED') return 85;
     return Math.min(90, 10 + Math.floor((overviewPollAttempt / OVERVIEW_MAX_POLL_ATTEMPTS) * 70));
   })();
   const progressText = (() => {
+    if (liveProgress?.message?.trim()) return liveProgress.message;
     if (isOverviewDone) return '결과 준비 완료';
     if (isBacktestFailed) return '백테스트 실패';
-    if (status === 'QUEUED' || status === 'PENDING' || status === 'REQUESTED') return '요청 접수';
+    if (status === 'QUEUED' || status === 'PENDING' || status === 'REQUESTED' || status === 'RECEIVED') return '요청 접수';
     if (status === 'RUNNING' || status === 'PROCESSING' || status === 'IN_PROGRESS')
       return '백테스트 계산 중';
     if (status === 'COMPLETED' || status === 'SUCCESS' || status === 'SUCCEEDED')
       return '결과 집계 중';
     return '결과 준비 중';
+  })();
+  const progressDetailText = (() => {
+    const processed = liveProgress?.processedTradingDays;
+    const total = liveProgress?.totalTradingDays;
+    const currentDate = liveProgress?.currentDate;
+    if (typeof processed === 'number' && typeof total === 'number' && total > 0) {
+      return `기준일 ${currentDate ?? '-'} · 거래일 ${processed}/${total}`;
+    }
+    return `폴링 ${overviewPollAttempt}/${OVERVIEW_MAX_POLL_ATTEMPTS}${lastOverviewPingAt ? ` · 최근 갱신 ${new Date(lastOverviewPingAt).toLocaleTimeString('ko-KR')}` : ''}`;
   })();
 
   const renderBody = () => {
@@ -539,10 +590,7 @@ function StrategyBacktestResultModalContent({
               </div>
               <div className="mt-2 flex items-center justify-between text-[11px] text-amber-700/90">
                 <span>상태: {status || 'POLLING'}</span>
-                <span>
-                  폴링 {overviewPollAttempt}/{OVERVIEW_MAX_POLL_ATTEMPTS}
-                  {lastOverviewPingAt ? ` · 최근 갱신 ${new Date(lastOverviewPingAt).toLocaleTimeString('ko-KR')}` : ''}
-                </span>
+                <span>{progressDetailText}</span>
               </div>
             </div>
           )}

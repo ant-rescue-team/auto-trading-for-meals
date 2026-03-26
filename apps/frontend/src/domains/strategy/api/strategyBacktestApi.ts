@@ -73,6 +73,19 @@ export type StrategyBacktestEventsResult = {
   }>;
 };
 
+export type StrategyBacktestProgressResult = {
+  backtestId: string;
+  status: string;
+  message: string;
+  startDate: string | null;
+  endDate: string | null;
+  currentDate: string | null;
+  processedTradingDays: number;
+  totalTradingDays: number;
+  progressPercent: number;
+  updatedAt: string | null;
+};
+
 export type StrategyLatestBacktestSummary = {
   strategyId: number;
   backtestId: string;
@@ -133,4 +146,9 @@ export const fetchLatestStrategyBacktestSummaries = async (
     },
   );
   return response.data.data;
+};
+
+export const getStrategyBacktestProgressSseUrl = (backtestId: string): string => {
+  const baseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080';
+  return `${baseUrl}/api/strategies/backtests/${encodeURIComponent(backtestId)}/progress/stream`;
 };

@@ -107,6 +107,7 @@ export type FilterTemplateJson = {
   filterName: string;
   summaryName: string;
   detailDescription: string;
+  effectDescription?: string;
   parameterCount: number;
   expression: string;
   isAdjustable?: boolean;
@@ -136,6 +137,7 @@ export type FilterTemplateOption = {
   filterName: string;
   summaryName: string;
   detailDescription: string;
+  effectDescription?: string;
   parameterCount: number;
   title: string;
   line: string;

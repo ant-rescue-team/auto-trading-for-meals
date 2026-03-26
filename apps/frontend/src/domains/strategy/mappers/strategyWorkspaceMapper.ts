@@ -242,29 +242,9 @@ export const fromStrategyWorkspaceJson = (workspace: StrategyWorkspaceJson): Str
   const drafts = workspace.strategies;
   if (drafts.length === 0) {
     return {
-      dataBlocks: [
-        {
-          id: 'strategy-root',
-          strategyId: null,
-          name: '유니버스(KOSPI)',
-          summary: 'Universe: KOSPI',
-          strategyName: '새 전략 1',
-          targetMode: 'universe',
-          universeMarkets: ['KOSPI'],
-          targets: [],
-          sectorScope: {
-            majors: [],
-            sectors: [],
-          },
-          mode: 'custom',
-          isCompleted: false,
-          hasCompletedOnce: false,
-          editingSection: null,
-          buyPriority: { ...DEFAULT_BUY_PRIORITY },
-        },
-      ],
-      strategies: { 'strategy-root': cloneStrategyMap(EMPTY_STRATEGY_MAP) },
-      backtestStateByBlock: { 'strategy-root': 'none' },
+      dataBlocks: [],
+      strategies: {},
+      backtestStateByBlock: {},
       backtestParams: {
         ...workspace.backtestDefaults,
         startDate: normalizeStartDate(workspace.backtestDefaults.startDate),

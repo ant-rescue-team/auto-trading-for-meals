@@ -6,6 +6,7 @@ import com.atm.domain.strategy.dto.response.StrategyBacktestOverviewResponse;
 import com.atm.domain.strategy.dto.response.StrategyBacktestRequestResponse;
 import com.atm.domain.strategy.dto.response.StrategyBacktestReturnsResponse;
 import com.atm.domain.strategy.dto.response.StrategyLatestBacktestSummaryResponse;
+import com.atm.domain.strategy.service.StrategyBacktestProgressSseService;
 import com.atm.domain.strategy.service.StrategyBacktestQueryService;
 import com.atm.domain.strategy.service.StrategyBacktestRequestService;
 import com.atm.global.dto.ApiResponse;
@@ -13,8 +14,10 @@ import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -27,6 +30,7 @@ public class StrategyBacktestController {
 
     private final StrategyBacktestRequestService strategyBacktestRequestService;
     private final StrategyBacktestQueryService strategyBacktestQueryService;
+    private final StrategyBacktestProgressSseService strategyBacktestProgressSseService;
 
     @PostMapping("/requests")
     @ResponseStatus(HttpStatus.ACCEPTED)
@@ -50,6 +54,23 @@ public class StrategyBacktestController {
             @PathVariable String backtestId
     ) {
         return ApiResponse.success(strategyBacktestQueryService.getOverview(backtestId));
+    }
+
+    @GetMapping(value = "/{backtestId}/progress/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter streamBacktestProgress(
+            @PathVariable String backtestId
+    ) {
+        StrategyBacktestProgressSseService.Registration registration = strategyBacktestProgressSseService.register(backtestId);
+        SseEmitter emitter = registration.emitter();
+
+        Runnable cleanup = () -> strategyBacktestProgressSseService.unregister(registration.backtestId(), registration.emitterId());
+        emitter.onCompletion(cleanup);
+        emitter.onTimeout(() -> {
+            cleanup.run();
+            emitter.complete();
+        });
+        emitter.onError(ignored -> cleanup.run());
+        return emitter;
     }
 
     @GetMapping("/{backtestId}/returns")

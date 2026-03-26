@@ -535,6 +535,7 @@ export function StrategyBoard({
 
   return (
     <div
+      data-tutorial-id="strategy-board-root"
       className={`hide-scrollbar min-w-0 overflow-x-hidden ${isAllBlocksCompletedCompact ? 'overflow-visible' : 'h-full overflow-y-auto'}`}
     >
       <div className="space-y-4">
@@ -717,6 +718,7 @@ export function StrategyBoard({
               className="relative flex w-full items-start justify-center"
             >
               <div
+                data-tutorial-id={selectedDataId === block.id ? 'strategy-card-primary' : undefined}
                 className={`w-full min-w-0 rounded-xl border ${isCompact ? 'p-2.5' : 'p-3'} ${selectedDataId === block.id ? 'border-[var(--color-oatmeal-brown)]/40 bg-white ring-1 ring-[var(--color-oatmeal-brown)]/20' : 'border-zinc-200 bg-white'}`}
                 onClick={() => setSelectedDataId(block.id)}
               >
@@ -792,6 +794,7 @@ export function StrategyBoard({
                               setInfoOpenDataId((prev) => (prev === block.id ? null : prev));
                               setScopeOpenDataId((prev) => (prev === block.id ? null : prev));
                             }}
+                            data-tutorial-id="strategy-buy-priority-button"
                             className="rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs text-zinc-700 hover:bg-zinc-50"
                           >
                             우선순위 선택
@@ -805,6 +808,7 @@ export function StrategyBoard({
                               setInfoOpenDataId((prev) => (prev === block.id ? null : prev));
                               setBuyPriorityOpenDataId((prev) => (prev === block.id ? null : prev));
                             }}
+                            data-tutorial-id="strategy-scope-button"
                             className="rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs text-zinc-700 hover:bg-zinc-50"
                           >
                             종목/업종 선택
@@ -892,7 +896,10 @@ export function StrategyBoard({
                   ref={(el) => setViewportRef(block.id, el)}
                   className={`rounded-lg border border-zinc-200 bg-zinc-50/80 p-2 ${isCompact ? 'overflow-hidden' : 'overflow-visible'}`}
                 >
-                  <div className="grid w-full grid-cols-1 gap-2 xl:grid-cols-5">
+                  <div
+                    className="grid w-full grid-cols-1 gap-2 xl:grid-cols-5"
+                    data-tutorial-id={selectedDataId === block.id ? 'strategy-section-grid' : undefined}
+                  >
                     {sections.map((section) => {
                       const rules = rowStrategy[section];
                       const lines = rules.map((rule) => rule.expression);
@@ -991,11 +998,32 @@ export function StrategyBoard({
                       const goToNextSection = () => {
                         if (!hasNextSection) return;
                         const next = sections[nextSectionIndex];
+                        const scrollNextSectionToBottom = () => {
+                          const selector = `[data-tutorial-id="strategy-section-${next}"]`;
+                          const scrollWithRetry = (remaining: number) => {
+                            const target = document.querySelector(selector);
+                            if (target instanceof HTMLElement) {
+                              target.scrollIntoView({
+                                behavior: 'smooth',
+                                block: 'end',
+                                inline: 'nearest',
+                              });
+                              return;
+                            }
+                            if (remaining <= 0) return;
+                            window.requestAnimationFrame(() => scrollWithRetry(remaining - 1));
+                          };
+                          // 섹션 전환 렌더 이후 높이가 확정된 뒤 스크롤합니다.
+                          window.requestAnimationFrame(() => {
+                            window.requestAnimationFrame(() => scrollWithRetry(4));
+                          });
+                        };
                         setMaxUnlockedSectionIndexByDataId((prev) => ({
                           ...prev,
                           [block.id]: Math.max(prev[block.id] ?? maxUnlockedSectionIndex, nextSectionIndex),
                         }));
                         setActiveSection(next);
+                        scrollNextSectionToBottom();
                       };
 
                       const saveCurrentSection = (options?: {
@@ -1039,6 +1067,9 @@ export function StrategyBoard({
                       return (
                         <div
                           key={`${block.id}:${section}`}
+                          data-tutorial-id={
+                            selectedDataId === block.id ? `strategy-section-${section}` : undefined
+                          }
                           className="touch-none"
                           style={{ opacity: isFutureSection ? 0.62 : 0.98 }}
                         >
@@ -1262,8 +1293,15 @@ export function StrategyBoard({
                                                           )}
                                                         <Tooltip
                                                           content={
-                                                            <div className="max-w-[210px] text-[11px] leading-snug whitespace-normal">
-                                                              {option.detailDescription}
+                                                            <div className="max-w-[230px] space-y-1.5 text-[11px] leading-snug whitespace-normal">
+                                                              <div className="text-zinc-700">
+                                                                {option.detailDescription}
+                                                              </div>
+                                                              {option.effectDescription && (
+                                                                <div className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-1 font-medium text-emerald-700">
+                                                                  기대효과: {option.effectDescription}
+                                                                </div>
+                                                              )}
                                                             </div>
                                                           }
                                                           position="top"
@@ -1274,9 +1312,9 @@ export function StrategyBoard({
                                                             type="button"
                                                             disabled={isBlockedOption}
                                                             aria-label={`${option.summaryName} 상세 설명`}
-                                                            className="rounded border border-zinc-200 bg-white p-0.5 text-zinc-500 hover:bg-zinc-50 hover:text-zinc-700 disabled:cursor-not-allowed disabled:opacity-40"
+                                                            className="rounded border border-zinc-200/80 bg-white p-0.5 text-zinc-400 hover:border-zinc-300 hover:text-zinc-600 disabled:cursor-not-allowed disabled:opacity-35"
                                                           >
-                                                            <Info className="h-3 w-3" />
+                                                            <Info className="h-2.5 w-2.5" />
                                                           </button>
                                                         </Tooltip>
                                                       </div>
@@ -1496,6 +1534,11 @@ export function StrategyBoard({
                                       <button
                                         type="button"
                                         onClick={goToNextSection}
+                                        data-tutorial-id={
+                                          selectedDataId === block.id
+                                            ? `strategy-section-next-${section}`
+                                            : undefined
+                                        }
                                         className="mt-1 flex w-full items-center justify-center gap-1 rounded-lg border border-zinc-300 bg-zinc-50 px-2 py-1.5 text-[11px] font-semibold text-zinc-700 transition hover:bg-zinc-100"
                                       >
                                         다음 단계 <ChevronRight className="h-3.5 w-3.5" />
@@ -1510,6 +1553,11 @@ export function StrategyBoard({
                                           setInfoOpenDataId(null);
                                           setScopeOpenDataId(null);
                                         }}
+                                        data-tutorial-id={
+                                          selectedDataId === block.id
+                                            ? `strategy-section-next-${section}`
+                                            : undefined
+                                        }
                                         disabled={!canCompleteStrategy}
                                         className={`mt-1 flex w-full items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition ${canCompleteStrategy ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : 'cursor-not-allowed border-zinc-200 bg-zinc-100 text-zinc-400'}`}
                                       >
@@ -1660,7 +1708,7 @@ export function StrategyBoard({
 
               {canEditInBoard && scopeOpenDataId === block.id && (
                 <div
-                  className="fixed inset-0 z-[80] flex items-center justify-center bg-zinc-900/40 px-4"
+                  className="fixed inset-0 z-[108] flex items-center justify-center bg-zinc-900/40 px-4"
                   onClick={() => {
                     setScopeOpenDataId(null);
                     setCompletionFlowDataId(null);
@@ -1668,6 +1716,7 @@ export function StrategyBoard({
                 >
                   <div
                     className="flex max-h-[80vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xl"
+                    data-tutorial-id="strategy-scope-modal"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <div className="flex items-center justify-between border-b border-zinc-200 px-4 py-3">
@@ -1716,6 +1765,7 @@ export function StrategyBoard({
                             setScopeOpenDataId(null);
                             setCompletionFlowDataId(null);
                           }}
+                          data-tutorial-id="strategy-scope-complete"
                           className="rounded-md border border-[var(--color-oatmeal-brown)]/40 bg-[var(--color-oatmeal-brown)] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#6b5f42]"
                         >
                           완료

@@ -4,5 +4,6 @@ public record UserProfileResponse(
         Long id,
         String nickname,
         String provider,
-        Long lastViewedSymbolId) {
+        Long lastViewedSymbolId,
+        boolean firstStart) {
 }

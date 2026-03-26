@@ -38,6 +38,9 @@ public class User extends BaseTimeEntity {
     @Column(name = "leaderboard_public_live", nullable = false)
     private boolean leaderboardPublicLive = true;
 
+    @Column(name = "first_start", nullable = false)
+    private boolean firstStart = true;
+
     @Builder
     public User(String socialId, String provider, String nickname) {
         this.socialId = socialId;
@@ -61,5 +64,9 @@ public class User extends BaseTimeEntity {
         if ("LIVE".equalsIgnoreCase(tradingMode)) {
             this.leaderboardPublicLive = isPublic;
         }
+    }
+
+    public void completeFirstStart() {
+        this.firstStart = false;
     }
 }

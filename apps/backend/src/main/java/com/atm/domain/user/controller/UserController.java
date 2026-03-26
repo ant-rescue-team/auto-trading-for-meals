@@ -37,4 +37,11 @@ public class UserController {
         userService.updateNickname(userId, request.nickname());
         return ApiResponse.success(null);
     }
+
+    // 전략/백테스트 첫 진입 튜토리얼 확인 완료 처리 API
+    @PatchMapping("/first-start/complete")
+    public ApiResponse<Void> completeFirstStart(@AuthenticationPrincipal Long userId) {
+        userService.completeFirstStart(userId);
+        return ApiResponse.success(null);
+    }
 }

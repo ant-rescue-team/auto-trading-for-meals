@@ -213,6 +213,7 @@ export const toFilterTemplateOption = (item: FilterTemplateJson): FilterTemplate
   filterName: item.filterName,
   summaryName: item.summaryName,
   detailDescription: item.detailDescription,
+  effectDescription: item.effectDescription,
   parameterCount: item.parameterCount,
   title: item.summaryName,
   line: item.expression,

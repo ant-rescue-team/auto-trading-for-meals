@@ -47,6 +47,7 @@ public class StrategyBacktestRequestService {
     private final StrategyBacktestRepository strategyBacktestRepository;
     private final StrategyDraftRepository strategyDraftRepository;
     private final StrategyBacktestAsyncService strategyBacktestAsyncService;
+    private final StrategyBacktestProgressSseService strategyBacktestProgressSseService;
     private final UserRepository userRepository;
     private final StringRedisTemplate stringRedisTemplate;
     @Value("${strategy.backtest.reuse-result-enabled:true}")
@@ -117,6 +118,15 @@ public class StrategyBacktestRequestService {
                 .requestHash(requestHash)
                 .strategySnapshotJson(buildStrategySnapshotJson(draft, runRequest, computedEndDate))
                 .build());
+
+        strategyBacktestProgressSseService.publishProgress(
+                backtest,
+                "RECEIVED",
+                "요청 접수",
+                null,
+                0,
+                0
+        );
 
         registerAsyncSimulation(backtest.getId(), lockKey);
 

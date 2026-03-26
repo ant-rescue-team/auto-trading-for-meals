@@ -18,6 +18,7 @@ public class StrategyBacktestAsyncService {
 
     private final StrategyBacktestRepository strategyBacktestRepository;
     private final StrategyBacktestSimulationService strategyBacktestSimulationService;
+    private final StrategyBacktestProgressSseService strategyBacktestProgressSseService;
     private final StringRedisTemplate stringRedisTemplate;
 
     @Async
@@ -28,11 +29,29 @@ public class StrategyBacktestAsyncService {
                     .orElseThrow(() -> new IllegalStateException("Backtest not found: " + backtestId));
 
             backtest.markRunning();
+            strategyBacktestProgressSseService.publishProgress(
+                    backtest,
+                    "RUNNING",
+                    "백테스트 계산 시작",
+                    backtest.getStartDate(),
+                    0,
+                    0
+            );
             strategyBacktestSimulationService.simulateOneYear(backtest);
         } catch (Exception exception) {
             log.error("[StrategyBacktest] async simulation failed - backtestId={}", backtestId, exception);
             strategyBacktestRepository.findById(backtestId)
-                    .ifPresent(backtest -> backtest.markFailed(OffsetDateTime.now()));
+                    .ifPresent(backtest -> {
+                        backtest.markFailed(OffsetDateTime.now());
+                        strategyBacktestProgressSseService.publishProgress(
+                                backtest,
+                                "FAILED",
+                                "백테스트 실패",
+                                null,
+                                0,
+                                0
+                        );
+                    });
         } finally {
             releaseLock(lockKey);
         }
@@ -42,7 +61,17 @@ public class StrategyBacktestAsyncService {
     public void markFailedAndReleaseLock(Long backtestId, String lockKey) {
         try {
             strategyBacktestRepository.findById(backtestId)
-                    .ifPresent(backtest -> backtest.markFailed(OffsetDateTime.now()));
+                    .ifPresent(backtest -> {
+                        backtest.markFailed(OffsetDateTime.now());
+                        strategyBacktestProgressSseService.publishProgress(
+                                backtest,
+                                "FAILED",
+                                "백테스트 실패",
+                                null,
+                                0,
+                                0
+                        );
+                    });
         } finally {
             releaseLock(lockKey);
         }

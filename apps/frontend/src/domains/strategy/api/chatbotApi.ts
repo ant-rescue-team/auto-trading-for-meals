@@ -44,6 +44,18 @@ interface ApiResponse<T> {
   message?: string;
 }
 
+const shouldTraceChatbot =
+  process.env.NEXT_PUBLIC_CHATBOT_DEBUG === 'true' || process.env.NODE_ENV !== 'production';
+
+const nowMs = (): number => {
+  if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
+    return performance.now();
+  }
+  return Date.now();
+};
+
+const elapsedMs = (start: number): number => Math.round(nowMs() - start);
+
 export const chatbotApi = {
   sendMessage: async (request: ChatbotRequest): Promise<ApiResponse<ChatbotResponse>> => {
     const response = await apiClient.post<ApiResponse<ChatbotResponse>>('/api/chat', request);
@@ -59,6 +71,27 @@ export const chatbotApi = {
     isRetry: boolean = false,
     signal?: AbortSignal,
   ): Promise<void> => {
+    const traceId = `chat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    const requestStartedAt = nowMs();
+    const requestBody = JSON.stringify(request);
+    const contextSize = request.strategyContext?.length ?? 0;
+    let firstChunkAt: number | null = null;
+    let firstMessageEventAt: number | null = null;
+    let eventCount = 0;
+    let messageEventCount = 0;
+    let streamedChars = 0;
+
+    if (shouldTraceChatbot) {
+      console.info(`[ChatbotTrace:${traceId}] request:start`, {
+        purpose: request.purpose,
+        strategyId: request.strategyId ?? 'NONE',
+        messageLength: request.message?.length ?? 0,
+        strategyContextLength: contextSize,
+        payloadBytes: requestBody.length,
+        isRetry,
+      });
+    }
+
     try {
       const BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080';
       const token = getAccessToken();
@@ -67,12 +100,22 @@ export const chatbotApi = {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          'X-Chat-Trace-Id': traceId,
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         credentials: 'include',
-        body: JSON.stringify(request),
+        body: requestBody,
         signal,
       });
+
+      if (shouldTraceChatbot) {
+        console.info(`[ChatbotTrace:${traceId}] response:headers`, {
+          status: response.status,
+          ok: response.ok,
+          elapsedMs: elapsedMs(requestStartedAt),
+          contentType: response.headers.get('content-type'),
+        });
+      }
 
       if (response.status === 401 && !isRetry) {
         try {
@@ -115,6 +158,15 @@ export const chatbotApi = {
         const { done, value } = await reader.read();
 
         if (value) {
+          if (firstChunkAt == null) {
+            firstChunkAt = nowMs();
+            if (shouldTraceChatbot) {
+              console.info(`[ChatbotTrace:${traceId}] stream:first-byte`, {
+                elapsedMs: elapsedMs(requestStartedAt),
+                chunkBytes: value.byteLength,
+              });
+            }
+          }
           buffer += decoder.decode(value, { stream: true });
         }
 
@@ -140,8 +192,20 @@ export const chatbotApi = {
           }
 
           eventData = eventData.trim().replace(/\\n/g, '\n');
+          eventCount += 1;
 
           if (eventType === 'message' && eventData) {
+            messageEventCount += 1;
+            streamedChars += eventData.length;
+            if (firstMessageEventAt == null) {
+              firstMessageEventAt = nowMs();
+              if (shouldTraceChatbot) {
+                console.info(`[ChatbotTrace:${traceId}] stream:first-message`, {
+                  elapsedMs: elapsedMs(requestStartedAt),
+                  messageChars: eventData.length,
+                });
+              }
+            }
             onMessage(eventData);
           } else if (eventType === 'strategy' && eventData) {
             try {
@@ -161,8 +225,26 @@ export const chatbotApi = {
           break;
         }
       }
+      if (shouldTraceChatbot) {
+        console.info(`[ChatbotTrace:${traceId}] request:complete`, {
+          elapsedMs: elapsedMs(requestStartedAt),
+          firstByteMs: firstChunkAt ? Math.round(firstChunkAt - requestStartedAt) : null,
+          firstMessageMs: firstMessageEventAt
+            ? Math.round(firstMessageEventAt - requestStartedAt)
+            : null,
+          eventCount,
+          messageEventCount,
+          streamedChars,
+        });
+      }
       onComplete();
     } catch (error) {
+      if (shouldTraceChatbot) {
+        console.error(`[ChatbotTrace:${traceId}] request:error`, {
+          elapsedMs: elapsedMs(requestStartedAt),
+          error,
+        });
+      }
       onError(error instanceof Error ? error : new Error('Unknown streaming error'));
     }
   },

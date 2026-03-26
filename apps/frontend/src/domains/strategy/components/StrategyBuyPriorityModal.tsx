@@ -45,8 +45,11 @@ export function StrategyBuyPriorityModal({
   const normalizedDraft = normalizeBuyPriorityConfig(draft, options);
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-zinc-900/40 px-4">
-      <div className="flex max-h-[80vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xl">
+    <div className="fixed inset-0 z-[108] flex items-center justify-center bg-zinc-900/40 px-4">
+      <div
+        className="flex max-h-[80vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xl"
+        data-tutorial-id="strategy-buy-priority-modal"
+      >
         <div className="flex items-center justify-between border-b border-zinc-200 px-4 py-3">
           <div>
             <div className="text-base font-semibold text-zinc-900">우선순위 선택</div>
@@ -161,6 +164,7 @@ export function StrategyBuyPriorityModal({
           <button
             type="button"
             onClick={() => onSave(normalizedDraft)}
+            data-tutorial-id="strategy-buy-priority-submit"
             className="rounded-md bg-[var(--color-oatmeal-brown)] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#6b5f42]"
           >
             {submitLabel}

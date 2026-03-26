@@ -54,12 +54,21 @@ public class StrategyBacktestSimulationService {
     private final StrategyBacktestEventPositionRepository strategyBacktestEventPositionRepository;
     private final StrategyBacktestStockRepository strategyBacktestStockRepository;
     private final StrategyBacktestReturnRepository strategyBacktestReturnRepository;
+    private final StrategyBacktestProgressSseService strategyBacktestProgressSseService;
 
     public void simulateOneYear(StrategyBacktest backtest) {
         StrategyDraft draft = backtest.getStrategyDraft();
         List<LocalDate> tradingDates = loadTradingDates(backtest.getStartDate(), backtest.getEndDate());
         if (tradingDates.isEmpty()) {
             backtest.markFailed(OffsetDateTime.now());
+            strategyBacktestProgressSseService.publishProgress(
+                    backtest,
+                    "FAILED",
+                    "거래일 데이터가 없어 백테스트를 진행할 수 없습니다.",
+                    null,
+                    0,
+                    0
+            );
             log.warn("[StrategyBacktest] no trading dates strategyId={} backtestId={} startDate={} endDate={}",
                     draft.getId(), backtest.getPublicId(), backtest.getStartDate(), backtest.getEndDate());
             return;
@@ -107,6 +116,9 @@ public class StrategyBacktestSimulationService {
         Double kospiBasePrice = resolveBenchmarkBasePrice(MarketDataCommonSymbols.KOSPI, backtest.getStartDate(), benchmarkPriceCache);
         Double kosdaqBasePrice = resolveBenchmarkBasePrice(MarketDataCommonSymbols.KOSDAQ, backtest.getStartDate(), benchmarkPriceCache);
         Long previousSnapshotAsset = backtest.getCapital();
+        int totalTradingDays = tradingDates.size();
+        int processedTradingDays = 0;
+        int lastPublishedPercent = -1;
         rows.add(new StrategyBacktestReturn(
                 backtest,
                 backtest.getStartDate(),
@@ -173,6 +185,20 @@ public class StrategyBacktestSimulationService {
                 previousSnapshotAsset = asset;
             }
             previousAsset = asset;
+
+            processedTradingDays += 1;
+            int percent = (int) Math.floor((processedTradingDays * 100.0) / Math.max(totalTradingDays, 1));
+            if (percent != lastPublishedPercent || processedTradingDays == totalTradingDays) {
+                strategyBacktestProgressSseService.publishProgress(
+                        backtest,
+                        "RUNNING",
+                        "백테스트 계산 중",
+                        date,
+                        processedTradingDays,
+                        totalTradingDays
+                );
+                lastPublishedPercent = percent;
+            }
         }
 
         saveEventSnapshot(
@@ -213,6 +239,14 @@ public class StrategyBacktestSimulationService {
                 profit,
                 finalAsset,
                 OffsetDateTime.now()
+        );
+        strategyBacktestProgressSseService.publishProgress(
+                backtest,
+                "COMPLETED",
+                "백테스트완료!",
+                lastTradingDate,
+                totalTradingDays,
+                totalTradingDays
         );
 
         log.info("[StrategyBacktest] one-year simulation done backtestId={} strategyId={} finalAsset={} profit={} totalReturn={} winRate={} closedTrades={} winningTrades={} traded={}",
