@@ -53,18 +53,6 @@ public class StrategyRegimeFilterService {
 
         List<Symbol> filtered = entryPassedSymbols;
 
-        if (configs.marketBreadthMa60Min() != null) {
-            Double breadth = strategyRiskFilterEvaluator.marketBreadth(universePassedSymbols, candleHistoryMap, 60);
-            boolean pass = breadth != null && breadth >= configs.marketBreadthMa60Min();
-            if (enableRuleLogging) {
-                logRule(draft, asOfDate, "risk-market-breadth-ma60", filtered.size(), pass ? filtered.size() : 0,
-                        "value=" + breadth + ",min=" + configs.marketBreadthMa60Min());
-            }
-            if (!pass) {
-                return List.of();
-            }
-        }
-
         if (configs.marketBreadthMa20Min() != null) {
             Double breadth = strategyRiskFilterEvaluator.marketBreadth(universePassedSymbols, candleHistoryMap, 20);
             boolean pass = breadth != null && breadth >= configs.marketBreadthMa20Min();
@@ -94,22 +82,15 @@ public class StrategyRegimeFilterService {
             }
         }
 
-        if (configs.sectorBreadthPeriod() != null && configs.sectorBreadthMin() != null) {
-            int before = filtered.size();
-            Map<String, Double> sectorBreadthMap = strategyRiskFilterEvaluator.buildSectorBreadth(
-                    universePassedSymbols,
-                    candleHistoryMap,
-                    configs.sectorBreadthPeriod()
-            );
-            filtered = filtered.stream()
-                    .filter(symbol -> {
-                        Double breadth = sectorBreadthMap.get(sectorKey(symbol));
-                        return breadth != null && breadth >= configs.sectorBreadthMin();
-                    })
-                    .toList();
+        if (configs.marketBreadthMa60Min() != null) {
+            Double breadth = strategyRiskFilterEvaluator.marketBreadth(universePassedSymbols, candleHistoryMap, 60);
+            boolean pass = breadth != null && breadth >= configs.marketBreadthMa60Min();
             if (enableRuleLogging) {
-                logRule(draft, asOfDate, "risk-sector-breadth", before, filtered.size(),
-                        "period=" + configs.sectorBreadthPeriod() + ",min=" + configs.sectorBreadthMin());
+                logRule(draft, asOfDate, "risk-market-breadth-ma60", filtered.size(), pass ? filtered.size() : 0,
+                        "value=" + breadth + ",min=" + configs.marketBreadthMa60Min());
+            }
+            if (!pass) {
+                return List.of();
             }
         }
 
@@ -129,6 +110,25 @@ public class StrategyRegimeFilterService {
             if (enableRuleLogging) {
                 logRule(draft, asOfDate, "risk-sector-strength", before, filtered.size(),
                         "period=" + configs.sectorStrengthPeriod() + ",min=" + configs.sectorStrengthMin());
+            }
+        }
+
+        if (configs.sectorBreadthPeriod() != null && configs.sectorBreadthMin() != null) {
+            int before = filtered.size();
+            Map<String, Double> sectorBreadthMap = strategyRiskFilterEvaluator.buildSectorBreadth(
+                    universePassedSymbols,
+                    candleHistoryMap,
+                    configs.sectorBreadthPeriod()
+            );
+            filtered = filtered.stream()
+                    .filter(symbol -> {
+                        Double breadth = sectorBreadthMap.get(sectorKey(symbol));
+                        return breadth != null && breadth >= configs.sectorBreadthMin();
+                    })
+                    .toList();
+            if (enableRuleLogging) {
+                logRule(draft, asOfDate, "risk-sector-breadth", before, filtered.size(),
+                        "period=" + configs.sectorBreadthPeriod() + ",min=" + configs.sectorBreadthMin());
             }
         }
 

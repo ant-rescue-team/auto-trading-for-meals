@@ -59,42 +59,6 @@ public class StrategyUniverseFilterService {
                 candleHistoryMap
         );
 
-        if (configs.listedDaysMin() != null) {
-            int before = filtered.size();
-            filtered = filtered.stream()
-                    .filter(symbol -> {
-                        Integer listedDays = featureSnapshot.listedDays(symbol.getId());
-                        if (listedDays != null) {
-                            return listedDays >= configs.listedDaysMin();
-                        }
-                        return candleHistoryMap.getOrDefault(symbol.getId(), List.of()).size() >= configs.listedDaysMin();
-                    })
-                    .toList();
-            if (enableRuleLogging) {
-                logRule(draft, asOfDate, "entry-listed-days-min", before, filtered.size(),
-                        "listedDaysMin=" + configs.listedDaysMin());
-            }
-        }
-
-        if (configs.minPrice() != null) {
-            int before = filtered.size();
-            filtered = filtered.stream()
-                    .filter(symbol -> {
-                        Double latest = featureSnapshot.closePrice(symbol.getId());
-                        if (latest == null) {
-                            latest = strategyEntryFilterEvaluator.latestAdjClose(
-                                    candleHistoryMap.getOrDefault(symbol.getId(), List.of())
-                            );
-                        }
-                        return latest != null && latest >= configs.minPrice();
-                    })
-                    .toList();
-            if (enableRuleLogging) {
-                logRule(draft, asOfDate, "entry-min-price", before, filtered.size(),
-                        "minPrice=" + configs.minPrice());
-            }
-        }
-
         if (configs.medianTradeValueDays() != null && configs.medianTradeValueMin() != null) {
             int before = filtered.size();
             filtered = filtered.stream()
@@ -138,6 +102,42 @@ public class StrategyUniverseFilterService {
             if (enableRuleLogging) {
                 logRule(draft, asOfDate, "entry-recent-min-trade-value", before, filtered.size(),
                         "days=" + configs.recentMinTradeValueDays() + ",min=" + configs.recentMinTradeValueMin());
+            }
+        }
+
+        if (configs.minPrice() != null) {
+            int before = filtered.size();
+            filtered = filtered.stream()
+                    .filter(symbol -> {
+                        Double latest = featureSnapshot.closePrice(symbol.getId());
+                        if (latest == null) {
+                            latest = strategyEntryFilterEvaluator.latestAdjClose(
+                                    candleHistoryMap.getOrDefault(symbol.getId(), List.of())
+                            );
+                        }
+                        return latest != null && latest >= configs.minPrice();
+                    })
+                    .toList();
+            if (enableRuleLogging) {
+                logRule(draft, asOfDate, "entry-min-price", before, filtered.size(),
+                        "minPrice=" + configs.minPrice());
+            }
+        }
+
+        if (configs.listedDaysMin() != null) {
+            int before = filtered.size();
+            filtered = filtered.stream()
+                    .filter(symbol -> {
+                        Integer listedDays = featureSnapshot.listedDays(symbol.getId());
+                        if (listedDays != null) {
+                            return listedDays >= configs.listedDaysMin();
+                        }
+                        return candleHistoryMap.getOrDefault(symbol.getId(), List.of()).size() >= configs.listedDaysMin();
+                    })
+                    .toList();
+            if (enableRuleLogging) {
+                logRule(draft, asOfDate, "entry-listed-days-min", before, filtered.size(),
+                        "listedDaysMin=" + configs.listedDaysMin());
             }
         }
 
