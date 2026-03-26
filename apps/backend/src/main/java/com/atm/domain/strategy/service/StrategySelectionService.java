@@ -42,6 +42,7 @@ public class StrategySelectionService {
     private static final String DEFAULT_PRIORITY_DIRECTION = "DESC";
     private static final int MEDIAN_TRADE_VALUE_WINDOW = 20;
     private static final int LOOKBACK_DAYS = 500;
+    private static final long PERF_SLOW_PHASE_THRESHOLD_MS = 500L;
 
     private final SymbolRepository symbolRepository;
     private final CandleRepository candleRepository;
@@ -65,16 +66,59 @@ public class StrategySelectionService {
             int limit,
             boolean enableRuleLogging
     ) {
+        long totalStartNs = System.nanoTime();
+        long listCandidateMs;
+        long candleLoadMs = 0L;
+        long universeFilterMs = 0L;
+        long entryFilterMs = 0L;
+        long regimeFilterMs = 0L;
+        long snapshotLoadMs = 0L;
+        long primarySectorMetricMs = 0L;
+        long secondarySectorMetricMs = 0L;
+        long featureCacheMs = 0L;
+        long tieBreakMs = 0L;
+        long scoreSortMs = 0L;
+
+        long listCandidateStartNs = System.nanoTime();
         List<Symbol> candidateSymbols = listCandidateSymbols(draft);
+        listCandidateMs = elapsedMs(listCandidateStartNs);
         if (candidateSymbols.isEmpty()) {
             if (enableRuleLogging) {
                 log.info("[StrategySelection][INIT] no scoped candidate symbols strategyId={} asOfDate={}",
                         draft.getId(), asOfDate);
             }
+            long totalMs = elapsedMs(totalStartNs);
+            log.info("[StrategySelection][PERF] phase=RANK_PRIMARY_CANDIDATES strategyId={} asOfDate={} totalMs={} listCandidatesMs={} loadCandleHistoryMs={} universeFilterMs={} entryFilterMs={} regimeFilterMs={} snapshotLoadMs={} primarySectorMetricMs={} secondarySectorMetricMs={} featureCacheMs={} tieBreakMs={} scoreSortMs={} scoped={} universePassed={} entryPassed={} regimePassed={} ranked={} limit={} primaryPriority={} secondaryPriority={} candidateEmpty={}",
+                    draft != null ? draft.getId() : null,
+                    asOfDate,
+                    totalMs,
+                    listCandidateMs,
+                    candleLoadMs,
+                    universeFilterMs,
+                    entryFilterMs,
+                    regimeFilterMs,
+                    snapshotLoadMs,
+                    primarySectorMetricMs,
+                    secondarySectorMetricMs,
+                    featureCacheMs,
+                    tieBreakMs,
+                    scoreSortMs,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    limit,
+                    null,
+                    null,
+                    true);
             return List.of();
         }
 
+        long candleLoadStartNs = System.nanoTime();
         Map<Long, List<Candle>> candleHistoryMap = loadCandleHistory(candidateSymbols, asOfDate);
+        candleLoadMs = elapsedMs(candleLoadStartNs);
+        long universeFilterStartNs = System.nanoTime();
         List<Symbol> universeFilteredSymbols = strategyUniverseFilterService.apply(
                 draft,
                 candidateSymbols,
@@ -82,6 +126,8 @@ public class StrategySelectionService {
                 asOfDate,
                 enableRuleLogging
         );
+        universeFilterMs = elapsedMs(universeFilterStartNs);
+        long entryFilterStartNs = System.nanoTime();
         List<Symbol> entryFilteredSymbols = strategyEntryFilterService.apply(
                 draft,
                 universeFilteredSymbols,
@@ -89,6 +135,8 @@ public class StrategySelectionService {
                 asOfDate,
                 enableRuleLogging
         );
+        entryFilterMs = elapsedMs(entryFilterStartNs);
+        long regimeFilterStartNs = System.nanoTime();
         List<Symbol> regimeFilteredSymbols = strategyRegimeFilterService.apply(
                 draft,
                 entryFilteredSymbols,
@@ -97,6 +145,7 @@ public class StrategySelectionService {
                 asOfDate,
                 enableRuleLogging
         );
+        regimeFilterMs = elapsedMs(regimeFilterStartNs);
         String primaryPriorityCode = normalizePriorityCode(draft.getPrimaryBuyPriorityCode());
         String primaryDirection = normalizeDirection(draft.getPrimaryBuyPriorityDirection(), primaryPriorityCode);
         String secondaryPriorityCode = normalizeSecondaryPriorityCode(draft.getSecondaryBuyPriorityCode());
@@ -110,26 +159,37 @@ public class StrategySelectionService {
             requiredMetricCodes.add(secondaryPriorityCode);
         }
 
+        long snapshotLoadStartNs = System.nanoTime();
         Map<Long, FundamentalSnapshotDaily> snapshotMap = loadSnapshotsIfNeeded(requiredMetricCodes, regimeFilteredSymbols, asOfDate);
+        snapshotLoadMs = elapsedMs(snapshotLoadStartNs);
+        long primarySectorMetricStartNs = System.nanoTime();
         Map<String, Double> primarySectorMetricMap = loadSectorMetricIfNeeded(primaryPriorityCode, regimeFilteredSymbols, candleHistoryMap);
+        primarySectorMetricMs = elapsedMs(primarySectorMetricStartNs);
+        long secondarySectorMetricStartNs = System.nanoTime();
         Map<String, Double> secondarySectorMetricMap = secondaryPriorityCode != null
                 ? loadSectorMetricIfNeeded(secondaryPriorityCode, regimeFilteredSymbols, candleHistoryMap)
                 : Map.of();
+        secondarySectorMetricMs = elapsedMs(secondarySectorMetricStartNs);
 
         Set<Integer> featureWindows = new LinkedHashSet<>();
         featureWindows.add(MEDIAN_TRADE_VALUE_WINDOW);
+        long featureCacheStartNs = System.nanoTime();
         StrategySymbolFeatureCacheService.FeatureSnapshot featureSnapshot = strategySymbolFeatureCacheService.getOrCompute(
                 regimeFilteredSymbols,
                 asOfDate,
                 featureWindows,
                 candleHistoryMap
         );
+        featureCacheMs = elapsedMs(featureCacheStartNs);
+        long tieBreakStartNs = System.nanoTime();
         Map<Long, Double> tieBreakMetricMap = buildMedianTradeValueTieBreak(
                 regimeFilteredSymbols,
                 candleHistoryMap,
                 featureSnapshot
         );
+        tieBreakMs = elapsedMs(tieBreakStartNs);
 
+        long scoreSortStartNs = System.nanoTime();
         List<CandidateSelection> ranked = regimeFilteredSymbols.stream()
                 .map(symbol -> toScoredSymbol(
                         symbol,
@@ -146,6 +206,41 @@ public class StrategySelectionService {
                 .sorted(buildComparator(primaryDirection, secondaryPriorityCode != null ? secondaryDirection : null))
                 .limit(limit)
                 .toList();
+        scoreSortMs = elapsedMs(scoreSortStartNs);
+
+        long totalMs = elapsedMs(totalStartNs);
+        log.info("[StrategySelection][PERF] phase=RANK_PRIMARY_CANDIDATES strategyId={} asOfDate={} totalMs={} listCandidatesMs={} loadCandleHistoryMs={} universeFilterMs={} entryFilterMs={} regimeFilterMs={} snapshotLoadMs={} primarySectorMetricMs={} secondarySectorMetricMs={} featureCacheMs={} tieBreakMs={} scoreSortMs={} scoped={} universePassed={} entryPassed={} regimePassed={} ranked={} limit={} primaryPriority={} secondaryPriority={}",
+                draft != null ? draft.getId() : null,
+                asOfDate,
+                totalMs,
+                listCandidateMs,
+                candleLoadMs,
+                universeFilterMs,
+                entryFilterMs,
+                regimeFilterMs,
+                snapshotLoadMs,
+                primarySectorMetricMs,
+                secondarySectorMetricMs,
+                featureCacheMs,
+                tieBreakMs,
+                scoreSortMs,
+                candidateSymbols.size(),
+                universeFilteredSymbols.size(),
+                entryFilteredSymbols.size(),
+                regimeFilteredSymbols.size(),
+                ranked.size(),
+                limit,
+                primaryPriorityCode,
+                secondaryPriorityCode);
+
+        if (totalMs >= PERF_SLOW_PHASE_THRESHOLD_MS) {
+            log.info("[StrategySelection][PERF][SLOW] strategyId={} asOfDate={} totalMs={} scoped={} ranked={}",
+                    draft != null ? draft.getId() : null,
+                    asOfDate,
+                    totalMs,
+                    candidateSymbols.size(),
+                    ranked.size());
+        }
 
         if (enableRuleLogging) {
             long candleReadyCount = candleHistoryMap.values().stream()
@@ -592,5 +687,9 @@ public class StrategySelectionService {
     }
 
     public record CandidateSelection(Symbol symbol, double primaryScore, Double secondaryScore, double tieBreak) {
+    }
+
+    private long elapsedMs(long startNanoTime) {
+        return (System.nanoTime() - startNanoTime) / 1_000_000L;
     }
 }
