@@ -21,7 +21,17 @@ public class StrategyRebalancePlanner {
             int maxHoldings,
             Set<Long> excludedSymbolIds
     ) {
-        return strategySelectionService.rankPrimaryCandidates(draft, date, maxHoldings).stream()
+        return rankCandidatesForRebalance(draft, date, maxHoldings, excludedSymbolIds, null);
+    }
+
+    public List<StrategySelectionService.CandidateSelection> rankCandidatesForRebalance(
+            StrategyDraft draft,
+            LocalDate date,
+            int maxHoldings,
+            Set<Long> excludedSymbolIds,
+            StrategySelectionService.PreparedRankingData preparedRankingData
+    ) {
+        return strategySelectionService.rankPrimaryCandidates(draft, date, maxHoldings, preparedRankingData).stream()
                 .filter(candidate -> excludedSymbolIds == null || !excludedSymbolIds.contains(candidate.symbol().getId()))
                 .toList();
     }
@@ -32,9 +42,27 @@ public class StrategyRebalancePlanner {
             int maxHoldings,
             Set<Long> excludedSymbolIds
     ) {
-        return strategySelectionService.rankPrimaryCandidatesWithDiagnostics(draft, date, maxHoldings).stream()
+        return rankCandidatesForInitialRebalance(draft, date, maxHoldings, excludedSymbolIds, null);
+    }
+
+    public List<StrategySelectionService.CandidateSelection> rankCandidatesForInitialRebalance(
+            StrategyDraft draft,
+            LocalDate date,
+            int maxHoldings,
+            Set<Long> excludedSymbolIds,
+            StrategySelectionService.PreparedRankingData preparedRankingData
+    ) {
+        return strategySelectionService.rankPrimaryCandidatesWithDiagnostics(draft, date, maxHoldings, preparedRankingData).stream()
                 .filter(candidate -> excludedSymbolIds == null || !excludedSymbolIds.contains(candidate.symbol().getId()))
                 .toList();
+    }
+
+    public StrategySelectionService.PreparedRankingData prepareRankingData(
+            StrategyDraft draft,
+            LocalDate startDate,
+            LocalDate endDate
+    ) {
+        return strategySelectionService.prepareRankingData(draft, startDate, endDate);
     }
 
     public LocalDate nextRebalanceDate(LocalDate date, String rawCycle) {

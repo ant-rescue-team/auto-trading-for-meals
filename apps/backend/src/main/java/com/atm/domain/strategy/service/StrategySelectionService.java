@@ -41,30 +41,54 @@ public class StrategySelectionService {
     private static final String DEFAULT_PRIMARY_PRIORITY_CODE = "new-high-proximity";
     private static final String DEFAULT_PRIORITY_DIRECTION = "DESC";
     private static final int MEDIAN_TRADE_VALUE_WINDOW = 20;
-    private static final int LOOKBACK_DAYS = 500;
+    private static final int DEFAULT_LOOKBACK_TRADING_DAYS = MEDIAN_TRADE_VALUE_WINDOW;
+    private static final double LOOKBACK_CALENDAR_DAY_MULTIPLIER = 1.6;
+    private static final int LOOKBACK_CALENDAR_DAY_BUFFER = 14;
     private static final long PERF_SLOW_PHASE_THRESHOLD_MS = 500L;
 
     private final SymbolRepository symbolRepository;
     private final CandleRepository candleRepository;
     private final FundamentalSnapshotDailyRepository fundamentalSnapshotDailyRepository;
+    private final StrategyEntryConditionConfigResolver strategyEntryConditionConfigResolver;
+    private final StrategyEntryFilterConfigResolver strategyEntryFilterConfigResolver;
+    private final StrategyRiskFilterConfigResolver strategyRiskFilterConfigResolver;
     private final StrategyUniverseFilterService strategyUniverseFilterService;
     private final StrategyEntryFilterService strategyEntryFilterService;
     private final StrategyRegimeFilterService strategyRegimeFilterService;
     private final StrategySymbolFeatureCacheService strategySymbolFeatureCacheService;
 
     public List<CandidateSelection> rankPrimaryCandidates(StrategyDraft draft, LocalDate asOfDate, int limit) {
-        return rankPrimaryCandidatesInternal(draft, asOfDate, limit, false);
+        return rankPrimaryCandidatesInternal(draft, asOfDate, limit, false, null);
     }
 
     public List<CandidateSelection> rankPrimaryCandidatesWithDiagnostics(StrategyDraft draft, LocalDate asOfDate, int limit) {
-        return rankPrimaryCandidatesInternal(draft, asOfDate, limit, true);
+        return rankPrimaryCandidatesInternal(draft, asOfDate, limit, true, null);
+    }
+
+    public List<CandidateSelection> rankPrimaryCandidates(
+            StrategyDraft draft,
+            LocalDate asOfDate,
+            int limit,
+            PreparedRankingData preparedRankingData
+    ) {
+        return rankPrimaryCandidatesInternal(draft, asOfDate, limit, false, preparedRankingData);
+    }
+
+    public List<CandidateSelection> rankPrimaryCandidatesWithDiagnostics(
+            StrategyDraft draft,
+            LocalDate asOfDate,
+            int limit,
+            PreparedRankingData preparedRankingData
+    ) {
+        return rankPrimaryCandidatesInternal(draft, asOfDate, limit, true, preparedRankingData);
     }
 
     private List<CandidateSelection> rankPrimaryCandidatesInternal(
             StrategyDraft draft,
             LocalDate asOfDate,
             int limit,
-            boolean enableRuleLogging
+            boolean enableRuleLogging,
+            PreparedRankingData preparedRankingData
     ) {
         long totalStartNs = System.nanoTime();
         long listCandidateMs;
@@ -78,9 +102,13 @@ public class StrategySelectionService {
         long featureCacheMs = 0L;
         long tieBreakMs = 0L;
         long scoreSortMs = 0L;
+        int lookbackTradingDays = resolveLookbackTradingDays(draft);
+        int lookbackCalendarDays = resolveLookbackCalendarDays(lookbackTradingDays);
 
         long listCandidateStartNs = System.nanoTime();
-        List<Symbol> candidateSymbols = listCandidateSymbols(draft);
+        List<Symbol> candidateSymbols = preparedRankingData != null
+                ? preparedRankingData.candidateSymbols()
+                : listCandidateSymbols(draft);
         listCandidateMs = elapsedMs(listCandidateStartNs);
         if (candidateSymbols.isEmpty()) {
             if (enableRuleLogging) {
@@ -88,7 +116,7 @@ public class StrategySelectionService {
                         draft.getId(), asOfDate);
             }
             long totalMs = elapsedMs(totalStartNs);
-            log.info("[StrategySelection][PERF] phase=RANK_PRIMARY_CANDIDATES strategyId={} asOfDate={} totalMs={} listCandidatesMs={} loadCandleHistoryMs={} universeFilterMs={} entryFilterMs={} regimeFilterMs={} snapshotLoadMs={} primarySectorMetricMs={} secondarySectorMetricMs={} featureCacheMs={} tieBreakMs={} scoreSortMs={} scoped={} universePassed={} entryPassed={} regimePassed={} ranked={} limit={} primaryPriority={} secondaryPriority={} candidateEmpty={}",
+            log.info("[StrategySelection][PERF] phase=RANK_PRIMARY_CANDIDATES strategyId={} asOfDate={} totalMs={} listCandidatesMs={} loadCandleHistoryMs={} universeFilterMs={} entryFilterMs={} regimeFilterMs={} snapshotLoadMs={} primarySectorMetricMs={} secondarySectorMetricMs={} featureCacheMs={} tieBreakMs={} scoreSortMs={} scoped={} universePassed={} entryPassed={} regimePassed={} ranked={} limit={} lookbackTradingDays={} lookbackCalendarDays={} primaryPriority={} secondaryPriority={} candidateEmpty={}",
                     draft != null ? draft.getId() : null,
                     asOfDate,
                     totalMs,
@@ -109,6 +137,8 @@ public class StrategySelectionService {
                     0,
                     0,
                     limit,
+                    lookbackTradingDays,
+                    lookbackCalendarDays,
                     null,
                     null,
                     true);
@@ -116,7 +146,9 @@ public class StrategySelectionService {
         }
 
         long candleLoadStartNs = System.nanoTime();
-        Map<Long, List<Candle>> candleHistoryMap = loadCandleHistory(candidateSymbols, asOfDate);
+        Map<Long, List<Candle>> candleHistoryMap = preparedRankingData != null
+                ? preparedRankingData.candleHistoryAsOf(asOfDate)
+                : loadCandleHistory(candidateSymbols, asOfDate, lookbackCalendarDays);
         candleLoadMs = elapsedMs(candleLoadStartNs);
         long universeFilterStartNs = System.nanoTime();
         List<Symbol> universeFilteredSymbols = strategyUniverseFilterService.apply(
@@ -209,7 +241,7 @@ public class StrategySelectionService {
         scoreSortMs = elapsedMs(scoreSortStartNs);
 
         long totalMs = elapsedMs(totalStartNs);
-        log.info("[StrategySelection][PERF] phase=RANK_PRIMARY_CANDIDATES strategyId={} asOfDate={} totalMs={} listCandidatesMs={} loadCandleHistoryMs={} universeFilterMs={} entryFilterMs={} regimeFilterMs={} snapshotLoadMs={} primarySectorMetricMs={} secondarySectorMetricMs={} featureCacheMs={} tieBreakMs={} scoreSortMs={} scoped={} universePassed={} entryPassed={} regimePassed={} ranked={} limit={} primaryPriority={} secondaryPriority={}",
+        log.info("[StrategySelection][PERF] phase=RANK_PRIMARY_CANDIDATES strategyId={} asOfDate={} totalMs={} listCandidatesMs={} loadCandleHistoryMs={} universeFilterMs={} entryFilterMs={} regimeFilterMs={} snapshotLoadMs={} primarySectorMetricMs={} secondarySectorMetricMs={} featureCacheMs={} tieBreakMs={} scoreSortMs={} scoped={} universePassed={} entryPassed={} regimePassed={} ranked={} limit={} lookbackTradingDays={} lookbackCalendarDays={} primaryPriority={} secondaryPriority={}",
                 draft != null ? draft.getId() : null,
                 asOfDate,
                 totalMs,
@@ -230,6 +262,8 @@ public class StrategySelectionService {
                 regimeFilteredSymbols.size(),
                 ranked.size(),
                 limit,
+                lookbackTradingDays,
+                lookbackCalendarDays,
                 primaryPriorityCode,
                 secondaryPriorityCode);
 
@@ -296,6 +330,73 @@ public class StrategySelectionService {
                 .toList();
     }
 
+    public PreparedRankingData prepareRankingData(StrategyDraft draft, LocalDate startDate, LocalDate endDate) {
+        long totalStartNs = System.nanoTime();
+        int lookbackTradingDays = resolveLookbackTradingDays(draft);
+        int lookbackCalendarDays = resolveLookbackCalendarDays(lookbackTradingDays);
+        long listCandidatesStartNs = System.nanoTime();
+        List<Symbol> candidateSymbols = listCandidateSymbols(draft);
+        long listCandidatesMs = elapsedMs(listCandidatesStartNs);
+        if (candidateSymbols.isEmpty()) {
+            long totalMs = elapsedMs(totalStartNs);
+            log.info("[StrategySelection][PERF] phase=PRELOAD_RANKING_DATA strategyId={} startDate={} endDate={} totalMs={} listCandidatesMs={} loadCandleHistoryMs={} scoped={} candleSymbols={} candleRows={} lookbackTradingDays={} lookbackCalendarDays={} candidateEmpty={}",
+                    draft != null ? draft.getId() : null,
+                    startDate,
+                    endDate,
+                    totalMs,
+                    listCandidatesMs,
+                    0,
+                    0,
+                    0,
+                    0,
+                    lookbackTradingDays,
+                    lookbackCalendarDays,
+                    true);
+            return PreparedRankingData.empty();
+        }
+
+        Instant from = startDate.minusDays(lookbackCalendarDays).atStartOfDay().toInstant(ZoneOffset.UTC);
+        Instant to = endDate.plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC);
+        List<Long> symbolIds = candidateSymbols.stream().map(Symbol::getId).toList();
+        long candleLoadStartNs = System.nanoTime();
+        List<Candle> loadedRows = candleRepository.findBySymbolIdInAndTimeframeAndTsBetweenOrderBySymbolIdAscTsAsc(
+                symbolIds,
+                CandleTimeframe.D,
+                from,
+                to
+        );
+        long candleLoadMs = elapsedMs(candleLoadStartNs);
+
+        Map<Long, List<Candle>> groupedRows = loadedRows.stream()
+                .collect(Collectors.groupingBy(Candle::getSymbolId, LinkedHashMap::new, Collectors.toList()));
+        PreparedRankingData preparedRankingData = PreparedRankingData.from(candidateSymbols, groupedRows);
+
+        long totalMs = elapsedMs(totalStartNs);
+        log.info("[StrategySelection][PERF] phase=PRELOAD_RANKING_DATA strategyId={} startDate={} endDate={} totalMs={} listCandidatesMs={} loadCandleHistoryMs={} scoped={} candleSymbols={} candleRows={} lookbackTradingDays={} lookbackCalendarDays={} candidateEmpty={}",
+                draft != null ? draft.getId() : null,
+                startDate,
+                endDate,
+                totalMs,
+                listCandidatesMs,
+                candleLoadMs,
+                preparedRankingData.scopedSymbolCount(),
+                preparedRankingData.candleSymbolCount(),
+                preparedRankingData.candleRowCount(),
+                lookbackTradingDays,
+                lookbackCalendarDays,
+                false);
+
+        if (totalMs >= PERF_SLOW_PHASE_THRESHOLD_MS) {
+            log.info("[StrategySelection][PERF][SLOW] phase=PRELOAD_RANKING_DATA strategyId={} totalMs={} scoped={} candleRows={}",
+                    draft != null ? draft.getId() : null,
+                    totalMs,
+                    preparedRankingData.scopedSymbolCount(),
+                    preparedRankingData.candleRowCount());
+        }
+
+        return preparedRankingData;
+    }
+
     private boolean matchesUniverse(Symbol symbol, Set<String> scopeMarkets) {
         if (scopeMarkets.isEmpty()) {
             return true;
@@ -319,9 +420,9 @@ public class StrategySelectionService {
         return true;
     }
 
-    private Map<Long, List<Candle>> loadCandleHistory(List<Symbol> symbols, LocalDate asOfDate) {
+    private Map<Long, List<Candle>> loadCandleHistory(List<Symbol> symbols, LocalDate asOfDate, int lookbackCalendarDays) {
         List<Long> symbolIds = symbols.stream().map(Symbol::getId).toList();
-        Instant from = asOfDate.minusDays(LOOKBACK_DAYS).atStartOfDay().toInstant(ZoneOffset.UTC);
+        Instant from = asOfDate.minusDays(lookbackCalendarDays).atStartOfDay().toInstant(ZoneOffset.UTC);
         Instant to = asOfDate.plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC);
         return candleRepository.findBySymbolIdInAndTimeframeAndTsBetweenOrderBySymbolIdAscTsAsc(
                         symbolIds,
@@ -684,6 +785,183 @@ public class StrategySelectionService {
 
     private Double adjClose(Candle candle) {
         return candle.getAdjClose() != null ? candle.getAdjClose() : candle.getClose();
+    }
+
+    private int resolveLookbackCalendarDays(int tradingLookbackDays) {
+        return Math.max(
+                (int) Math.ceil(tradingLookbackDays * LOOKBACK_CALENDAR_DAY_MULTIPLIER) + LOOKBACK_CALENDAR_DAY_BUFFER,
+                LOOKBACK_CALENDAR_DAY_BUFFER
+        );
+    }
+
+    private int resolveLookbackTradingDays(StrategyDraft draft) {
+        int required = DEFAULT_LOOKBACK_TRADING_DAYS;
+        required = Math.max(required, lookbackByPriority(normalizePriorityCode(draft != null ? draft.getPrimaryBuyPriorityCode() : null)));
+        required = Math.max(required, lookbackByPriority(normalizeSecondaryPriorityCode(draft != null ? draft.getSecondaryBuyPriorityCode() : null)));
+        required = Math.max(required, MEDIAN_TRADE_VALUE_WINDOW);
+
+        StrategyEntryFilterEvaluator.EntryRuleConfigs entryFilterConfigs = strategyEntryFilterConfigResolver.resolve(draft);
+        if (entryFilterConfigs != null) {
+            required = addLookback(required, entryFilterConfigs.medianTradeValueDays(), 0);
+            required = addLookback(required, entryFilterConfigs.recentMinTradeValueDays(), 0);
+            required = addLookback(required, entryFilterConfigs.listedDaysMin(), 0);
+        }
+
+        StrategyEntryConditionEvaluator.EntryConditionConfigs entryConditionConfigs = strategyEntryConditionConfigResolver.resolve(draft);
+        if (entryConditionConfigs != null) {
+            required = addLookback(required, entryConditionConfigs.priceOverMaPeriod(), 0);
+            required = addLookback(required, entryConditionConfigs.maBullishShortPeriod(), 0);
+            required = addLookback(required, entryConditionConfigs.maBullishLongPeriod(), 0);
+            required = addLookback(required, entryConditionConfigs.newHighProximityWindow(), 0);
+            required = addLookback(required, entryConditionConfigs.breakoutConfirmationWindow(), 1);
+            required = addLookback(required, entryConditionConfigs.relativeTradeValuePeriod(), 0);
+            if (entryConditionConfigs.momentumScoreMin() != null) {
+                required = Math.max(required, 121);
+            }
+        }
+
+        StrategyRiskFilterEvaluator.RegimeRuleConfigs riskConfigs = strategyRiskFilterConfigResolver.resolve(draft);
+        if (riskConfigs != null) {
+            if (riskConfigs.marketBreadthMa60Min() != null) {
+                required = Math.max(required, 60);
+            }
+            if (riskConfigs.marketBreadthMa20Min() != null) {
+                required = Math.max(required, 20);
+            }
+            required = addLookback(required, riskConfigs.newHighNewLowRatioWindow(), 1);
+            required = addLookback(required, riskConfigs.sectorBreadthPeriod(), 0);
+            required = addLookback(required, riskConfigs.sectorStrengthPeriod(), 1);
+        }
+
+        return Math.max(required, MEDIAN_TRADE_VALUE_WINDOW);
+    }
+
+    private int addLookback(int current, Integer period, int extraDays) {
+        if (period == null || period <= 0) {
+            return current;
+        }
+        return Math.max(current, period + extraDays);
+    }
+
+    private int lookbackByPriority(String priorityCode) {
+        if (priorityCode == null || priorityCode.isBlank()) {
+            return 0;
+        }
+        return switch (priorityCode) {
+            case "momentum-score" -> 121;
+            case "breakout-strength" -> 61;
+            case "new-high-proximity" -> 252;
+            case "relative-trade-value" -> 20;
+            case "median-trade-value-20" -> MEDIAN_TRADE_VALUE_WINDOW;
+            case "sector-breadth" -> 20;
+            case "sector-strength" -> 21;
+            default -> 0;
+        };
+    }
+
+    public static class PreparedRankingData {
+        private static final PreparedRankingData EMPTY = new PreparedRankingData(List.of(), Map.of(), 0);
+
+        private final List<Symbol> candidateSymbols;
+        private final Map<Long, SymbolCandleSeries> symbolCandleSeriesMap;
+        private final int candleRowCount;
+
+        private PreparedRankingData(
+                List<Symbol> candidateSymbols,
+                Map<Long, SymbolCandleSeries> symbolCandleSeriesMap,
+                int candleRowCount
+        ) {
+            this.candidateSymbols = candidateSymbols;
+            this.symbolCandleSeriesMap = symbolCandleSeriesMap;
+            this.candleRowCount = candleRowCount;
+        }
+
+        public static PreparedRankingData empty() {
+            return EMPTY;
+        }
+
+        public static PreparedRankingData from(
+                List<Symbol> candidateSymbols,
+                Map<Long, List<Candle>> groupedRows
+        ) {
+            if (candidateSymbols == null || candidateSymbols.isEmpty()) {
+                return EMPTY;
+            }
+            Map<Long, SymbolCandleSeries> seriesMap = new LinkedHashMap<>();
+            int rows = 0;
+            for (Map.Entry<Long, List<Candle>> entry : groupedRows.entrySet()) {
+                List<Candle> candles = entry.getValue();
+                if (candles == null || candles.isEmpty()) {
+                    continue;
+                }
+                rows += candles.size();
+                seriesMap.put(entry.getKey(), new SymbolCandleSeries(candles));
+            }
+            return new PreparedRankingData(List.copyOf(candidateSymbols), seriesMap, rows);
+        }
+
+        public List<Symbol> candidateSymbols() {
+            return candidateSymbols;
+        }
+
+        public int scopedSymbolCount() {
+            return candidateSymbols.size();
+        }
+
+        public int candleSymbolCount() {
+            return symbolCandleSeriesMap.size();
+        }
+
+        public int candleRowCount() {
+            return candleRowCount;
+        }
+
+        public Map<Long, List<Candle>> candleHistoryAsOf(LocalDate asOfDate) {
+            if (asOfDate == null || candidateSymbols.isEmpty() || symbolCandleSeriesMap.isEmpty()) {
+                return Map.of();
+            }
+            Map<Long, List<Candle>> historyMap = new LinkedHashMap<>();
+            for (Symbol candidateSymbol : candidateSymbols) {
+                if (candidateSymbol == null || candidateSymbol.getId() == null) {
+                    continue;
+                }
+                SymbolCandleSeries symbolSeries = symbolCandleSeriesMap.get(candidateSymbol.getId());
+                if (symbolSeries == null) {
+                    continue;
+                }
+                int endExclusiveIndex = symbolSeries.endExclusiveIndex(asOfDate);
+                if (endExclusiveIndex <= 0) {
+                    continue;
+                }
+                historyMap.put(candidateSymbol.getId(), symbolSeries.candles().subList(0, endExclusiveIndex));
+            }
+            return historyMap;
+        }
+    }
+
+    private record SymbolCandleSeries(List<Candle> candles, List<LocalDate> candleDates) {
+        private SymbolCandleSeries(List<Candle> candles) {
+            this(
+                    candles,
+                    candles.stream()
+                            .map(candle -> candle.getTs().atZone(ZoneOffset.UTC).toLocalDate())
+                            .toList()
+            );
+        }
+
+        private int endExclusiveIndex(LocalDate asOfDate) {
+            int low = 0;
+            int high = candleDates.size();
+            while (low < high) {
+                int mid = (low + high) >>> 1;
+                if (!candleDates.get(mid).isAfter(asOfDate)) {
+                    low = mid + 1;
+                } else {
+                    high = mid;
+                }
+            }
+            return low;
+        }
     }
 
     public record CandidateSelection(Symbol symbol, double primaryScore, Double secondaryScore, double tieBreak) {

@@ -112,9 +112,26 @@ public class StrategyBacktestSimulationService {
         LocalDate symbolDataStartDate = resolveSymbolMarketDataStartDate(backtest.getStartDate(), sizingConfigs, exitRuleConfigs);
         MarketDataWindow marketDataWindow = new MarketDataWindow(symbolDataStartDate, backtest.getEndDate());
         int rebalanceCandidateLimit = Math.min(Math.max(backtest.getMaxHoldings() * 10, backtest.getMaxHoldings()), 200);
+        long rankingDataPrepareStartNs = System.nanoTime();
+        StrategySelectionService.PreparedRankingData preparedRankingData =
+                strategyRebalancePlanner.prepareRankingData(draft, backtest.getStartDate(), backtest.getEndDate());
+        long rankingDataPrepareMs = elapsedMs(rankingDataPrepareStartNs);
+        log.info("[StrategyBacktest][PERF] phase=PREPARE_RANKING_DATA backtestId={} strategyId={} elapsedMs={} scopedSymbols={} candleSymbols={} candleRows={}",
+                backtest.getPublicId(),
+                draft.getId(),
+                rankingDataPrepareMs,
+                preparedRankingData.scopedSymbolCount(),
+                preparedRankingData.candleSymbolCount(),
+                preparedRankingData.candleRowCount());
 
         List<StrategySelectionService.CandidateSelection> initialRanked =
-                strategyRebalancePlanner.rankCandidatesForInitialRebalance(draft, tradingDates.get(0), rebalanceCandidateLimit, Set.of());
+                strategyRebalancePlanner.rankCandidatesForInitialRebalance(
+                        draft,
+                        tradingDates.get(0),
+                        rebalanceCandidateLimit,
+                        Set.of(),
+                        preparedRankingData
+                );
         if (initialRanked.isEmpty()) {
             log.debug("[StrategyBacktest][INIT] no initial ranked candidates, start with cash strategyId={} backtestId={} startDate={} primaryPriority={}",
                     draft.getId(), backtest.getPublicId(), tradingDates.get(0), draft.getPrimaryBuyPriorityCode());
@@ -211,7 +228,13 @@ public class StrategyBacktestSimulationService {
                     ranked = initialRanked;
                 } else {
                     long rankingStartNs = System.nanoTime();
-                    ranked = strategyRebalancePlanner.rankCandidatesForRebalance(draft, date, rebalanceCandidateLimit, exitedIds);
+                    ranked = strategyRebalancePlanner.rankCandidatesForRebalance(
+                            draft,
+                            date,
+                            rebalanceCandidateLimit,
+                            exitedIds,
+                            preparedRankingData
+                    );
                     rankingTotalNs += elapsedNanos(rankingStartNs);
                 }
 
