@@ -8,6 +8,7 @@ import com.atm.domain.strategy.entity.StrategyRuleParam;
 import com.atm.domain.symbol.entity.Symbol;
 import com.atm.domain.symbol.enums.Market;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 import org.springframework.beans.BeanUtils;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -22,7 +23,8 @@ class StrategyUniverseFilterServiceTest {
 
     private final StrategyUniverseFilterService service = new StrategyUniverseFilterService(
             new StrategyEntryFilterConfigResolver(),
-            new StrategyEntryFilterEvaluator()
+            new StrategyEntryFilterEvaluator(),
+            Mockito.mock(StrategySymbolFeatureCacheService.class)
     );
 
     @Test

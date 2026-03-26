@@ -40,6 +40,7 @@ public class StrategySelectionService {
 
     private static final String DEFAULT_PRIMARY_PRIORITY_CODE = "new-high-proximity";
     private static final String DEFAULT_PRIORITY_DIRECTION = "DESC";
+    private static final int MEDIAN_TRADE_VALUE_WINDOW = 20;
     private static final int LOOKBACK_DAYS = 500;
 
     private final SymbolRepository symbolRepository;
@@ -48,6 +49,7 @@ public class StrategySelectionService {
     private final StrategyUniverseFilterService strategyUniverseFilterService;
     private final StrategyEntryFilterService strategyEntryFilterService;
     private final StrategyRegimeFilterService strategyRegimeFilterService;
+    private final StrategySymbolFeatureCacheService strategySymbolFeatureCacheService;
 
     public List<CandidateSelection> rankPrimaryCandidates(StrategyDraft draft, LocalDate asOfDate, int limit) {
         return rankPrimaryCandidatesInternal(draft, asOfDate, limit, false);
@@ -113,7 +115,20 @@ public class StrategySelectionService {
         Map<String, Double> secondarySectorMetricMap = secondaryPriorityCode != null
                 ? loadSectorMetricIfNeeded(secondaryPriorityCode, regimeFilteredSymbols, candleHistoryMap)
                 : Map.of();
-        Map<Long, Double> tieBreakMetricMap = buildMedianTradeValueTieBreak(regimeFilteredSymbols, candleHistoryMap);
+
+        Set<Integer> featureWindows = new LinkedHashSet<>();
+        featureWindows.add(MEDIAN_TRADE_VALUE_WINDOW);
+        StrategySymbolFeatureCacheService.FeatureSnapshot featureSnapshot = strategySymbolFeatureCacheService.getOrCompute(
+                regimeFilteredSymbols,
+                asOfDate,
+                featureWindows,
+                candleHistoryMap
+        );
+        Map<Long, Double> tieBreakMetricMap = buildMedianTradeValueTieBreak(
+                regimeFilteredSymbols,
+                candleHistoryMap,
+                featureSnapshot
+        );
 
         List<CandidateSelection> ranked = regimeFilteredSymbols.stream()
                 .map(symbol -> toScoredSymbol(
@@ -124,7 +139,8 @@ public class StrategySelectionService {
                         snapshotMap,
                         primarySectorMetricMap,
                         secondarySectorMetricMap,
-                        tieBreakMetricMap
+                        tieBreakMetricMap,
+                        featureSnapshot
                 ))
                 .filter(Objects::nonNull)
                 .sorted(buildComparator(primaryDirection, secondaryPriorityCode != null ? secondaryDirection : null))
@@ -252,12 +268,16 @@ public class StrategySelectionService {
 
     private Map<Long, Double> buildMedianTradeValueTieBreak(
             List<Symbol> symbols,
-            Map<Long, List<Candle>> candleHistoryMap
+            Map<Long, List<Candle>> candleHistoryMap,
+            StrategySymbolFeatureCacheService.FeatureSnapshot featureSnapshot
     ) {
         Map<Long, Double> tieBreak = new HashMap<>();
         for (Symbol symbol : symbols) {
-            List<Candle> history = candleHistoryMap.getOrDefault(symbol.getId(), List.of());
-            Double metric = medianTradeValue(history, 20);
+            Double metric = featureSnapshot.medianTradeValueNonNull(symbol.getId(), MEDIAN_TRADE_VALUE_WINDOW);
+            if (metric == null) {
+                List<Candle> history = candleHistoryMap.getOrDefault(symbol.getId(), List.of());
+                metric = medianTradeValue(history, MEDIAN_TRADE_VALUE_WINDOW);
+            }
             tieBreak.put(symbol.getId(), metric != null ? metric : -1.0);
         }
         return tieBreak;
@@ -312,7 +332,8 @@ public class StrategySelectionService {
             Map<Long, FundamentalSnapshotDaily> snapshotMap,
             Map<String, Double> primarySectorMetricMap,
             Map<String, Double> secondarySectorMetricMap,
-            Map<Long, Double> tieBreakMetricMap
+            Map<Long, Double> tieBreakMetricMap,
+            StrategySymbolFeatureCacheService.FeatureSnapshot featureSnapshot
     ) {
         List<Candle> history = candleHistoryMap.getOrDefault(symbol.getId(), List.of());
         Double primaryScore = resolvePriorityScore(
@@ -320,7 +341,8 @@ public class StrategySelectionService {
                 history,
                 primaryPriorityCode,
                 snapshotMap,
-                primarySectorMetricMap
+                primarySectorMetricMap,
+                featureSnapshot
         );
         if (primaryScore == null) {
             return null;
@@ -333,7 +355,8 @@ public class StrategySelectionService {
                     history,
                     secondaryPriorityCode,
                     snapshotMap,
-                    secondarySectorMetricMap
+                    secondarySectorMetricMap,
+                    featureSnapshot
             );
             if (secondaryScore == null) {
                 return null;
@@ -353,7 +376,8 @@ public class StrategySelectionService {
             List<Candle> history,
             String priorityCode,
             Map<Long, FundamentalSnapshotDaily> snapshotMap,
-            Map<String, Double> sectorMetricMap
+            Map<String, Double> sectorMetricMap,
+            StrategySymbolFeatureCacheService.FeatureSnapshot featureSnapshot
     ) {
         return switch (priorityCode) {
             case "momentum-score" -> momentumScore(history);
@@ -361,7 +385,7 @@ public class StrategySelectionService {
             case "new-high-proximity" -> newHighProximity(history);
             case "relative-trade-value" -> relativeTradeValue(history);
             case "sector-breadth", "sector-strength" -> sectorMetricMap.get(sectorKey(symbol));
-            case "median-trade-value-20" -> medianTradeValue(history, 20);
+            case "median-trade-value-20" -> resolveMedianTradeValueScore(symbol.getId(), history, featureSnapshot);
             case "per-ttm" -> extractPositivePer(snapshotMap.get(symbol.getId()));
             case "pbr" -> extractPositivePbr(snapshotMap.get(symbol.getId()));
             default -> momentumScore(history);
@@ -514,6 +538,18 @@ public class StrategySelectionService {
             return null;
         }
         return latest / average;
+    }
+
+    private Double resolveMedianTradeValueScore(
+            Long symbolId,
+            List<Candle> history,
+            StrategySymbolFeatureCacheService.FeatureSnapshot featureSnapshot
+    ) {
+        Double cachedMedian = featureSnapshot.medianTradeValueNonNull(symbolId, MEDIAN_TRADE_VALUE_WINDOW);
+        if (cachedMedian != null) {
+            return cachedMedian;
+        }
+        return medianTradeValue(history, MEDIAN_TRADE_VALUE_WINDOW);
     }
 
     private Double medianTradeValue(List<Candle> history, int period) {

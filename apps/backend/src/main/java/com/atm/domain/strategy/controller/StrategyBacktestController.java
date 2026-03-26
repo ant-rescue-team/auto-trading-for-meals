@@ -1,14 +1,17 @@
 package com.atm.domain.strategy.controller;
 
 import com.atm.domain.strategy.dto.request.StrategyBacktestRequest;
+import com.atm.domain.strategy.dto.request.StrategyFilterDiagnosticsRequest;
 import com.atm.domain.strategy.dto.response.StrategyBacktestEventsResponse;
 import com.atm.domain.strategy.dto.response.StrategyBacktestOverviewResponse;
 import com.atm.domain.strategy.dto.response.StrategyBacktestRequestResponse;
 import com.atm.domain.strategy.dto.response.StrategyBacktestReturnsResponse;
+import com.atm.domain.strategy.dto.response.StrategyFilterDiagnosticsResponse;
 import com.atm.domain.strategy.dto.response.StrategyLatestBacktestSummaryResponse;
 import com.atm.domain.strategy.service.StrategyBacktestProgressSseService;
 import com.atm.domain.strategy.service.StrategyBacktestQueryService;
 import com.atm.domain.strategy.service.StrategyBacktestRequestService;
+import com.atm.domain.strategy.service.StrategyFilterDiagnosticsService;
 import com.atm.global.dto.ApiResponse;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
@@ -31,6 +34,7 @@ public class StrategyBacktestController {
     private final StrategyBacktestRequestService strategyBacktestRequestService;
     private final StrategyBacktestQueryService strategyBacktestQueryService;
     private final StrategyBacktestProgressSseService strategyBacktestProgressSseService;
+    private final StrategyFilterDiagnosticsService strategyFilterDiagnosticsService;
 
     @PostMapping("/requests")
     @ResponseStatus(HttpStatus.ACCEPTED)
@@ -95,5 +99,13 @@ public class StrategyBacktestController {
             @RequestParam List<Long> strategyIds
     ) {
         return ApiResponse.success(strategyBacktestQueryService.getLatestSummaries(userId, strategyIds));
+    }
+
+    @PostMapping("/diagnostics/filters")
+    public ApiResponse<StrategyFilterDiagnosticsResponse> diagnoseFilters(
+            @AuthenticationPrincipal Long userId,
+            @Valid @RequestBody StrategyFilterDiagnosticsRequest request
+    ) {
+        return ApiResponse.success(strategyFilterDiagnosticsService.diagnose(userId, request));
     }
 }
