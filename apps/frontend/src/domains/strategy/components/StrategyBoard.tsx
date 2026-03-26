@@ -37,6 +37,10 @@ import { StrategyScopeEditor } from '@/domains/strategy/components/StrategyScope
 import Tooltip from '@/components/ui/Tooltip';
 
 const NUMBER_REGEX = /-?\d+(?:\.\d+)?/g;
+const TRADING_MODE_LABELS: Record<string, string> = {
+  PAPER: '모의투자',
+  LIVE: '실전투자',
+};
 
 type TemplateDraft = {
   templateId: string;
@@ -549,7 +553,7 @@ export function StrategyBoard({
           const lockInfo = lockedStrategyInfoByDataId?.[block.id];
           const isStrategyLocked = Boolean(lockInfo);
           const lockLabel = lockInfo
-            ? `자동매매 ${lockInfo.modes.join('/')} 사용 중`
+            ? `자동매매 ${lockInfo.modes.map((mode) => TRADING_MODE_LABELS[mode] ?? mode).join('/')} 사용 중`
             : null;
           const canEditInBoard =
             isSidebarOpen && selectedDataId === block.id && block.mode === 'custom' && !isStrategyLocked;

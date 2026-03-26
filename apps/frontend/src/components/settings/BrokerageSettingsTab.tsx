@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   getBrokerKeyStatus,
-  getAccountSummary,
+  getBrokerAccountBalance,
   disconnectBrokerKey,
 } from '@/domains/broker/api/brokerApi';
 import ConfirmModal from '../common/ConfirmModal';
@@ -22,9 +22,9 @@ export default function BrokerageSettingsTab() {
     queryFn: () => getBrokerKeyStatus(mode),
   });
 
-  const { data: summary, isLoading: isSummaryLoading } = useQuery({
-    queryKey: ['broker', 'summary', mode],
-    queryFn: () => getAccountSummary(mode),
+  const { data: balance, isLoading: isBalanceLoading } = useQuery({
+    queryKey: ['broker', 'balance', mode],
+    queryFn: () => getBrokerAccountBalance(mode),
     enabled: !!status?.isConnected,
   });
 
@@ -32,7 +32,7 @@ export default function BrokerageSettingsTab() {
     mutationFn: () => disconnectBrokerKey(mode),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['broker', 'status', mode] });
-      queryClient.invalidateQueries({ queryKey: ['broker', 'summary', mode] });
+      queryClient.invalidateQueries({ queryKey: ['broker', 'balance', mode] });
       setIsConfirmOpen(false);
       window.location.reload();
     },
@@ -144,9 +144,9 @@ export default function BrokerageSettingsTab() {
                 <span className="text-zinc-500">계좌 잔액 (예수금)</span>
                 <span className="font-semibold text-zinc-800">
                   {status?.isConnected
-                    ? isSummaryLoading
+                    ? isBalanceLoading
                       ? '조회 중...'
-                      : formatMoney(summary?.deposit)
+                      : formatMoney(balance?.balance)
                     : '-'}
                 </span>
               </div>

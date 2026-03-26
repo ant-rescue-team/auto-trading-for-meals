@@ -149,7 +149,7 @@ export const MOCK_ORDERS: MockOrder[] = [
 // ── 이벤트/로그 ─────────────────────────────────
 
 export const MOCK_EVENT_LOGS: MockEventLog[] = [
-  { id: 'E01', time: '09:00:00', type: 'system', message: '자동매매 세션 시작 (모멘텀 듀얼 팩터 / PAPER)' },
+  { id: 'E01', time: '09:00:00', type: 'system', message: '자동매매 세션 시작 (모멘텀 듀얼 팩터 / 모의투자)' },
   { id: 'E02', time: '09:00:05', type: 'system', message: 'Pre-flight 체크 통과 (5/5)' },
   { id: 'E03', time: '09:01:10', type: 'signal', message: '[진입] 삼성전자 — 종가 > MA60, 신고가 근접도 0.95 이상' },
   { id: 'E04', time: '09:01:12', type: 'order', message: '삼성전자 매수 10주 @ 72,500원 → 체결완료' },
@@ -169,11 +169,11 @@ export const MOCK_EVENT_LOGS: MockEventLog[] = [
 // ── 이력/감사 추적 ─────────────────────────────
 
 export const MOCK_AUDIT_LOG: AuditEntry[] = [
-  { id: 'A01', time: '2026-03-20 09:00:00', user: 'user@oatmeal.kr', action: '세션 시작', detail: '전략: 모멘텀 듀얼 팩터 / PAPER / 리스크 1%' },
+  { id: 'A01', time: '2026-03-20 09:00:00', user: 'user@oatmeal.kr', action: '세션 시작', detail: '전략: 모멘텀 듀얼 팩터 / 모의투자 / 리스크 1%' },
   { id: 'A02', time: '2026-03-20 10:30:00', user: 'user@oatmeal.kr', action: '일시정지', detail: '수동 일시정지' },
   { id: 'A03', time: '2026-03-20 10:45:00', user: 'user@oatmeal.kr', action: '재개', detail: '일시정지 해제' },
-  { id: 'A04', time: '2026-03-19 09:00:00', user: 'user@oatmeal.kr', action: '세션 시작', detail: '전략: 신고가 돌파 전략 / PAPER / 리스크 0.5%' },
+  { id: 'A04', time: '2026-03-19 09:00:00', user: 'user@oatmeal.kr', action: '세션 시작', detail: '전략: 신고가 돌파 전략 / 모의투자 / 리스크 0.5%' },
   { id: 'A05', time: '2026-03-19 15:30:00', user: 'user@oatmeal.kr', action: '세션 중지', detail: '장 마감 자동 중지 / 순차 청산 완료' },
-  { id: 'A06', time: '2026-03-18 09:00:00', user: 'user@oatmeal.kr', action: '세션 시작', detail: '전략: 밸류 리밸런싱 / LIVE / 리스크 0.8%' },
+  { id: 'A06', time: '2026-03-18 09:00:00', user: 'user@oatmeal.kr', action: '세션 시작', detail: '전략: 밸류 리밸런싱 / 실전투자 / 리스크 0.8%' },
   { id: 'A07', time: '2026-03-18 11:22:00', user: 'user@oatmeal.kr', action: '킬스위치', detail: '긴급 전체 청산 (시장가)' },
 ];

@@ -5,7 +5,6 @@ import {
   StrategyBacktestProgressResult,
   getStrategyBacktestProgressSseUrl,
 } from '@/domains/strategy/api/strategyBacktestApi';
-import { MiniGameModal } from '@/components/common/EasterEgg/MiniGameModal';
 
 const COMPLETED_STATUSES = new Set(['COMPLETED', 'SUCCESS', 'SUCCEEDED', 'PREPARED']);
 const FAILED_STATUSES = new Set(['FAILED', 'CANCELED', 'CANCELLED']);
@@ -28,7 +27,6 @@ export function StrategyBacktestProgressModal({
   onFailed,
 }: StrategyBacktestProgressModalProps) {
   const [progress, setProgress] = useState<StrategyBacktestProgressResult | null>(null);
-  const [isMiniGameOpen, setIsMiniGameOpen] = useState(false);
   const isTerminalHandledRef = useRef(false);
 
   useEffect(() => {
@@ -36,7 +34,6 @@ export function StrategyBacktestProgressModal({
 
     let eventSource: EventSource | null = null;
     isTerminalHandledRef.current = false;
-    setProgress(null);
 
     const consumeProgress = (event: MessageEvent<string>) => {
       try {
@@ -103,7 +100,7 @@ export function StrategyBacktestProgressModal({
             </button>
           </div>
 
-          <div className="space-y-3 p-4">
+          <div className="p-4">
             <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
               <div className="mb-2 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 font-semibold">
@@ -125,19 +122,9 @@ export function StrategyBacktestProgressModal({
                 </span>
               </div>
             </div>
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => setIsMiniGameOpen(true)}
-                className="rounded-md border border-zinc-200 bg-white px-3 py-1.5 text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
-              >
-                기다리는 동안 게임하기
-              </button>
-            </div>
           </div>
         </div>
       </div>
-      {isMiniGameOpen && <MiniGameModal onClose={() => setIsMiniGameOpen(false)} />}
     </>,
     document.body,
   );

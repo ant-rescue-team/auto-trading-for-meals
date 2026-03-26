@@ -618,26 +618,50 @@ public class MarketDataFetchService {
             }
 
             String normalizedTime = normalizeTime(item.getStckCntgHour());
-            if (normalizedTime == null || !isValidNumber(item.getStckPrpr())) {
+            if (normalizedTime == null) {
                 continue;
             }
 
+            Double close = parseNullablePositive(item.getStckPrpr());
+            if (close == null) {
+                continue;
+            }
             Instant ts = toMinuteTs(item.getStckBsopDate(), normalizedTime);
             if (ts == null) {
                 continue;
+            }
+
+            Double rawOpen = parseNullablePositive(item.getStckOprc());
+            Double rawHigh = parseNullablePositive(item.getStckHgpr());
+            Double rawLow = parseNullablePositive(item.getStckLwpr());
+            double open = rawOpen != null ? rawOpen : close;
+            double high = rawHigh != null ? rawHigh : Math.max(open, close);
+            double low = rawLow != null ? rawLow : Math.min(open, close);
+
+            double upperBound = Math.max(open, close);
+            double lowerBound = Math.min(open, close);
+            if (high < upperBound) {
+                high = upperBound;
+            }
+            if (low > lowerBound) {
+                low = lowerBound;
+            }
+            if (high < low) {
+                high = upperBound;
+                low = lowerBound;
             }
 
             Candle candle = Candle.builder()
                     .symbolId(symbolId)
                     .timeframe(CandleTimeframe.MIN)
                     .ts(ts)
-                    .open(parseDouble(item.getStckOprc()))
-                    .high(parseDouble(item.getStckHgpr()))
-                    .low(parseDouble(item.getStckLwpr()))
-                    .close(parseDouble(item.getStckPrpr()))
-                    .adjClose(parseDouble(item.getStckPrpr()))
-                    .volume(parseDouble(item.getCntgVol()))
-                    .tradeValue(parseDouble(item.getAcmlTrPbmn()))
+                    .open(open)
+                    .high(high)
+                    .low(low)
+                    .close(close)
+                    .adjClose(close)
+                    .volume(Math.max(0.0, parseDouble(item.getCntgVol())))
+                    .tradeValue(Math.max(0.0, parseDouble(item.getAcmlTrPbmn())))
                     .build();
 
             deduped.put(item.getStckBsopDate() + normalizedTime, candle);
@@ -796,6 +820,18 @@ public class MarketDataFetchService {
             return Double.parseDouble(value.replace(",", ""));
         } catch (NumberFormatException e) {
             return 0.0;
+        }
+    }
+
+    private Double parseNullablePositive(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            double parsed = Double.parseDouble(value.replace(",", ""));
+            return parsed > 0 ? parsed : null;
+        } catch (NumberFormatException e) {
+            return null;
         }
     }
 }

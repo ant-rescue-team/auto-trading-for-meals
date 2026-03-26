@@ -59,7 +59,7 @@ const InvestmentModeSelector = ({ variant = 'default' }: Props) => {
         >
           <Shield size={iconSize} className={investmentMode === 'paper' ? 'text-sky-100' : 'text-zinc-400'} />
           {!isCompact && '모의투자'}
-          {isCompact && 'PAPER'}
+          {isCompact && '모의투자'}
         </button>
 
         {/* 실전투자 버튼 */}
@@ -72,7 +72,7 @@ const InvestmentModeSelector = ({ variant = 'default' }: Props) => {
         >
           <Zap size={iconSize} className={investmentMode === 'live' ? 'text-rose-100 fill-rose-100/50' : 'text-zinc-400'} />
           {!isCompact && '실전투자'}
-          {isCompact && 'LIVE'}
+          {isCompact && '실전투자'}
         </button>
       </div>
     </div>

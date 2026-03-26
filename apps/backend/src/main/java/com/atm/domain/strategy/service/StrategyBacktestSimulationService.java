@@ -20,6 +20,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -45,6 +47,9 @@ import java.util.stream.Collectors;
 @Slf4j
 public class StrategyBacktestSimulationService {
 
+    private static final int PROGRESS_LOG_INTERVAL_PERCENT = 10;
+    private static final long SLOW_QUERY_LOG_THRESHOLD_MS = 200L;
+
     private final CandleRepository candleRepository;
     private final IndexCandleRepository indexCandleRepository;
     private final StrategyRebalancePlanner strategyRebalancePlanner;
@@ -57,8 +62,16 @@ public class StrategyBacktestSimulationService {
     private final StrategyBacktestProgressSseService strategyBacktestProgressSseService;
 
     public void simulateOneYear(StrategyBacktest backtest) {
+        long simulationStartNs = System.nanoTime();
         StrategyDraft draft = backtest.getStrategyDraft();
+        long tradingDateLoadStartNs = System.nanoTime();
         List<LocalDate> tradingDates = loadTradingDates(backtest.getStartDate(), backtest.getEndDate());
+        long loadTradingDatesMs = elapsedMs(tradingDateLoadStartNs);
+        log.info("[StrategyBacktest][PERF] phase=LOAD_TRADING_DATES backtestId={} strategyId={} tradingDays={} elapsedMs={}",
+                backtest.getPublicId(),
+                draft.getId(),
+                tradingDates.size(),
+                loadTradingDatesMs);
         if (tradingDates.isEmpty()) {
             backtest.markFailed(OffsetDateTime.now());
             strategyBacktestProgressSseService.publishProgress(
@@ -74,10 +87,16 @@ public class StrategyBacktestSimulationService {
             return;
         }
 
+        long cleanupStartNs = System.nanoTime();
         strategyBacktestStockRepository.deleteByBacktest(backtest);
         strategyBacktestReturnRepository.deleteByBacktest(backtest);
         strategyBacktestEventRepository.deleteByBacktest(backtest);
+        long cleanupMs = elapsedMs(cleanupStartNs);
+        log.info("[StrategyBacktest][PERF] phase=CLEAN_PREVIOUS_RESULTS backtestId={} elapsedMs={}",
+                backtest.getPublicId(),
+                cleanupMs);
 
+        long prepareStartNs = System.nanoTime();
         PortfolioState portfolio = new PortfolioState(backtest.getCapital());
         Map<Long, Symbol> tradedSymbols = new LinkedHashMap<>();
         Map<Long, NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot>> candleCache = new LinkedHashMap<>();
@@ -106,6 +125,15 @@ public class StrategyBacktestSimulationService {
                             .map(item -> item.symbol().getCode())
                             .collect(Collectors.joining(", ")));
         }
+        long prepareMs = elapsedMs(prepareStartNs);
+        log.info("[StrategyBacktest][PERF] phase=PREPARE_SIMULATION backtestId={} elapsedMs={} snapshotDates={} initialRanked={} rebalanceCandidateLimit={} exitRuleConfigured={} sizingConfigured={}",
+                backtest.getPublicId(),
+                prepareMs,
+                snapshotDates.size(),
+                initialRanked.size(),
+                rebalanceCandidateLimit,
+                exitRuleConfigs != null,
+                sizingConfigs != null);
 
         LocalDate nextRebalanceDate = tradingDates.get(0);
         long previousAsset = backtest.getCapital();
@@ -119,6 +147,13 @@ public class StrategyBacktestSimulationService {
         int totalTradingDays = tradingDates.size();
         int processedTradingDays = 0;
         int lastPublishedPercent = -1;
+        int lastLoggedCheckpoint = 0;
+        long exitEvaluationTotalNs = 0L;
+        long rankingTotalNs = 0L;
+        long rebalanceTotalNs = 0L;
+        long snapshotPersistTotalNs = 0L;
+        long assetCalculationTotalNs = 0L;
+        long progressPublishTotalNs = 0L;
         rows.add(new StrategyBacktestReturn(
                 backtest,
                 backtest.getStartDate(),
@@ -129,6 +164,7 @@ public class StrategyBacktestSimulationService {
                 resolveBenchmarkReturn(MarketDataCommonSymbols.KOSDAQ, kosdaqBasePrice, backtest.getStartDate(), benchmarkPriceCache)
         ));
         if (backtest.getStartDate().isBefore(firstTradingDate)) {
+            long eventSnapshotStartNs = System.nanoTime();
             saveEventSnapshot(
                     backtest,
                     backtest.getStartDate(),
@@ -139,25 +175,41 @@ public class StrategyBacktestSimulationService {
                     tradedSymbols,
                     candleCache
             );
+            snapshotPersistTotalNs += elapsedNanos(eventSnapshotStartNs);
         }
         if (kospiBasePrice == null || kosdaqBasePrice == null) {
             log.warn("[StrategyBacktest] benchmark base price missing backtestId={} kospiBase={} kosdaqBase={}",
                     backtest.getPublicId(), kospiBasePrice, kosdaqBasePrice);
         }
 
+        long loopStartNs = System.nanoTime();
         for (LocalDate date : tradingDates) {
+            long exitStartNs = System.nanoTime();
             Set<Long> exitedIds = applyExitRules(backtest, date, exitRuleConfigs, portfolio, tradedSymbols, candleCache);
+            exitEvaluationTotalNs += elapsedNanos(exitStartNs);
             if (!date.isBefore(nextRebalanceDate)) {
-                List<StrategySelectionService.CandidateSelection> ranked = firstRebalancePending
-                        ? initialRanked
-                        : strategyRebalancePlanner.rankCandidatesForRebalance(draft, date, rebalanceCandidateLimit, exitedIds);
+                List<StrategySelectionService.CandidateSelection> ranked;
+                if (firstRebalancePending) {
+                    ranked = initialRanked;
+                } else {
+                    long rankingStartNs = System.nanoTime();
+                    ranked = strategyRebalancePlanner.rankCandidatesForRebalance(draft, date, rebalanceCandidateLimit, exitedIds);
+                    rankingTotalNs += elapsedNanos(rankingStartNs);
+                }
+
+                long rebalanceStartNs = System.nanoTime();
                 rebalance(backtest, date, ranked, portfolio, tradedSymbols, candleCache, tradeValueCache, sizingConfigs, exitRuleConfigs, firstRebalancePending);
+                rebalanceTotalNs += elapsedNanos(rebalanceStartNs);
+
+                long eventSnapshotStartNs = System.nanoTime();
                 saveEventSnapshot(backtest, date, firstRebalancePending ? "INITIAL_BUY" : "REBALANCE",
                         null, null, portfolio, tradedSymbols, candleCache);
+                snapshotPersistTotalNs += elapsedNanos(eventSnapshotStartNs);
                 nextRebalanceDate = strategyRebalancePlanner.nextRebalanceDate(date, backtest.getRebalanceCycle());
                 firstRebalancePending = false;
             }
 
+            long assetCalculationStartNs = System.nanoTime();
             long asset = Math.round(currentAsset(portfolio, date, candleCache));
             double totalRt = ((double) asset / backtest.getCapital() - 1.0) * 100.0;
             double dayRt = previousAsset > 0 ? ((double) asset / previousAsset - 1.0) * 100.0 : 0.0;
@@ -185,10 +237,12 @@ public class StrategyBacktestSimulationService {
                 previousSnapshotAsset = asset;
             }
             previousAsset = asset;
+            assetCalculationTotalNs += elapsedNanos(assetCalculationStartNs);
 
             processedTradingDays += 1;
             int percent = (int) Math.floor((processedTradingDays * 100.0) / Math.max(totalTradingDays, 1));
             if (percent != lastPublishedPercent || processedTradingDays == totalTradingDays) {
+                long progressPublishStartNs = System.nanoTime();
                 strategyBacktestProgressSseService.publishProgress(
                         backtest,
                         "RUNNING",
@@ -197,10 +251,34 @@ public class StrategyBacktestSimulationService {
                         processedTradingDays,
                         totalTradingDays
                 );
+                progressPublishTotalNs += elapsedNanos(progressPublishStartNs);
                 lastPublishedPercent = percent;
+
+                int checkpoint = (percent / PROGRESS_LOG_INTERVAL_PERCENT) * PROGRESS_LOG_INTERVAL_PERCENT;
+                if ((checkpoint >= lastLoggedCheckpoint + PROGRESS_LOG_INTERVAL_PERCENT) || processedTradingDays == totalTradingDays) {
+                    log.info("[StrategyBacktest][PERF] phase=SIMULATION_PROGRESS backtestId={} progressPercent={} processedDays={}/{} loopElapsedMs={} exitEvalMs={} rankingMs={} rebalanceMs={} snapshotPersistMs={} assetCalcMs={} progressPublishMs={} holdings={} tradedSymbols={} candleCacheSymbols={} tradeValueCacheSymbols={}",
+                            backtest.getPublicId(),
+                            percent,
+                            processedTradingDays,
+                            totalTradingDays,
+                            elapsedMs(loopStartNs),
+                            nanosToMs(exitEvaluationTotalNs),
+                            nanosToMs(rankingTotalNs),
+                            nanosToMs(rebalanceTotalNs),
+                            nanosToMs(snapshotPersistTotalNs),
+                            nanosToMs(assetCalculationTotalNs),
+                            nanosToMs(progressPublishTotalNs),
+                            portfolio.holdings.size(),
+                            tradedSymbols.size(),
+                            candleCache.size(),
+                            tradeValueCache.size());
+                    lastLoggedCheckpoint = checkpoint;
+                }
             }
         }
+        long loopMs = elapsedMs(loopStartNs);
 
+        long finalSnapshotStartNs = System.nanoTime();
         saveEventSnapshot(
                 backtest,
                 lastTradingDate,
@@ -211,11 +289,19 @@ public class StrategyBacktestSimulationService {
                 tradedSymbols,
                 candleCache
         );
+        snapshotPersistTotalNs += elapsedNanos(finalSnapshotStartNs);
 
+        long persistResultStartNs = System.nanoTime();
         strategyBacktestReturnRepository.saveAll(rows);
         strategyBacktestStockRepository.saveAll(tradedSymbols.values().stream()
                 .map(symbol -> new StrategyBacktestStock(backtest, symbol.getId(), symbol.getCode(), symbol.getName()))
                 .toList());
+        long persistResultMs = elapsedMs(persistResultStartNs);
+        log.info("[StrategyBacktest][PERF] phase=PERSIST_RESULTS backtestId={} rows={} tradedSymbols={} elapsedMs={}",
+                backtest.getPublicId(),
+                rows.size(),
+                tradedSymbols.size(),
+                persistResultMs);
 
         long finalAsset = previousAsset;
         long profit = finalAsset - backtest.getCapital();
@@ -240,14 +326,26 @@ public class StrategyBacktestSimulationService {
                 finalAsset,
                 OffsetDateTime.now()
         );
-        strategyBacktestProgressSseService.publishProgress(
-                backtest,
-                "COMPLETED",
-                "백테스트완료!",
-                lastTradingDate,
-                totalTradingDays,
-                totalTradingDays
-        );
+        publishCompletedProgressAfterCommit(backtest, lastTradingDate, totalTradingDays);
+        long totalElapsedMs = elapsedMs(simulationStartNs);
+
+        log.info("[StrategyBacktest][PERF] phase=SIMULATION_FINISHED backtestId={} strategyId={} totalElapsedMs={} loadTradingDatesMs={} cleanupMs={} prepareMs={} loopMs={} persistResultsMs={} exitEvalMs={} rankingMs={} rebalanceMs={} snapshotPersistMs={} assetCalcMs={} progressPublishMs={} processedDays={}/{}",
+                backtest.getPublicId(),
+                draft.getId(),
+                totalElapsedMs,
+                loadTradingDatesMs,
+                cleanupMs,
+                prepareMs,
+                loopMs,
+                persistResultMs,
+                nanosToMs(exitEvaluationTotalNs),
+                nanosToMs(rankingTotalNs),
+                nanosToMs(rebalanceTotalNs),
+                nanosToMs(snapshotPersistTotalNs),
+                nanosToMs(assetCalculationTotalNs),
+                nanosToMs(progressPublishTotalNs),
+                processedTradingDays,
+                totalTradingDays);
 
         log.info("[StrategyBacktest] one-year simulation done backtestId={} strategyId={} finalAsset={} profit={} totalReturn={} winRate={} closedTrades={} winningTrades={} traded={}",
                 backtest.getPublicId(),
@@ -694,9 +792,11 @@ public class StrategyBacktestSimulationService {
     }
 
     private NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot> loadCandles(Long symbolId) {
+        long startNs = System.nanoTime();
         Instant from = Instant.parse("2000-01-01T00:00:00Z");
         Instant to = Instant.parse("2100-01-01T00:00:00Z");
-        return candleRepository.findBySymbolIdAndTimeframeAndTsBetweenOrderByTsAsc(symbolId, CandleTimeframe.D, from, to).stream()
+        NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot> candles =
+                candleRepository.findBySymbolIdAndTimeframeAndTsBetweenOrderByTsAsc(symbolId, CandleTimeframe.D, from, to).stream()
                 .collect(Collectors.toMap(
                         candle -> candle.getTs().atZone(ZoneOffset.UTC).toLocalDate(),
                         candle -> new StrategyExitRuleEvaluator.CandleSnapshot(
@@ -708,38 +808,88 @@ public class StrategyBacktestSimulationService {
                         (left, right) -> right,
                         TreeMap::new
                 ));
+        long elapsedMs = elapsedMs(startNs);
+        if (elapsedMs >= SLOW_QUERY_LOG_THRESHOLD_MS) {
+            log.info("[StrategyBacktest][PERF] phase=LOAD_CANDLES symbolId={} rows={} elapsedMs={}",
+                    symbolId,
+                    candles.size(),
+                    elapsedMs);
+        } else {
+            log.debug("[StrategyBacktest][PERF] phase=LOAD_CANDLES symbolId={} rows={} elapsedMs={}",
+                    symbolId,
+                    candles.size(),
+                    elapsedMs);
+        }
+        return candles;
     }
 
     private NavigableMap<LocalDate, Double> loadTradeValues(Long symbolId) {
+        long startNs = System.nanoTime();
         Instant from = Instant.parse("2000-01-01T00:00:00Z");
         Instant to = Instant.parse("2100-01-01T00:00:00Z");
-        return candleRepository.findBySymbolIdAndTimeframeAndTsBetweenOrderByTsAsc(symbolId, CandleTimeframe.D, from, to).stream()
+        NavigableMap<LocalDate, Double> tradeValues =
+                candleRepository.findBySymbolIdAndTimeframeAndTsBetweenOrderByTsAsc(symbolId, CandleTimeframe.D, from, to).stream()
                 .collect(Collectors.toMap(
                         candle -> candle.getTs().atZone(ZoneOffset.UTC).toLocalDate(),
                         candle -> candle.getTradeValue() != null ? candle.getTradeValue() : 0.0,
                         (left, right) -> right,
                         TreeMap::new
                 ));
+        long elapsedMs = elapsedMs(startNs);
+        if (elapsedMs >= SLOW_QUERY_LOG_THRESHOLD_MS) {
+            log.info("[StrategyBacktest][PERF] phase=LOAD_TRADE_VALUES symbolId={} rows={} elapsedMs={}",
+                    symbolId,
+                    tradeValues.size(),
+                    elapsedMs);
+        } else {
+            log.debug("[StrategyBacktest][PERF] phase=LOAD_TRADE_VALUES symbolId={} rows={} elapsedMs={}",
+                    symbolId,
+                    tradeValues.size(),
+                    elapsedMs);
+        }
+        return tradeValues;
     }
 
     private NavigableMap<LocalDate, Double> loadIndexPrices(String indexName) {
+        long startNs = System.nanoTime();
         Instant from = Instant.parse("2000-01-01T00:00:00Z");
         Instant to = Instant.parse("2100-01-01T00:00:00Z");
-        return indexCandleRepository.findByIndexNameAndTsBetweenOrderByTsAsc(indexName, from, to).stream()
+        NavigableMap<LocalDate, Double> prices =
+                indexCandleRepository.findByIndexNameAndTsBetweenOrderByTsAsc(indexName, from, to).stream()
                 .collect(Collectors.toMap(
                         candle -> candle.getTs().atZone(ZoneOffset.UTC).toLocalDate(),
                         candle -> candle.getAdjClose() != null ? candle.getAdjClose() : candle.getClose(),
                         (left, right) -> right,
                         TreeMap::new
                 ));
+        long elapsedMs = elapsedMs(startNs);
+        if (elapsedMs >= SLOW_QUERY_LOG_THRESHOLD_MS) {
+            log.info("[StrategyBacktest][PERF] phase=LOAD_INDEX_PRICES indexName={} rows={} elapsedMs={}",
+                    indexName,
+                    prices.size(),
+                    elapsedMs);
+        } else {
+            log.debug("[StrategyBacktest][PERF] phase=LOAD_INDEX_PRICES indexName={} rows={} elapsedMs={}",
+                    indexName,
+                    prices.size(),
+                    elapsedMs);
+        }
+        return prices;
     }
 
     private List<LocalDate> loadTradingDates(LocalDate startDate, LocalDate endDate) {
+        long startNs = System.nanoTime();
         Instant from = startDate.atStartOfDay().toInstant(ZoneOffset.UTC);
         Instant to = endDate.plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC);
-        return candleRepository.findDistinctTsByTimeframeAndTsBetweenOrderByTsAsc(CandleTimeframe.D, from, to).stream()
+        List<LocalDate> tradingDates = candleRepository.findDistinctTsByTimeframeAndTsBetweenOrderByTsAsc(CandleTimeframe.D, from, to).stream()
                 .map(ts -> ts.atZone(ZoneOffset.UTC).toLocalDate())
                 .toList();
+        log.info("[StrategyBacktest][PERF] phase=QUERY_TRADING_DATES startDate={} endDate={} tradingDays={} elapsedMs={}",
+                startDate,
+                endDate,
+                tradingDates.size(),
+                elapsedMs(startNs));
+        return tradingDates;
     }
 
     private Set<LocalDate> resolveMonthlySnapshotDates(List<LocalDate> tradingDates, LocalDate startAnchorDate) {
@@ -888,8 +1038,47 @@ public class StrategyBacktestSimulationService {
         }
     }
 
+    private long elapsedMs(long startNanoTime) {
+        return nanosToMs(System.nanoTime() - startNanoTime);
+    }
+
+    private long elapsedNanos(long startNanoTime) {
+        return System.nanoTime() - startNanoTime;
+    }
+
+    private long nanosToMs(long nanos) {
+        return nanos / 1_000_000L;
+    }
+
     private String round(double value) {
         return String.format(Locale.US, "%.4f", value);
+    }
+
+    private void publishCompletedProgressAfterCommit(
+            StrategyBacktest backtest,
+            LocalDate lastTradingDate,
+            int totalTradingDays
+    ) {
+        Runnable publishTask = () -> strategyBacktestProgressSseService.publishProgress(
+                backtest,
+                "COMPLETED",
+                "백테스트완료!",
+                lastTradingDate,
+                totalTradingDays,
+                totalTradingDays
+        );
+
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    publishTask.run();
+                }
+            });
+            return;
+        }
+
+        publishTask.run();
     }
 
     private static class PortfolioState {

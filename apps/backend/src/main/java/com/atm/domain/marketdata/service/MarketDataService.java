@@ -14,6 +14,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -50,8 +51,45 @@ public class MarketDataService {
 
         return candles.stream()
                 .map(CandleDto::fromEntity)
+                .map(candle -> tf == CandleTimeframe.MIN ? sanitizeMinuteCandle(candle) : candle)
+                .filter(Objects::nonNull)
                 .sorted(Comparator.comparing(CandleDto::getTime))
                 .collect(Collectors.toList());
+    }
+
+    private CandleDto sanitizeMinuteCandle(CandleDto candle) {
+        if (candle == null) {
+            return null;
+        }
+
+        double close = candle.getClose();
+        if (close <= 0) {
+            return null;
+        }
+
+        double open = candle.getOpen() > 0 ? candle.getOpen() : close;
+        double high = candle.getHigh() > 0 ? candle.getHigh() : Math.max(open, close);
+        double low = candle.getLow() > 0 ? candle.getLow() : Math.min(open, close);
+
+        double upperBound = Math.max(open, close);
+        double lowerBound = Math.min(open, close);
+        if (high < upperBound) {
+            high = upperBound;
+        }
+        if (low > lowerBound) {
+            low = lowerBound;
+        }
+        if (high < low) {
+            high = upperBound;
+            low = lowerBound;
+        }
+
+        candle.setOpen(open);
+        candle.setHigh(high);
+        candle.setLow(low);
+        candle.setClose(close);
+        candle.setVolume(Math.max(0L, candle.getVolume()));
+        return candle;
     }
 
     private void ensureTwoYearsIfEmpty(Long symbolId, CandleTimeframe timeframe) {
