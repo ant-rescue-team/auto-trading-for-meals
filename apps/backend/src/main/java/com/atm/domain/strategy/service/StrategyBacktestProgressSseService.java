@@ -24,6 +24,7 @@ public class StrategyBacktestProgressSseService {
 
     private final StrategyBacktestRepository strategyBacktestRepository;
     private final Map<String, Map<String, SseEmitter>> emittersByBacktest = new ConcurrentHashMap<>();
+    private final Map<Long, Map<String, SseEmitter>> emittersByUser = new ConcurrentHashMap<>();
     private final Map<String, StrategyBacktestProgressResponse> latestByBacktest = new ConcurrentHashMap<>();
 
     public Registration register(String backtestId) {
@@ -62,6 +63,35 @@ public class StrategyBacktestProgressSseService {
         }
     }
 
+    public UserRegistration registerUser(Long userId) {
+        Long normalizedUserId = normalizeUserId(userId);
+        if (normalizedUserId == null) {
+            throw new IllegalArgumentException("userId is required");
+        }
+        String emitterId = UUID.randomUUID().toString();
+        SseEmitter emitter = new SseEmitter(0L);
+        emittersByUser.computeIfAbsent(normalizedUserId, ignored -> new ConcurrentHashMap<>())
+                .put(emitterId, emitter);
+        return new UserRegistration(normalizedUserId, emitterId, emitter);
+    }
+
+    public void unregisterUser(Long userId, String emitterId) {
+        Long normalizedUserId = normalizeUserId(userId);
+        if (normalizedUserId == null || emitterId == null || emitterId.isBlank()) {
+            return;
+        }
+
+        Map<String, SseEmitter> emitters = emittersByUser.get(normalizedUserId);
+        if (emitters == null) {
+            return;
+        }
+
+        emitters.remove(emitterId);
+        if (emitters.isEmpty()) {
+            emittersByUser.remove(normalizedUserId);
+        }
+    }
+
     public void publishProgress(
             StrategyBacktest backtest,
             String status,
@@ -75,6 +105,7 @@ public class StrategyBacktestProgressSseService {
         }
 
         String normalizedStatus = normalizeStatus(status);
+        Long userId = backtest.getUser() != null ? backtest.getUser().getId() : null;
         int normalizedTotal = Math.max(totalTradingDays, 0);
         int normalizedProcessed = Math.max(Math.min(processedTradingDays, normalizedTotal), 0);
         int percent = calculatePercent(normalizedStatus, normalizedProcessed, normalizedTotal);
@@ -92,10 +123,10 @@ public class StrategyBacktestProgressSseService {
                 .updatedAt(OffsetDateTime.now().toString())
                 .build();
 
-        broadcast(payload);
+        broadcast(payload, userId);
     }
 
-    private void broadcast(StrategyBacktestProgressResponse payload) {
+    private void broadcast(StrategyBacktestProgressResponse payload, Long userId) {
         if (payload == null || payload.getBacktestId() == null) {
             return;
         }
@@ -104,6 +135,7 @@ public class StrategyBacktestProgressSseService {
 
         Map<String, SseEmitter> emitters = emittersByBacktest.get(backtestId);
         if (emitters == null || emitters.isEmpty()) {
+            broadcastToUserEmitters(userId, payload);
             return;
         }
 
@@ -118,6 +150,8 @@ public class StrategyBacktestProgressSseService {
             emittersByBacktest.remove(backtestId);
         }
 
+        broadcastToUserEmitters(userId, payload);
+
         if (TERMINAL_STATUSES.contains(normalizeStatus(payload.getStatus()))) {
             for (SseEmitter emitter : emitters.values()) {
                 try {
@@ -127,6 +161,29 @@ public class StrategyBacktestProgressSseService {
                 }
             }
             emittersByBacktest.remove(backtestId);
+        }
+    }
+
+    private void broadcastToUserEmitters(Long userId, StrategyBacktestProgressResponse payload) {
+        Long normalizedUserId = normalizeUserId(userId);
+        if (normalizedUserId == null || payload == null) {
+            return;
+        }
+
+        Map<String, SseEmitter> emitters = emittersByUser.get(normalizedUserId);
+        if (emitters == null || emitters.isEmpty()) {
+            return;
+        }
+
+        for (Map.Entry<String, SseEmitter> entry : emitters.entrySet()) {
+            boolean success = sendToEmitter(entry.getValue(), "progress", payload);
+            if (!success) {
+                emitters.remove(entry.getKey());
+            }
+        }
+
+        if (emitters.isEmpty()) {
+            emittersByUser.remove(normalizedUserId);
         }
     }
 
@@ -209,6 +266,16 @@ public class StrategyBacktestProgressSseService {
         return normalized.isEmpty() ? null : normalized;
     }
 
+    private Long normalizeUserId(Long userId) {
+        if (userId == null || userId <= 0L) {
+            return null;
+        }
+        return userId;
+    }
+
     public record Registration(String backtestId, String emitterId, SseEmitter emitter) {
+    }
+
+    public record UserRegistration(Long userId, String emitterId, SseEmitter emitter) {
     }
 }

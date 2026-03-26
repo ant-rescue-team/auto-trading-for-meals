@@ -1,0 +1,133 @@
+import {
+  getStrategyBacktestGlobalProgressSseUrl,
+  StrategyBacktestProgressResult,
+} from '@/domains/strategy/api/strategyBacktestApi';
+
+const TERMINAL_STATUSES = new Set(['COMPLETED', 'SUCCESS', 'SUCCEEDED', 'PREPARED', 'FAILED', 'CANCELED', 'CANCELLED']);
+const SUCCESS_STATUSES = new Set(['COMPLETED', 'SUCCESS', 'SUCCEEDED', 'PREPARED']);
+
+class BacktestProgressNotificationManager {
+  private eventSource: EventSource | null = null;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private latestStatusByBacktestId: Map<string, string> = new Map();
+  private permissionRequested = false;
+
+  public ensureConnected() {
+    if (typeof window === 'undefined') return;
+    if (this.eventSource) return;
+    this.connect();
+  }
+
+  public disconnect() {
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.eventSource) {
+      this.eventSource.close();
+      this.eventSource = null;
+    }
+    this.latestStatusByBacktestId.clear();
+  }
+
+  private connect() {
+    if (this.eventSource) return;
+
+    const eventSource = new EventSource(getStrategyBacktestGlobalProgressSseUrl(), {
+      withCredentials: true,
+    });
+
+    const consumeProgress = (event: MessageEvent<string>) => {
+      try {
+        const payload = JSON.parse(event.data) as StrategyBacktestProgressResult;
+        this.handleProgress(payload);
+      } catch {
+        // no-op
+      }
+    };
+
+    eventSource.addEventListener('progress', consumeProgress as EventListener);
+    eventSource.onerror = () => {
+      if (!this.eventSource) return;
+      if (eventSource.readyState === EventSource.CLOSED) {
+        this.eventSource = null;
+        this.scheduleReconnect();
+      }
+    };
+
+    this.eventSource = eventSource;
+  }
+
+  private scheduleReconnect() {
+    if (this.reconnectTimer) return;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      if (!this.eventSource) {
+        this.connect();
+      }
+    }, 1500);
+  }
+
+  private handleProgress(payload: StrategyBacktestProgressResult | null | undefined) {
+    if (!payload?.backtestId) return;
+
+    const backtestId = payload.backtestId.trim();
+    if (!backtestId) return;
+
+    const normalizedStatus = (payload.status ?? '').trim().toUpperCase();
+    const previousStatus = this.latestStatusByBacktestId.get(backtestId);
+    this.latestStatusByBacktestId.set(backtestId, normalizedStatus);
+
+    if (!TERMINAL_STATUSES.has(normalizedStatus)) {
+      return;
+    }
+    if (previousStatus && TERMINAL_STATUSES.has(previousStatus)) {
+      return;
+    }
+
+    this.notify(payload, normalizedStatus);
+  }
+
+  private notify(payload: StrategyBacktestProgressResult, normalizedStatus: string) {
+    if (typeof window === 'undefined') return;
+    if (typeof Notification === 'undefined') return;
+
+    const title = SUCCESS_STATUSES.has(normalizedStatus) ? '백테스트 완료' : '백테스트 실패';
+    const body = payload.message?.trim() || `백테스트 ID: ${payload.backtestId}`;
+
+    if (Notification.permission === 'granted') {
+      const notification = new Notification(title, {
+        body,
+        tag: `backtest-${payload.backtestId}`,
+      });
+      notification.onclick = () => {
+        try {
+          window.focus();
+        } catch {
+          // no-op
+        }
+      };
+      return;
+    }
+
+    if (Notification.permission === 'default' && !this.permissionRequested) {
+      this.permissionRequested = true;
+      void Notification.requestPermission().then((permission) => {
+        if (permission !== 'granted') return;
+        const notification = new Notification(title, {
+          body,
+          tag: `backtest-${payload.backtestId}`,
+        });
+        notification.onclick = () => {
+          try {
+            window.focus();
+          } catch {
+            // no-op
+          }
+        };
+      });
+    }
+  }
+}
+
+export const backtestProgressNotificationManager = new BacktestProgressNotificationManager();

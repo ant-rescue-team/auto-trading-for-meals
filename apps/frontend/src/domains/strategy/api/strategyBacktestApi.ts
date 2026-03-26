@@ -152,3 +152,8 @@ export const getStrategyBacktestProgressSseUrl = (backtestId: string): string =>
   const baseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080';
   return `${baseUrl}/api/strategies/backtests/${encodeURIComponent(backtestId)}/progress/stream`;
 };
+
+export const getStrategyBacktestGlobalProgressSseUrl = (): string => {
+  const baseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080';
+  return `${baseUrl}/api/strategies/backtests/progress/stream`;
+};

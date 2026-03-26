@@ -20,6 +20,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.time.LocalDate;
@@ -68,6 +69,31 @@ public class StrategyBacktestController {
         SseEmitter emitter = registration.emitter();
 
         Runnable cleanup = () -> strategyBacktestProgressSseService.unregister(registration.backtestId(), registration.emitterId());
+        emitter.onCompletion(cleanup);
+        emitter.onTimeout(() -> {
+            cleanup.run();
+            emitter.complete();
+        });
+        emitter.onError(ignored -> cleanup.run());
+        return emitter;
+    }
+
+    @GetMapping(value = "/progress/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter streamMyBacktestProgress(
+            @AuthenticationPrincipal Long userId
+    ) {
+        if (userId == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다.");
+        }
+
+        StrategyBacktestProgressSseService.UserRegistration registration =
+                strategyBacktestProgressSseService.registerUser(userId);
+        SseEmitter emitter = registration.emitter();
+
+        Runnable cleanup = () -> strategyBacktestProgressSseService.unregisterUser(
+                registration.userId(),
+                registration.emitterId()
+        );
         emitter.onCompletion(cleanup);
         emitter.onTimeout(() -> {
             cleanup.run();
