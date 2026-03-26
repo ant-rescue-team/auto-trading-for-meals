@@ -6,7 +6,9 @@ import com.atm.domain.strategy.repository.StrategySymbolDailyFeatureRepository;
 import com.atm.domain.symbol.entity.Symbol;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.dao.DataIntegrityViolationException;
+import org.redisson.api.RLock;
+import org.redisson.api.RedissonClient;
+import org.redisson.client.RedisException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 @Service
 @RequiredArgsConstructor
@@ -28,10 +31,13 @@ import java.util.Set;
 public class StrategySymbolFeatureCacheService {
 
     private static final int BASE_WINDOW_DAYS = 1;
+    private static final long LOCK_WAIT_TIME = 30L;
+    private static final long LOCK_LEASE_TIME = 30L;
 
     private final StrategySymbolDailyFeatureRepository strategySymbolDailyFeatureRepository;
+    private final RedissonClient redissonClient;
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public FeatureSnapshot getOrCompute(
             List<Symbol> symbols,
             LocalDate tradeDate,
@@ -52,44 +58,120 @@ public class StrategySymbolFeatureCacheService {
         }
 
         List<Integer> windows = normalizeWindows(requestedWindows);
-        List<StrategySymbolDailyFeature> existing = strategySymbolDailyFeatureRepository
+        
+        // 1단계: 전체 종목에 대해 DB에서 이미 계산된 캐시 대량 조회
+        List<StrategySymbolDailyFeature> existingAll = strategySymbolDailyFeatureRepository
                 .findBySymbolIdInAndTradeDateAndWindowDaysIn(symbolIds, tradeDate, windows);
 
         Map<Long, Map<Integer, StrategySymbolDailyFeature>> merged = new HashMap<>();
-        for (StrategySymbolDailyFeature feature : existing) {
+        for (StrategySymbolDailyFeature feature : existingAll) {
             merged.computeIfAbsent(feature.getSymbolId(), ignored -> new HashMap<>())
                     .put(feature.getWindowDays(), feature);
         }
 
-        List<StrategySymbolDailyFeature> missing = new ArrayList<>();
-        for (Long symbolId : symbolIds) {
-            Map<Integer, StrategySymbolDailyFeature> featureByWindow =
-                    merged.computeIfAbsent(symbolId, ignored -> new HashMap<>());
-            List<Candle> history = candleHistoryMap != null
-                    ? candleHistoryMap.getOrDefault(symbolId, List.of())
-                    : List.of();
-            DailySlice slice = buildSlice(history, tradeDate);
-            for (Integer window : windows) {
-                if (featureByWindow.containsKey(window)) {
-                    continue;
-                }
-                StrategySymbolDailyFeature computed = computeFeature(symbolId, tradeDate, window, slice);
-                featureByWindow.put(window, computed);
-                missing.add(computed);
-            }
-        }
+        // 2단계: 누락된 종목들에 대해 계산 수행
+        for (Symbol symbol : symbols) {
+            Long symbolId = symbol.getId();
+            if (symbolId == null) continue;
 
-        if (!missing.isEmpty()) {
+            Map<Integer, StrategySymbolDailyFeature> featureByWindow = 
+                    merged.computeIfAbsent(symbolId, ignored -> new HashMap<>());
+
+            if (featureByWindow.size() >= windows.size()) {
+                continue;
+            }
+
+            // 개별 종목별 락 획득 시도 (중복 계산 방지)
+            String lockKey = String.format("lock:strategy:feature:compute:%s:%d", tradeDate, symbolId);
+            RLock lock = redissonClient.getLock(lockKey);
+
             try {
-                strategySymbolDailyFeatureRepository.saveAll(missing);
-            } catch (DataIntegrityViolationException exception) {
-                // Another request may have inserted the same key simultaneously.
-                log.debug("[StrategyFeatureCache] duplicate insert ignored tradeDate={} rows={} reason={}",
-                        tradeDate, missing.size(), exception.getMessage());
+                boolean locked = false;
+                boolean shouldProceed = false;
+                try {
+                    locked = lock.tryLock(LOCK_WAIT_TIME, LOCK_LEASE_TIME, TimeUnit.SECONDS);
+                    if (locked) {
+                        shouldProceed = true;
+                    } else {
+                        log.warn("[StrategyFeatureCache] lock acquisition timeout ({}s) for symbolId={}, tradeDate={}. Skipping redundant computation.",
+                                LOCK_WAIT_TIME, symbolId, tradeDate);
+                    }
+                } catch (RedisException e) {
+                    log.warn("[StrategyFeatureCache] redis unavailable, proceeding without lock for symbolId={}, tradeDate={}: {}",
+                            symbolId, tradeDate, e.getMessage());
+                    shouldProceed = true;
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    log.warn("[StrategyFeatureCache] lock wait interrupted for symbolId={}, tradeDate={}", symbolId, tradeDate);
+                }
+
+                if (shouldProceed) {
+                    try {
+                        // 락 획득 후 (혹은 폴백 시) 실제 계산 및 저장 수행
+                        computeAndSaveInternal(symbolId, tradeDate, windows, candleHistoryMap, featureByWindow);
+                    } finally {
+                        if (locked) {
+                            lock.unlock();
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                log.error("[StrategyFeatureCache] failed to compute features for symbolId={}, tradeDate={}", symbolId, tradeDate, e);
             }
         }
 
         return new FeatureSnapshot(merged);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void computeAndSaveInternal(
+            Long symbolId,
+            LocalDate tradeDate,
+            List<Integer> windows,
+            Map<Long, List<Candle>> candleHistoryMap,
+            Map<Integer, StrategySymbolDailyFeature> featureByWindow
+    ) {
+        // Double-Check: 락 획득 대기 중에 다른 스레드가 이미 저장했는지 확인
+        List<StrategySymbolDailyFeature> currentExisting = strategySymbolDailyFeatureRepository
+                .findBySymbolIdInAndTradeDateAndWindowDaysIn(List.of(symbolId), tradeDate, windows);
+
+        for (StrategySymbolDailyFeature fe : currentExisting) {
+            featureByWindow.put(fe.getWindowDays(), fe);
+        }
+
+        List<Candle> history = candleHistoryMap != null
+                ? candleHistoryMap.getOrDefault(symbolId, List.of())
+                : List.of();
+        DailySlice slice = buildSlice(history, tradeDate);
+
+        for (Integer window : windows) {
+            if (featureByWindow.containsKey(window)) {
+                continue;
+            }
+
+            StrategySymbolDailyFeature computed = computeFeature(symbolId, tradeDate, window, slice);
+            try {
+                strategySymbolDailyFeatureRepository.upsert(
+                        computed.getSymbolId(),
+                        computed.getTradeDate(),
+                        computed.getWindowDays(),
+                        computed.getClosePrice(),
+                        computed.getListedDays(),
+                        computed.getMedianTradeValueNonNull(),
+                        computed.getMedianTradeValuePositive(),
+                        computed.getRecentMinTradeValuePositive()
+                );
+                featureByWindow.put(window, computed);
+            } catch (Exception e) {
+                // ON CONFLICT DO NOTHING 이라 에러가 날 가능성은 낮으나 만약을 대비
+                log.debug("[StrategyFeatureCache] upsert failed or ignored for symbolId={}, tradeDate={}, window={}: {}",
+                        symbolId, tradeDate, window, e.getMessage());
+                
+                // 다시 한번 조회해서 최신 상태 반영
+                strategySymbolDailyFeatureRepository.findById(new com.atm.domain.strategy.entity.StrategySymbolDailyFeatureId(symbolId, tradeDate, window))
+                        .ifPresent(f -> featureByWindow.put(window, f));
+            }
+        }
     }
 
     private List<Integer> normalizeWindows(Set<Integer> requestedWindows) {
