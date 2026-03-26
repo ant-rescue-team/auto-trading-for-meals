@@ -12,9 +12,6 @@ import java.time.LocalDate;
 @NoArgsConstructor
 public class StrategyFilterDiagnosticsRequest {
 
-    @NotNull(message = "strategyId는 필수입니다.")
-    private Long strategyId;
-
     @NotNull(message = "asOfDate는 필수입니다.")
     private LocalDate asOfDate;
 }

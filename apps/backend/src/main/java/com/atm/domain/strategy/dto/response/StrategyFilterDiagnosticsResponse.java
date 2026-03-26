@@ -10,13 +10,9 @@ import java.util.List;
 @Builder
 public class StrategyFilterDiagnosticsResponse {
 
-    private Long strategyId;
-    private String strategyName;
     private LocalDate asOfDate;
-    private Integer scopedCandidates;
-    private Integer universePassed;
-    private Integer entryPassed;
-    private Integer regimePassed;
+    private String marketScope;
+    private Integer candidateCount;
     private Long candleLoadMs;
     private Long totalElapsedMs;
     private List<RuleStep> steps;
