@@ -49,6 +49,7 @@ public class StrategyBacktestSimulationService {
 
     private static final int PROGRESS_LOG_INTERVAL_PERCENT = 10;
     private static final long SLOW_QUERY_LOG_THRESHOLD_MS = 200L;
+    private static final int DEFAULT_SYMBOL_MARKET_DATA_LOOKBACK_DAYS = 400;
 
     private final CandleRepository candleRepository;
     private final IndexCandleRepository indexCandleRepository;
@@ -108,6 +109,8 @@ public class StrategyBacktestSimulationService {
         Set<LocalDate> snapshotDates = resolveMonthlySnapshotDates(tradingDates, backtest.getStartDate());
         StrategyExitRuleEvaluator.ExitRuleConfigs exitRuleConfigs = strategyExitService.resolveConfigs(draft);
         StrategySizingConfigResolver.SizingConfigs sizingConfigs = strategySizingService.resolveConfigs(draft);
+        LocalDate symbolDataStartDate = resolveSymbolMarketDataStartDate(backtest.getStartDate(), sizingConfigs, exitRuleConfigs);
+        MarketDataWindow marketDataWindow = new MarketDataWindow(symbolDataStartDate, backtest.getEndDate());
         int rebalanceCandidateLimit = Math.min(Math.max(backtest.getMaxHoldings() * 10, backtest.getMaxHoldings()), 200);
 
         List<StrategySelectionService.CandidateSelection> initialRanked =
@@ -134,6 +137,10 @@ public class StrategyBacktestSimulationService {
                 rebalanceCandidateLimit,
                 exitRuleConfigs != null,
                 sizingConfigs != null);
+        log.info("[StrategyBacktest][PERF] phase=SYMBOL_DATA_WINDOW backtestId={} startDate={} endDate={}",
+                backtest.getPublicId(),
+                symbolDataStartDate,
+                backtest.getEndDate());
 
         LocalDate nextRebalanceDate = tradingDates.get(0);
         long previousAsset = backtest.getCapital();
@@ -173,7 +180,9 @@ public class StrategyBacktestSimulationService {
                     null,
                     portfolio,
                     tradedSymbols,
-                    candleCache
+                    candleCache,
+                    tradeValueCache,
+                    marketDataWindow
             );
             snapshotPersistTotalNs += elapsedNanos(eventSnapshotStartNs);
         }
@@ -185,7 +194,16 @@ public class StrategyBacktestSimulationService {
         long loopStartNs = System.nanoTime();
         for (LocalDate date : tradingDates) {
             long exitStartNs = System.nanoTime();
-            Set<Long> exitedIds = applyExitRules(backtest, date, exitRuleConfigs, portfolio, tradedSymbols, candleCache);
+            Set<Long> exitedIds = applyExitRules(
+                    backtest,
+                    date,
+                    exitRuleConfigs,
+                    portfolio,
+                    tradedSymbols,
+                    candleCache,
+                    tradeValueCache,
+                    marketDataWindow
+            );
             exitEvaluationTotalNs += elapsedNanos(exitStartNs);
             if (!date.isBefore(nextRebalanceDate)) {
                 List<StrategySelectionService.CandidateSelection> ranked;
@@ -198,19 +216,31 @@ public class StrategyBacktestSimulationService {
                 }
 
                 long rebalanceStartNs = System.nanoTime();
-                rebalance(backtest, date, ranked, portfolio, tradedSymbols, candleCache, tradeValueCache, sizingConfigs, exitRuleConfigs, firstRebalancePending);
+                rebalance(
+                        backtest,
+                        date,
+                        ranked,
+                        portfolio,
+                        tradedSymbols,
+                        candleCache,
+                        tradeValueCache,
+                        sizingConfigs,
+                        exitRuleConfigs,
+                        firstRebalancePending,
+                        marketDataWindow
+                );
                 rebalanceTotalNs += elapsedNanos(rebalanceStartNs);
 
                 long eventSnapshotStartNs = System.nanoTime();
                 saveEventSnapshot(backtest, date, firstRebalancePending ? "INITIAL_BUY" : "REBALANCE",
-                        null, null, portfolio, tradedSymbols, candleCache);
+                        null, null, portfolio, tradedSymbols, candleCache, tradeValueCache, marketDataWindow);
                 snapshotPersistTotalNs += elapsedNanos(eventSnapshotStartNs);
                 nextRebalanceDate = strategyRebalancePlanner.nextRebalanceDate(date, backtest.getRebalanceCycle());
                 firstRebalancePending = false;
             }
 
             long assetCalculationStartNs = System.nanoTime();
-            long asset = Math.round(currentAsset(portfolio, date, candleCache));
+            long asset = Math.round(currentAsset(portfolio, date, candleCache, tradeValueCache, marketDataWindow));
             double totalRt = ((double) asset / backtest.getCapital() - 1.0) * 100.0;
             double dayRt = previousAsset > 0 ? ((double) asset / previousAsset - 1.0) * 100.0 : 0.0;
             dayReturns.add(dayRt);
@@ -287,7 +317,9 @@ public class StrategyBacktestSimulationService {
                 null,
                 portfolio,
                 tradedSymbols,
-                candleCache
+                candleCache,
+                tradeValueCache,
+                marketDataWindow
         );
         snapshotPersistTotalNs += elapsedNanos(finalSnapshotStartNs);
 
@@ -369,7 +401,8 @@ public class StrategyBacktestSimulationService {
             Map<Long, NavigableMap<LocalDate, Double>> tradeValueCache,
             StrategySizingConfigResolver.SizingConfigs sizingConfigs,
             StrategyExitRuleEvaluator.ExitRuleConfigs exitRuleConfigs,
-            boolean isInitialRebalance
+            boolean isInitialRebalance,
+            MarketDataWindow marketDataWindow
     ) {
         List<StrategySelectionService.CandidateSelection> selected = strategySizingService.selectBySectorLimit(
                 ranked,
@@ -390,7 +423,7 @@ public class StrategyBacktestSimulationService {
 
         for (Long heldId : new ArrayList<>(portfolio.holdings.keySet())) {
             if (!targetIds.contains(heldId)) {
-                liquidate(backtest, portfolio, heldId, date, candleCache);
+                liquidate(backtest, portfolio, heldId, date, candleCache, tradeValueCache, marketDataWindow);
             }
         }
 
@@ -398,7 +431,7 @@ public class StrategyBacktestSimulationService {
             return;
         }
 
-        double asset = currentAsset(portfolio, date, candleCache);
+        double asset = currentAsset(portfolio, date, candleCache, tradeValueCache, marketDataWindow);
         double baseTargetValue = asset / selected.size();
         Map<Long, Double> targetValues = resolveTargetValues(
                 date,
@@ -408,7 +441,8 @@ public class StrategyBacktestSimulationService {
                 sizingConfigs,
                 exitRuleConfigs,
                 candleCache,
-                tradeValueCache
+                tradeValueCache,
+                marketDataWindow
         );
 
         for (StrategySelectionService.CandidateSelection candidate : selected) {
@@ -417,7 +451,7 @@ public class StrategyBacktestSimulationService {
             if (targetValue == null) {
                 continue;
             }
-            double close = resolveClose(symbol.getId(), date, candleCache);
+            double close = resolveClose(symbol.getId(), date, candleCache, tradeValueCache, marketDataWindow);
             if (close <= 0) {
                 continue;
             }
@@ -433,7 +467,7 @@ public class StrategyBacktestSimulationService {
             }
             long reduceShares = (long) Math.floor((currentValue - targetValue) / close);
             if (reduceShares > 0) {
-                executeSell(backtest, portfolio, symbol.getId(), reduceShares, date, candleCache);
+                executeSell(backtest, portfolio, symbol.getId(), reduceShares, date, candleCache, tradeValueCache, marketDataWindow);
             }
         }
 
@@ -458,7 +492,7 @@ public class StrategyBacktestSimulationService {
                 continue;
             }
 
-            double close = resolveClose(symbol.getId(), date, candleCache);
+            double close = resolveClose(symbol.getId(), date, candleCache, tradeValueCache, marketDataWindow);
             if (close <= 0) {
                 skippedNoClose++;
                 tradedSymbols.put(symbol.getId(), symbol);
@@ -543,7 +577,9 @@ public class StrategyBacktestSimulationService {
             StrategyExitRuleEvaluator.ExitRuleConfigs exitRuleConfigs,
             PortfolioState portfolio,
             Map<Long, Symbol> tradedSymbols,
-            Map<Long, NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot>> candleCache
+            Map<Long, NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot>> candleCache,
+            Map<Long, NavigableMap<LocalDate, Double>> tradeValueCache,
+            MarketDataWindow marketDataWindow
     ) {
         if (exitRuleConfigs == null || portfolio.holdings.isEmpty()) {
             return Set.of();
@@ -561,14 +597,14 @@ public class StrategyBacktestSimulationService {
                     toEvaluatorPosition(position),
                     date,
                     exitRuleConfigs,
-                    candleCache.computeIfAbsent(symbolId, this::loadCandles)
+                    resolveSymbolCandles(symbolId, candleCache, tradeValueCache, marketDataWindow)
             );
             if (trigger == null) {
                 continue;
             }
 
             Symbol triggerSymbol = tradedSymbols.get(symbolId);
-            liquidate(backtest, portfolio, symbolId, date, candleCache);
+            liquidate(backtest, portfolio, symbolId, date, candleCache, tradeValueCache, marketDataWindow);
             triggeredIds.add(symbolId);
             saveEventSnapshot(
                     backtest,
@@ -578,7 +614,9 @@ public class StrategyBacktestSimulationService {
                     triggerSymbol != null ? triggerSymbol.getName() : null,
                     portfolio,
                     tradedSymbols,
-                    candleCache
+                    candleCache,
+                    tradeValueCache,
+                    marketDataWindow
             );
             log.debug("[StrategyBacktest] exit triggered backtestId={} date={} symbolId={} code={} eventType={} detail={}",
                     backtest.getPublicId(),
@@ -604,13 +642,15 @@ public class StrategyBacktestSimulationService {
             PortfolioState portfolio,
             Long symbolId,
             LocalDate date,
-            Map<Long, NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot>> candleCache
+            Map<Long, NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot>> candleCache,
+            Map<Long, NavigableMap<LocalDate, Double>> tradeValueCache,
+            MarketDataWindow marketDataWindow
     ) {
         PositionState position = portfolio.holdings.get(symbolId);
         if (position == null || position.quantity <= 0) {
             return;
         }
-        executeSell(backtest, portfolio, symbolId, position.quantity, date, candleCache);
+        executeSell(backtest, portfolio, symbolId, position.quantity, date, candleCache, tradeValueCache, marketDataWindow);
     }
 
     private void executeSell(
@@ -619,14 +659,16 @@ public class StrategyBacktestSimulationService {
             Long symbolId,
             long quantity,
             LocalDate date,
-            Map<Long, NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot>> candleCache
+            Map<Long, NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot>> candleCache,
+            Map<Long, NavigableMap<LocalDate, Double>> tradeValueCache,
+            MarketDataWindow marketDataWindow
     ) {
         PositionState position = portfolio.holdings.remove(symbolId);
         if (position == null || position.quantity <= 0 || quantity <= 0) {
             return;
         }
         long safeQuantity = Math.min(quantity, position.quantity);
-        double close = resolveClose(symbolId, date, candleCache);
+        double close = resolveClose(symbolId, date, candleCache, tradeValueCache, marketDataWindow);
         if (close <= 0) {
             portfolio.holdings.put(symbolId, position);
             return;
@@ -650,11 +692,19 @@ public class StrategyBacktestSimulationService {
     private double currentAsset(
             PortfolioState portfolio,
             LocalDate date,
-            Map<Long, NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot>> candleCache
+            Map<Long, NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot>> candleCache,
+            Map<Long, NavigableMap<LocalDate, Double>> tradeValueCache,
+            MarketDataWindow marketDataWindow
     ) {
         double asset = portfolio.cash;
         for (Map.Entry<Long, PositionState> entry : portfolio.holdings.entrySet()) {
-            asset += entry.getValue().quantity * resolveClose(entry.getKey(), date, candleCache);
+            asset += entry.getValue().quantity * resolveClose(
+                    entry.getKey(),
+                    date,
+                    candleCache,
+                    tradeValueCache,
+                    marketDataWindow
+            );
         }
         return asset;
     }
@@ -662,9 +712,12 @@ public class StrategyBacktestSimulationService {
     private double resolveClose(
             Long symbolId,
             LocalDate date,
-            Map<Long, NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot>> candleCache
+            Map<Long, NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot>> candleCache,
+            Map<Long, NavigableMap<LocalDate, Double>> tradeValueCache,
+            MarketDataWindow marketDataWindow
     ) {
-        NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot> candles = candleCache.computeIfAbsent(symbolId, this::loadCandles);
+        NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot> candles =
+                resolveSymbolCandles(symbolId, candleCache, tradeValueCache, marketDataWindow);
         Map.Entry<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot> entry = candles.floorEntry(date);
         return entry != null && entry.getValue() != null && entry.getValue().close() != null
                 ? entry.getValue().close()
@@ -679,7 +732,8 @@ public class StrategyBacktestSimulationService {
             StrategySizingConfigResolver.SizingConfigs sizingConfigs,
             StrategyExitRuleEvaluator.ExitRuleConfigs exitRuleConfigs,
             Map<Long, NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot>> candleCache,
-            Map<Long, NavigableMap<LocalDate, Double>> tradeValueCache
+            Map<Long, NavigableMap<LocalDate, Double>> tradeValueCache,
+            MarketDataWindow marketDataWindow
     ) {
         Map<Long, Double> targetValues = new LinkedHashMap<>();
         for (StrategySelectionService.CandidateSelection candidate : selected) {
@@ -699,7 +753,9 @@ public class StrategyBacktestSimulationService {
                         symbol.getId(),
                         date,
                         sizingConfigs.liquidityLookbackDays(),
-                        tradeValueCache
+                        tradeValueCache,
+                        candleCache,
+                        marketDataWindow
                 );
                 targetValue = strategySizingService.capByLiquidity(
                         targetValue,
@@ -715,7 +771,9 @@ public class StrategyBacktestSimulationService {
                         asset,
                         sizingConfigs.riskPerTradeRatio(),
                         exitRuleConfigs,
-                        candleCache
+                        candleCache,
+                        tradeValueCache,
+                        marketDataWindow
                 );
                 if (riskCap != null && riskCap >= 0) {
                     targetValue = Math.min(targetValue, riskCap);
@@ -731,12 +789,14 @@ public class StrategyBacktestSimulationService {
             Long symbolId,
             LocalDate date,
             int period,
-            Map<Long, NavigableMap<LocalDate, Double>> tradeValueCache
+            Map<Long, NavigableMap<LocalDate, Double>> tradeValueCache,
+            Map<Long, NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot>> candleCache,
+            MarketDataWindow marketDataWindow
     ) {
         if (period <= 0) {
             return null;
         }
-        NavigableMap<LocalDate, Double> tradeValues = tradeValueCache.computeIfAbsent(symbolId, this::loadTradeValues);
+        NavigableMap<LocalDate, Double> tradeValues = resolveTradeValues(symbolId, tradeValueCache, candleCache, marketDataWindow);
         if (tradeValues.isEmpty()) {
             return null;
         }
@@ -768,7 +828,9 @@ public class StrategyBacktestSimulationService {
             double asset,
             double riskPerTradeRatio,
             StrategyExitRuleEvaluator.ExitRuleConfigs exitRuleConfigs,
-            Map<Long, NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot>> candleCache
+            Map<Long, NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot>> candleCache,
+            Map<Long, NavigableMap<LocalDate, Double>> tradeValueCache,
+            MarketDataWindow marketDataWindow
     ) {
         if (riskPerTradeRatio <= 0) {
             return null;
@@ -776,11 +838,12 @@ public class StrategyBacktestSimulationService {
         if (exitRuleConfigs == null || exitRuleConfigs.atrStop() == null) {
             return null;
         }
-        double close = resolveClose(symbolId, date, candleCache);
+        double close = resolveClose(symbolId, date, candleCache, tradeValueCache, marketDataWindow);
         if (close <= 0) {
             return null;
         }
-        NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot> candles = candleCache.computeIfAbsent(symbolId, this::loadCandles);
+        NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot> candles =
+                resolveSymbolCandles(symbolId, candleCache, tradeValueCache, marketDataWindow);
         double atr = strategyExitService.resolveAtr(date, exitRuleConfigs.atrStop().period(), candles);
         return strategySizingService.resolveRiskCapValue(
                 asset,
@@ -791,12 +854,42 @@ public class StrategyBacktestSimulationService {
         );
     }
 
-    private NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot> loadCandles(Long symbolId) {
-        long startNs = System.nanoTime();
-        Instant from = Instant.parse("2000-01-01T00:00:00Z");
-        Instant to = Instant.parse("2100-01-01T00:00:00Z");
-        NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot> candles =
-                candleRepository.findBySymbolIdAndTimeframeAndTsBetweenOrderByTsAsc(symbolId, CandleTimeframe.D, from, to).stream()
+    private NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot> resolveSymbolCandles(
+            Long symbolId,
+            Map<Long, NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot>> candleCache,
+            Map<Long, NavigableMap<LocalDate, Double>> tradeValueCache,
+            MarketDataWindow marketDataWindow
+    ) {
+        ensureSymbolMarketDataLoaded(symbolId, candleCache, tradeValueCache, marketDataWindow);
+        return candleCache.getOrDefault(symbolId, new TreeMap<>());
+    }
+
+    private NavigableMap<LocalDate, Double> resolveTradeValues(
+            Long symbolId,
+            Map<Long, NavigableMap<LocalDate, Double>> tradeValueCache,
+            Map<Long, NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot>> candleCache,
+            MarketDataWindow marketDataWindow
+    ) {
+        ensureSymbolMarketDataLoaded(symbolId, candleCache, tradeValueCache, marketDataWindow);
+        return tradeValueCache.getOrDefault(symbolId, new TreeMap<>());
+    }
+
+    private void ensureSymbolMarketDataLoaded(
+            Long symbolId,
+            Map<Long, NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot>> candleCache,
+            Map<Long, NavigableMap<LocalDate, Double>> tradeValueCache,
+            MarketDataWindow marketDataWindow
+    ) {
+        if (candleCache.containsKey(symbolId) && tradeValueCache.containsKey(symbolId)) {
+            return;
+        }
+
+        List<Candle> candleSeries = marketDataWindow.symbolSeriesCache.computeIfAbsent(
+                symbolId,
+                id -> loadSymbolCandleSeries(id, marketDataWindow)
+        );
+
+        NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot> candles = candleSeries.stream()
                 .collect(Collectors.toMap(
                         candle -> candle.getTs().atZone(ZoneOffset.UTC).toLocalDate(),
                         candle -> new StrategyExitRuleEvaluator.CandleSnapshot(
@@ -808,46 +901,47 @@ public class StrategyBacktestSimulationService {
                         (left, right) -> right,
                         TreeMap::new
                 ));
-        long elapsedMs = elapsedMs(startNs);
-        if (elapsedMs >= SLOW_QUERY_LOG_THRESHOLD_MS) {
-            log.info("[StrategyBacktest][PERF] phase=LOAD_CANDLES symbolId={} rows={} elapsedMs={}",
-                    symbolId,
-                    candles.size(),
-                    elapsedMs);
-        } else {
-            log.debug("[StrategyBacktest][PERF] phase=LOAD_CANDLES symbolId={} rows={} elapsedMs={}",
-                    symbolId,
-                    candles.size(),
-                    elapsedMs);
-        }
-        return candles;
-    }
 
-    private NavigableMap<LocalDate, Double> loadTradeValues(Long symbolId) {
-        long startNs = System.nanoTime();
-        Instant from = Instant.parse("2000-01-01T00:00:00Z");
-        Instant to = Instant.parse("2100-01-01T00:00:00Z");
-        NavigableMap<LocalDate, Double> tradeValues =
-                candleRepository.findBySymbolIdAndTimeframeAndTsBetweenOrderByTsAsc(symbolId, CandleTimeframe.D, from, to).stream()
+        NavigableMap<LocalDate, Double> tradeValues = candleSeries.stream()
                 .collect(Collectors.toMap(
                         candle -> candle.getTs().atZone(ZoneOffset.UTC).toLocalDate(),
                         candle -> candle.getTradeValue() != null ? candle.getTradeValue() : 0.0,
                         (left, right) -> right,
                         TreeMap::new
                 ));
+
+        candleCache.put(symbolId, candles);
+        tradeValueCache.put(symbolId, tradeValues);
+    }
+
+    private List<Candle> loadSymbolCandleSeries(Long symbolId, MarketDataWindow marketDataWindow) {
+        long startNs = System.nanoTime();
+        Instant from = marketDataWindow.startDate.atStartOfDay().toInstant(ZoneOffset.UTC);
+        Instant to = marketDataWindow.endDate.plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC);
+        List<Candle> candles = candleRepository.findBySymbolIdAndTimeframeAndTsBetweenOrderByTsAsc(
+                symbolId,
+                CandleTimeframe.D,
+                from,
+                to
+        );
+
         long elapsedMs = elapsedMs(startNs);
         if (elapsedMs >= SLOW_QUERY_LOG_THRESHOLD_MS) {
-            log.info("[StrategyBacktest][PERF] phase=LOAD_TRADE_VALUES symbolId={} rows={} elapsedMs={}",
+            log.info("[StrategyBacktest][PERF] phase=LOAD_SYMBOL_MARKET_DATA symbolId={} rows={} elapsedMs={} fromDate={} toDate={}",
                     symbolId,
-                    tradeValues.size(),
-                    elapsedMs);
+                    candles.size(),
+                    elapsedMs,
+                    marketDataWindow.startDate,
+                    marketDataWindow.endDate);
         } else {
-            log.debug("[StrategyBacktest][PERF] phase=LOAD_TRADE_VALUES symbolId={} rows={} elapsedMs={}",
+            log.debug("[StrategyBacktest][PERF] phase=LOAD_SYMBOL_MARKET_DATA symbolId={} rows={} elapsedMs={} fromDate={} toDate={}",
                     symbolId,
-                    tradeValues.size(),
-                    elapsedMs);
+                    candles.size(),
+                    elapsedMs,
+                    marketDataWindow.startDate,
+                    marketDataWindow.endDate);
         }
-        return tradeValues;
+        return candles;
     }
 
     private NavigableMap<LocalDate, Double> loadIndexPrices(String indexName) {
@@ -890,6 +984,27 @@ public class StrategyBacktestSimulationService {
                 tradingDates.size(),
                 elapsedMs(startNs));
         return tradingDates;
+    }
+
+    private LocalDate resolveSymbolMarketDataStartDate(
+            LocalDate backtestStartDate,
+            StrategySizingConfigResolver.SizingConfigs sizingConfigs,
+            StrategyExitRuleEvaluator.ExitRuleConfigs exitRuleConfigs
+    ) {
+        int lookbackDays = DEFAULT_SYMBOL_MARKET_DATA_LOOKBACK_DAYS;
+        if (sizingConfigs != null && sizingConfigs.liquidityLookbackDays() != null) {
+            lookbackDays = Math.max(lookbackDays, sizingConfigs.liquidityLookbackDays() + 5);
+        }
+        if (exitRuleConfigs != null && exitRuleConfigs.atrStop() != null) {
+            lookbackDays = Math.max(lookbackDays, exitRuleConfigs.atrStop().period() + 5);
+        }
+        if (exitRuleConfigs != null && exitRuleConfigs.trendBreak() != null) {
+            int trendBreakLookback = exitRuleConfigs.trendBreak().maPeriod()
+                    + exitRuleConfigs.trendBreak().consecutiveDays()
+                    + 5;
+            lookbackDays = Math.max(lookbackDays, trendBreakLookback);
+        }
+        return backtestStartDate.minusDays(lookbackDays);
     }
 
     private Set<LocalDate> resolveMonthlySnapshotDates(List<LocalDate> tradingDates, LocalDate startAnchorDate) {
@@ -991,9 +1106,11 @@ public class StrategyBacktestSimulationService {
             String triggerName,
             PortfolioState portfolio,
             Map<Long, Symbol> tradedSymbols,
-            Map<Long, NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot>> candleCache
+            Map<Long, NavigableMap<LocalDate, StrategyExitRuleEvaluator.CandleSnapshot>> candleCache,
+            Map<Long, NavigableMap<LocalDate, Double>> tradeValueCache,
+            MarketDataWindow marketDataWindow
     ) {
-        long totalAsset = Math.round(currentAsset(portfolio, eventDate, candleCache));
+        long totalAsset = Math.round(currentAsset(portfolio, eventDate, candleCache, tradeValueCache, marketDataWindow));
         StrategyBacktestEvent event = strategyBacktestEventRepository.save(new StrategyBacktestEvent(
                 backtest,
                 eventDate,
@@ -1017,7 +1134,7 @@ public class StrategyBacktestSimulationService {
                 continue;
             }
 
-            double closePrice = resolveClose(symbolId, eventDate, candleCache);
+            double closePrice = resolveClose(symbolId, eventDate, candleCache, tradeValueCache, marketDataWindow);
             long marketValue = Math.round(closePrice * state.quantity);
             double weight = totalAsset > 0 ? ((double) marketValue / totalAsset) * 100.0 : 0.0;
             positions.add(new StrategyBacktestEventPosition(
@@ -1079,6 +1196,17 @@ public class StrategyBacktestSimulationService {
         }
 
         publishTask.run();
+    }
+
+    private static class MarketDataWindow {
+        private final LocalDate startDate;
+        private final LocalDate endDate;
+        private final Map<Long, List<Candle>> symbolSeriesCache = new LinkedHashMap<>();
+
+        private MarketDataWindow(LocalDate startDate, LocalDate endDate) {
+            this.startDate = startDate;
+            this.endDate = endDate;
+        }
     }
 
     private static class PortfolioState {

@@ -280,7 +280,6 @@ export default function MainChart({
     };
 
     const handleWheel = (e: React.WheelEvent) => {
-        e.preventDefault();
         e.stopPropagation();
 
         if (!containerRef.current || !onZoom || data.length === 0) {
