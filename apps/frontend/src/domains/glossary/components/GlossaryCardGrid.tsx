@@ -40,22 +40,24 @@ const GlossaryCardGrid = () => {
       result = result.filter((t) => t.category === selectedCategory);
     }
 
-    // 초급 -> 중급 -> 고급 정렬 (같은 레벨 내에서는 가나다순)
-    const LEVEL_WEIGHT: Record<string, number> = {
-      beginner: 1,
-      intermediate: 2,
-      advanced: 3,
-      guide: 4,
-    };
+    // 검색어가 없을 때만 난이도 오름차순 정렬 (검색 결과는 서버의 RRF 랭킹 유지)
+    if (!searchQuery) {
+      const LEVEL_WEIGHT: Record<string, number> = {
+        beginner: 1,
+        intermediate: 2,
+        advanced: 3,
+        guide: 4,
+      };
 
-    result.sort((a, b) => {
-      const weightA = LEVEL_WEIGHT[a.level] || 99;
-      const weightB = LEVEL_WEIGHT[b.level] || 99;
-      if (weightA !== weightB) {
-        return weightA - weightB;
-      }
-      return a.term_ko.localeCompare(b.term_ko);
-    });
+      result.sort((a, b) => {
+        const weightA = LEVEL_WEIGHT[a.level] || 99;
+        const weightB = LEVEL_WEIGHT[b.level] || 99;
+        if (weightA !== weightB) {
+          return weightA - weightB;
+        }
+        return a.term_ko.localeCompare(b.term_ko);
+      });
+    }
 
     return result;
   }, [

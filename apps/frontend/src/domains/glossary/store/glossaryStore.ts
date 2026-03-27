@@ -27,6 +27,7 @@ interface GlossaryState {
   // Data
   terms: GlossaryTerm[];
   guideTerms: GlossaryTerm[];
+  allTerms: GlossaryTerm[]; // New: persistent master list
   isLoading: boolean;
 
   // Actions
@@ -62,6 +63,7 @@ export const useGlossaryStore = create<GlossaryState>((set, get) => ({
   showGuideOnly: false,
   terms: [],
   guideTerms: [],
+  allTerms: [],
   isLoading: false,
 
   toggleLevel: (level) =>
@@ -186,6 +188,7 @@ export const useGlossaryStore = create<GlossaryState>((set, get) => ({
         fetchBookmarks().catch(() => []), // Catch auth or other empty errors
       ]);
       set({
+        allTerms: allRawTerms,
         terms: allRawTerms,
         guideTerms: allRawTerms.filter((t) => t.is_guide),
         bookmarkedIds: new Set(bookmarkIds),

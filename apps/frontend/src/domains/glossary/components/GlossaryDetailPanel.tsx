@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef, useEffect } from 'react';
 import {
   ChevronLeft,
   X,
@@ -100,13 +100,12 @@ const GlossaryDetailPanel = () => {
     toggleBookmark,
     terms,
     guideTerms,
+    allTerms,
     goBack,
     historyIndex,
     isPanelExpanded,
     togglePanelExpand,
   } = useGlossaryStore();
-
-  const allTerms = React.useMemo(() => [...terms, ...guideTerms], [terms, guideTerms]);
 
   const [hoveredTerm, setHoveredTerm] = React.useState<GlossaryTerm | null>(null);
   const [hoverPos, setHoverPos] = React.useState({ x: 0, y: 0 });
@@ -125,6 +124,14 @@ const GlossaryDetailPanel = () => {
     () => allTerms.find((t) => t.id === selectedTermId),
     [allTerms, selectedTermId],
   );
+
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = 0;
+    }
+  }, [selectedTermId]);
 
   if (!term) return null;
 
@@ -184,7 +191,7 @@ const GlossaryDetailPanel = () => {
       </div>
 
       {/* Content */}
-      <div className="flex-1 overflow-y-auto p-5">
+      <div ref={scrollRef} className="flex-1 overflow-y-auto p-5">
         {/* Term name + Badges + Bookmark */}
         <div className="mb-5">
           <div className="mb-2 flex items-start justify-between">
