@@ -80,6 +80,14 @@ public interface LeaderboardSnapshotRepository extends JpaRepository<Leaderboard
             String tradingMode
     );
 
-    // 가장 최근의 스냅샷 기준일을 조회
-    Optional<LeaderboardSnapshot> findTopByOrderByCalculatedAtDesc();
+    @Query("""
+            select max(s.calculatedAt)
+            from LeaderboardSnapshot s
+            where s.periodType = :periodType
+              and s.tradingMode = :tradingMode
+            """)
+    LocalDate findLatestCalculatedAtByPeriodTypeAndTradingMode(
+            @Param("periodType") PeriodType periodType,
+            @Param("tradingMode") String tradingMode
+    );
 }

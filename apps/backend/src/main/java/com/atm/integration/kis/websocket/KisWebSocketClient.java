@@ -48,10 +48,12 @@ public class KisWebSocketClient {
     private final AtomicBoolean reconnecting = new AtomicBoolean(false);
     private final Object connectLock = new Object();
     private final Object approvalLock = new Object();
+    private final Object sendLock = new Object();
 
     private volatile WebSocket webSocket;
     private volatile String approvalKey;
     private volatile Instant approvalKeyExpiresAt = Instant.EPOCH;
+    private CompletableFuture<Void> pendingSend = CompletableFuture.completedFuture(null);
 
     public KisWebSocketClient(
             KisAuthClient kisAuthClient,
@@ -100,6 +102,7 @@ public class KisWebSocketClient {
                     log.warn("[KisWebSocketClient] Close failed: {}", e.getMessage());
                 } finally {
                     webSocket = null;
+                    resetSendQueue();
                 }
             }
         }
@@ -169,18 +172,51 @@ public class KisWebSocketClient {
                         new WsHeader(getApprovalKey(), custType, trType, "utf-8"),
                         new WsBody(new WsInput(trId, symbolCode))
                 ));
-                socket.sendText(request, true)
-                        .whenComplete((ignored, ex) -> {
-                            if (ex != null) {
-                                log.warn("[KisWebSocketClient] Subscription send failed. trId={} trType={} symbol={} message={}",
-                                        trId, trType, symbolCode, ex.getMessage());
-                            }
-                        });
+                enqueueSendText(request, trId, trType, symbolCode);
             } catch (Exception e) {
                 log.warn("[KisWebSocketClient] Subscription send failed. trId={} trType={} symbol={} message={}",
                         trId, trType, symbolCode, e.getMessage());
             }
         }
+    }
+
+    private void enqueueSendText(String request, String trId, String trType, String symbolCode) {
+        synchronized (sendLock) {
+            pendingSend = pendingSend
+                    .handle((ignored, ex) -> null)
+                    .thenCompose(ignored -> {
+                        WebSocket current = this.webSocket;
+                        if (current == null) {
+                            return CompletableFuture.completedFuture(null);
+                        }
+                        return current.sendText(request, true)
+                                .handle((ws, ex) -> {
+                                    if (ex != null) {
+                                        log.warn("[KisWebSocketClient] Subscription send failed. trId={} trType={} symbol={} message={}",
+                                                trId, trType, symbolCode, rootMessage(ex));
+                                    }
+                                    return null;
+                                });
+                    });
+        }
+    }
+
+    private void resetSendQueue() {
+        synchronized (sendLock) {
+            pendingSend = CompletableFuture.completedFuture(null);
+        }
+    }
+
+    private String rootMessage(Throwable throwable) {
+        Throwable current = throwable;
+        while (current.getCause() != null) {
+            current = current.getCause();
+        }
+        String message = current.getMessage();
+        if (message == null || message.isBlank()) {
+            return current.toString();
+        }
+        return message;
     }
 
     private String[] resolveTrIds(String symbolCode) {
@@ -446,6 +482,7 @@ public class KisWebSocketClient {
         public CompletionStage<?> onClose(WebSocket webSocket, int statusCode, String reason) {
             log.warn("[KisWebSocketClient] WebSocket closed. status={} reason={}", statusCode, reason);
             KisWebSocketClient.this.webSocket = null;
+            resetSendQueue();
             return CompletableFuture.completedFuture(null);
         }
 
@@ -453,6 +490,7 @@ public class KisWebSocketClient {
         public void onError(WebSocket webSocket, Throwable error) {
             log.error("[KisWebSocketClient] WebSocket error: {}", error.getMessage(), error);
             KisWebSocketClient.this.webSocket = null;
+            resetSendQueue();
         }
     }
 

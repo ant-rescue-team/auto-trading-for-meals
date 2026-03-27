@@ -23,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -542,7 +543,7 @@ public class StrategyWorkspaceService {
         accountOpt.ifPresent(account -> {
             // KPI 설정
             StrategyWorkspacePayload.KpiPayload kpis = new StrategyWorkspacePayload.KpiPayload();
-            BigDecimal totalAsset = account.getTotalAsset() != null ? account.getTotalAsset() : BigDecimal.ZERO;
+            BigDecimal totalAsset = resolveRealtimeTotalAsset(account);
             BigDecimal todayPnl = account.getTodayPnl() != null ? account.getTodayPnl() : BigDecimal.ZERO;
             BigDecimal todayPnlRate = account.getTodayPnlRate() != null ? account.getTodayPnlRate() : BigDecimal.ZERO;
             BigDecimal cumReturn = account.getCumulativeReturn() != null ? account.getCumulativeReturn() : BigDecimal.ZERO;
@@ -571,16 +572,43 @@ public class StrategyWorkspaceService {
             // 차트 데이터 (자산 추이)
             List<PortfolioHistoryDaily> history = portfolioHistoryDailyRepository.findByPortfolioIdOrderByTradeDateAsc(account.getId());
             DateTimeFormatter formatter = DateTimeFormatter.ofPattern("MM/dd");
-            payload.setEquityData(history.stream()
+            LocalDate today = LocalDate.now();
+            List<StrategyWorkspacePayload.EquityPointPayload> equityPoints = history.stream()
+                    .filter(h -> h.getTradeDate() != null && !h.getTradeDate().isEqual(today))
                     .map(h -> {
                         StrategyWorkspacePayload.EquityPointPayload point = new StrategyWorkspacePayload.EquityPointPayload();
                         point.setDate(h.getTradeDate().format(formatter));
                         point.setValue(h.getTotalAsset() != null ? h.getTotalAsset() : BigDecimal.ZERO);
                         return point;
-                    }).toList());
+                    })
+                    .collect(Collectors.toCollection(ArrayList::new));
+
+            StrategyWorkspacePayload.EquityPointPayload todayPoint = new StrategyWorkspacePayload.EquityPointPayload();
+            todayPoint.setDate(today.format(formatter));
+            todayPoint.setValue(totalAsset);
+            equityPoints.add(todayPoint);
+            payload.setEquityData(equityPoints);
         });
 
         return payload;
+    }
+
+    private BigDecimal resolveRealtimeTotalAsset(PortfolioAccount account) {
+        if (account == null) {
+            return BigDecimal.ZERO;
+        }
+        // 차트/총자산 표시는 브로커 요약 totalAsset을 우선 사용한다.
+        // deposit 값은 주문가능현금이 아닌 항목일 수 있어 단순 합산 시 과대계상될 수 있다.
+        if (account.getTotalAsset() != null && account.getTotalAsset().compareTo(BigDecimal.ZERO) > 0) {
+            return account.getTotalAsset().setScale(4, RoundingMode.HALF_UP);
+        }
+        BigDecimal deposit = account.getDeposit() != null ? account.getDeposit() : BigDecimal.ZERO;
+        BigDecimal stockValue = account.getStockValue() != null ? account.getStockValue() : BigDecimal.ZERO;
+        BigDecimal realtimeTotalAsset = deposit.add(stockValue).setScale(4, RoundingMode.HALF_UP);
+        if (realtimeTotalAsset.compareTo(BigDecimal.ZERO) > 0) {
+            return realtimeTotalAsset;
+        }
+        return BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP);
     }
 
 

@@ -1,0 +1,2 @@
+ALTER TABLE portfolio_history_daily
+ADD COLUMN IF NOT EXISTS stock_value NUMERIC(24, 4) NOT NULL DEFAULT 0;

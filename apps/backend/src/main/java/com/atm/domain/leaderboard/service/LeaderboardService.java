@@ -17,6 +17,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
@@ -27,8 +28,9 @@ public class LeaderboardService {
     private final UserRepository userRepository;
 
     public Page<LeaderboardResponse> getLeaderboard(PeriodType periodType, String sortBy, String tradingMode, Pageable pageable) {
-        LocalDate latestDate = snapshotRepository.findTopByOrderByCalculatedAtDesc()
-                .map(LeaderboardSnapshot::getCalculatedAt)
+        LocalDate latestDate = Optional.ofNullable(
+                        snapshotRepository.findLatestCalculatedAtByPeriodTypeAndTradingMode(periodType, tradingMode)
+                )
                 .orElse(LocalDate.now());
 
         Page<LeaderboardSnapshot> snapshots;

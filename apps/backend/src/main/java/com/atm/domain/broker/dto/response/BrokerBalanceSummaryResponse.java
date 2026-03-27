@@ -6,8 +6,8 @@ package com.atm.domain.broker.dto.response;
  * @param deposit      예수금 총금액      (dnca_tot_amt)
  * @param stockValue   주식 평가금액      (scts_evlu_amt)
  * @param totalAsset   총 평가금액        (tot_evlu_amt = deposit + stockValue)
- * @param todayPnl     오늘 평가 손익액   (evlu_pfls_smtl_amt)
- * @param todayPnlRate 오늘 자산 증감률 % (asst_icdc_erng_rt)
+ * @param todayPnl     오늘 손익액 (전일 총자산 대비 내부 계산)
+ * @param todayPnlRate 오늘 손익률 % (전일 총자산 대비 내부 계산)
  * @param tradingMode  모의("PAPER") / 실전("LIVE")
  */
 public record BrokerBalanceSummaryResponse(
@@ -22,4 +22,4 @@ public record BrokerBalanceSummaryResponse(
         String todayWinRate,
         String tradingMode
 ) {
-}
+}

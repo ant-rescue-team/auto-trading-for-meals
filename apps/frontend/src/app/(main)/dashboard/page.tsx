@@ -289,18 +289,30 @@ export default function DashboardPage() {
   const filteredEquityData = useMemo(() => {
     const data = strategy?.equityData ?? [];
     if (data.length === 0) return [];
-    const len = data.length;
+
+    // 전체 히스토리를 유지하고, 표시 간격만 변경한다.
+    const sampleByStep = <T,>(items: T[], step: number): T[] => {
+      if (step <= 1 || items.length <= 2) return items;
+      const sampled: T[] = [];
+      for (let i = 0; i < items.length; i += step) {
+        sampled.push(items[i]);
+      }
+      if (sampled[sampled.length - 1] !== items[items.length - 1]) {
+        sampled.push(items[items.length - 1]);
+      }
+      return sampled;
+    };
+
     switch (chartTimeframe) {
-      case '1D':
-        // 일간: 마지막 데이터 포인트 몇 개만 표시
-        return data.slice(Math.max(0, len - Math.max(2, Math.ceil(len * 0.08))));
-      case '1W':
-        // 주간: 약 25%의 데이터 포인트 표시
-        return data.slice(Math.max(0, len - Math.max(3, Math.ceil(len * 0.25))));
-      case '1M':
-      default:
-        // 월간: 전체 데이터 표시
-        return data;
+      case '1D': {
+        return sampleByStep(data, 1);
+      }
+      case '1W': {
+        return sampleByStep(data, 7);
+      }
+      case '1M': {
+        return sampleByStep(data, 30);
+      }
     }
   }, [strategy?.equityData, chartTimeframe]);
 

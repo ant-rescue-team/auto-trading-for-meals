@@ -68,9 +68,9 @@ public class MarketDataScheduler {
         log.info("[MarketDataScheduler] done. previousTradingDay={}", previousTradingDay);
     }
 
-    @Scheduled(cron = "0 40 15 * * MON-FRI", zone = "Asia/Seoul")
-    public void schedulePostCloseMinuteRefreshAndTomorrowRebalance() {
-        LocalDate todayTradingDay = LocalDate.now(KST);
+    // 리더보드 장마감 배치 완료 이후 호출한다.
+    public void runPostCloseMinuteRefreshAndTomorrowRebalance(LocalDate tradingDay) {
+        LocalDate todayTradingDay = tradingDay != null ? tradingDay : LocalDate.now(KST);
         try {
             log.info("[MarketDataScheduler] post-close minute refresh start. tradingDay={} startSymbolId={}",
                     todayTradingDay, startSymbolId);

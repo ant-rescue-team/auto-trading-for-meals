@@ -14,10 +14,18 @@ import { StrategyDef } from '../types';
 import { PROFIT, LOSS, UP_COLOR, DOWN_COLOR } from '../constants';
 import { useAccountSummary } from '../hooks/useAccountSummary';
 import { useBrokerStore } from '@/domains/broker/store/brokerStore';
+import { useQuery } from '@tanstack/react-query';
+import { getBrokerAccountBalance } from '@/domains/broker/api/brokerApi';
+import { useHoldings } from '@/domains/trading/hooks/useHoldings';
 import type { TradingSession } from '@/domains/trading/api/tradingApi';
 
-function fmt(raw: string): string {
-  const n = parseFloat(raw.replace(/,/g, ''));
+function fmt(raw: string | number): string {
+  const n =
+    typeof raw === 'number'
+      ? raw
+      : typeof raw === 'string'
+        ? parseFloat(raw.replace(/,/g, ''))
+        : NaN;
   if (isNaN(n)) return '-';
   return new Intl.NumberFormat('ko-KR').format(Math.round(n));
 }
@@ -26,20 +34,56 @@ function Skeleton() {
   return <span className="inline-block h-4 w-20 animate-pulse rounded bg-zinc-200" />;
 }
 
+function toNumber(raw: string | number | null | undefined): number {
+  if (raw == null) return 0;
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : 0;
+  const parsed = parseFloat(raw.replace(/,/g, ''));
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
 // ── 계좌 통계 바 ──────────────────────────────────────────────
 function AccountStatsBar() {
   const { data, isLoading, isError } = useAccountSummary();
+  const { data: holdings = [], isLoading: isHoldingsLoading, isSuccess: isHoldingsSuccess } = useHoldings();
   const investmentMode = useBrokerStore((s) => s.investmentMode);
   const paperConn = useBrokerStore((s) => s.paperConnection);
   const liveConn = useBrokerStore((s) => s.liveConnection);
-  const isConnected =
-    (investmentMode === 'live' ? liveConn : paperConn).connectionStatus === 'connected';
+  const currentConnection = investmentMode === 'live' ? liveConn : paperConn;
+  const isConnected = currentConnection.connectionStatus === 'connected';
+  const tradingMode = investmentMode === 'live' ? 'LIVE' : 'PAPER';
+
+  const {
+    data: balanceData,
+    isLoading: isBalanceLoading,
+    isSuccess: isBalanceSuccess,
+  } = useQuery({
+    // 설정 모달과 동일 키 사용
+    queryKey: ['broker', 'balance', tradingMode],
+    queryFn: () => getBrokerAccountBalance(tradingMode),
+    enabled: isConnected,
+    refetchInterval: 15_000,
+    staleTime: 10_000,
+    retry: 2,
+  });
 
   const todayRate = data ? parseFloat(data.todayPnlRate.replace(/,/g, '')) || 0 : 0;
   const isUp = todayRate >= 0;
 
   const avgWinRateValue = data ? parseFloat(data.winRate) || 0 : 0;
   const todayWinRateValue = data ? parseFloat(data.todayWinRate || '0') || 0 : 0;
+
+  const balanceRaw =
+    (isBalanceSuccess ? balanceData?.balance : undefined) ?? currentConnection.balance ?? null;
+  const hasConnectionBalance =
+    balanceRaw != null && balanceRaw !== '' && balanceRaw !== '-';
+  const connectionDeposit = toNumber(balanceRaw);
+  const summaryStockValue = toNumber(data?.stockValue);
+
+  const depositValue = hasConnectionBalance ? connectionDeposit : 0;
+  const stockValue = isHoldingsSuccess
+    ? holdings.reduce((sum, item) => sum + toNumber(item.evaluationAmount), 0)
+    : summaryStockValue;
+  const totalAssetValue = depositValue + stockValue;
 
   if (!isConnected) {
     return (
@@ -62,7 +106,13 @@ function AccountStatsBar() {
         <div className="min-w-0">
           <p className="text-[10px] font-medium text-zinc-400">예수금</p>
           <p className="font-mono text-sm font-semibold text-zinc-800">
-            {isLoading ? <Skeleton /> : isError ? '-' : `${fmt(data!.deposit)}원`}
+            {isLoading && isBalanceLoading && !hasConnectionBalance ? (
+              <Skeleton />
+            ) : isError && !hasConnectionBalance ? (
+              '-'
+            ) : (
+              hasConnectionBalance ? `${fmt(depositValue)}원` : '-'
+            )}
           </p>
         </div>
       </div>
@@ -75,7 +125,13 @@ function AccountStatsBar() {
         <div className="min-w-0">
           <p className="text-[10px] font-medium text-zinc-400">나의 투자</p>
           <p className="font-mono text-sm font-semibold text-zinc-800">
-            {isLoading ? <Skeleton /> : isError ? '-' : `${fmt(data!.stockValue)}원`}
+            {isLoading && isHoldingsLoading ? (
+              <Skeleton />
+            ) : isError && !isHoldingsSuccess ? (
+              '-'
+            ) : (
+              `${fmt(stockValue)}원`
+            )}
           </p>
         </div>
       </div>
@@ -88,7 +144,13 @@ function AccountStatsBar() {
         <div className="min-w-0">
           <p className="text-[10px] font-medium text-zinc-400">총 자산</p>
           <p className="font-mono text-sm font-bold text-[var(--color-oatmeal-brown)]">
-            {isLoading ? <Skeleton /> : isError ? '-' : `${fmt(data!.totalAsset)}원`}
+            {isLoading && isBalanceLoading && isHoldingsLoading && !hasConnectionBalance ? (
+              <Skeleton />
+            ) : isError && !hasConnectionBalance && !isHoldingsSuccess ? (
+              '-'
+            ) : (
+              `${fmt(totalAssetValue)}원`
+            )}
           </p>
         </div>
       </div>

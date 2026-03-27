@@ -7,6 +7,7 @@ import com.atm.domain.broker.repository.UserBrokerKeyRepository;
 import com.atm.domain.broker.service.BrokerService;
 import com.atm.domain.leaderboard.entity.LeaderboardSnapshot;
 import com.atm.domain.leaderboard.entity.PeriodType;
+import com.atm.domain.leaderboard.repository.LeaderboardCashFlowSnapshotRepository;
 import com.atm.domain.leaderboard.repository.LeaderboardSnapshotRepository;
 import com.atm.domain.portfolio.entity.PortfolioAccount;
 import com.atm.domain.portfolio.entity.PortfolioHistoryDaily;
@@ -37,6 +38,7 @@ public class LeaderboardBatchService {
     private final PortfolioAccountRepository portfolioAccountRepository;
     private final PortfolioHistoryDailyRepository portfolioHistoryDailyRepository;
     private final LeaderboardSnapshotRepository snapshotRepository;
+    private final LeaderboardCashFlowSnapshotRepository cashFlowSnapshotRepository;
     private final UserBrokerKeyRepository userBrokerKeyRepository;
     private final BrokerService brokerService;
     private final com.atm.domain.portfolio.service.PortfolioService portfolioService;
@@ -45,11 +47,18 @@ public class LeaderboardBatchService {
 
     @Transactional
     public void generateSnapshots(LocalDate targetDate) {
-        log.info("Generating leaderboard snapshots for date: {}", targetDate);
+        generateSnapshots(targetDate, true);
+    }
+
+    @Transactional
+    public void generateSnapshots(LocalDate targetDate, boolean syncFromBroker) {
+        log.info("Generating leaderboard snapshots for date: {}, syncFromBroker={}", targetDate, syncFromBroker);
 
         // 모의투자와 실전투자를 각각 별도로 랭킹 스냅샷 생성
         for (TradingMode tradingMode : List.of(TradingMode.PAPER, TradingMode.LIVE)) {
-            List<PortfolioAccount> accounts = syncPortfolioAccountsFromBroker(targetDate, tradingMode);
+            List<PortfolioAccount> accounts = syncFromBroker
+                    ? syncPortfolioAccountsFromBroker(tradingMode)
+                    : loadPortfolioAccountsFromDatabase(tradingMode);
             List<PortfolioAccount> visibleAccounts = filterVisibleAccounts(accounts, tradingMode);
             if (visibleAccounts.isEmpty()) {
                 log.info("No {} accounts found, skipping.", tradingMode.name());
@@ -63,19 +72,42 @@ public class LeaderboardBatchService {
         log.info("Finished generating leaderboard snapshots for date: {}", targetDate);
     }
 
-    private List<PortfolioAccount> syncPortfolioAccountsFromBroker(LocalDate targetDate, TradingMode tradingMode) {
-        List<UserBrokerKey> brokerKeys = userBrokerKeyRepository.findByBrokerAndTradingMode(DEFAULT_BROKER, tradingMode);
-        if (brokerKeys.isEmpty()) {
+    @Transactional
+    public void captureDailyCloseSnapshots(LocalDate targetDate) {
+        log.info("Capturing daily close snapshots for date: {}", targetDate);
+
+        for (TradingMode tradingMode : List.of(TradingMode.PAPER, TradingMode.LIVE)) {
+            List<PortfolioAccount> accounts = syncPortfolioAccountsFromBroker(tradingMode);
+            if (accounts.isEmpty()) {
+                log.info("No {} accounts found for close snapshot, skipping.", tradingMode.name());
+                continue;
+            }
+
+            for (PortfolioAccount account : accounts) {
+                if (account == null || account.getId() == null || account.getTotalAsset() == null) {
+                    continue;
+                }
+                portfolioService.captureDailyCloseSnapshot(
+                        account.getId(),
+                        targetDate,
+                        account.getTotalAsset(),
+                        account.getStockValue()
+                );
+            }
+        }
+
+        log.info("Finished capturing daily close snapshots for date: {}", targetDate);
+    }
+
+    private List<PortfolioAccount> syncPortfolioAccountsFromBroker(TradingMode tradingMode) {
+        Set<Long> brokerLinkedUserIds = findBrokerLinkedUserIds(tradingMode);
+        if (brokerLinkedUserIds.isEmpty()) {
             return List.of();
         }
 
         Set<Long> syncedUserIds = new LinkedHashSet<>();
-        for (UserBrokerKey brokerKey : brokerKeys) {
-            Long userId = brokerKey.getUserId();
-            if (userId == null) {
-                continue;
-            }
-            if (syncSingleUserPortfolio(targetDate, userId, tradingMode)) {
+        for (Long userId : brokerLinkedUserIds) {
+            if (syncSingleUserPortfolio(userId, tradingMode)) {
                 syncedUserIds.add(userId);
             }
         }
@@ -86,14 +118,31 @@ public class LeaderboardBatchService {
         return portfolioAccountRepository.findByTradingModeAndUser_IdIn(tradingMode.name(), syncedUserIds);
     }
 
-    private boolean syncSingleUserPortfolio(LocalDate targetDate, Long userId, TradingMode tradingMode) {
+    private List<PortfolioAccount> loadPortfolioAccountsFromDatabase(TradingMode tradingMode) {
+        Set<Long> brokerLinkedUserIds = findBrokerLinkedUserIds(tradingMode);
+        if (brokerLinkedUserIds.isEmpty()) {
+            return List.of();
+        }
+        return portfolioAccountRepository.findByTradingModeAndUser_IdIn(tradingMode.name(), brokerLinkedUserIds);
+    }
+
+    private Set<Long> findBrokerLinkedUserIds(TradingMode tradingMode) {
+        List<UserBrokerKey> brokerKeys = userBrokerKeyRepository.findByBrokerAndTradingMode(DEFAULT_BROKER, tradingMode);
+        Set<Long> brokerLinkedUserIds = new LinkedHashSet<>();
+        for (UserBrokerKey brokerKey : brokerKeys) {
+            if (brokerKey.getUserId() != null) {
+                brokerLinkedUserIds.add(brokerKey.getUserId());
+            }
+        }
+        return brokerLinkedUserIds;
+    }
+
+    private boolean syncSingleUserPortfolio(Long userId, TradingMode tradingMode) {
         try {
             BrokerBalanceSummaryResponse summary = brokerService.getBalanceSummary(userId, tradingMode);
             BigDecimal deposit = parseAsset(summary != null ? summary.deposit() : null);
             BigDecimal stockValue = parseAsset(summary != null ? summary.stockValue() : null);
             BigDecimal totalAsset = parseAsset(summary != null ? summary.totalAsset() : null);
-            BigDecimal todayPnl = parseAsset(summary != null ? summary.todayPnl() : null);
-            BigDecimal todayPnlRate = parseAsset(summary != null ? summary.todayPnlRate() : null);
 
             if (totalAsset == null) {
                 log.warn("[Leaderboard] skip sync - total asset unavailable. userId={}, mode={}", userId, tradingMode);
@@ -101,7 +150,7 @@ public class LeaderboardBatchService {
             }
 
             // PortfolioService를 통해 통합 동기화 및 성과 지표 계산 수행
-            portfolioService.syncPortfolioPerformance(userId, tradingMode.name(), deposit, stockValue, totalAsset, todayPnl, todayPnlRate);
+            portfolioService.syncPortfolioPerformance(userId, tradingMode.name(), deposit, stockValue, totalAsset);
 
             return true;
         } catch (Exception e) {
@@ -153,7 +202,7 @@ public class LeaderboardBatchService {
         List<SnapshotData> dataList = new ArrayList<>();
 
         for (PortfolioAccount account : accounts) {
-            BigDecimal returnRate = calculateReturnRate(account, targetDate, periodType);
+            BigDecimal returnRate = calculateReturnRate(account, targetDate, periodType, tradingMode);
             dataList.add(new SnapshotData(account, returnRate));
         }
 
@@ -194,7 +243,7 @@ public class LeaderboardBatchService {
         }
     }
 
-    private BigDecimal calculateReturnRate(PortfolioAccount account, LocalDate targetDate, PeriodType periodType) {
+    private BigDecimal calculateReturnRate(PortfolioAccount account, LocalDate targetDate, PeriodType periodType, String tradingMode) {
         if (periodType == PeriodType.ALL_TIME) {
             return account.getCumulativeReturn();
         }
@@ -208,14 +257,28 @@ public class LeaderboardBatchService {
         }
 
         LocalDate pastDate = targetDate.minusDays(daysToSubtract);
-        BigDecimal currentAsset = getAssetAtDate(account, targetDate);
+        BigDecimal currentAsset = portfolioHistoryDailyRepository
+                .findByPortfolioIdAndTradeDate(account.getId(), targetDate)
+                .map(PortfolioHistoryDaily::getTotalAsset)
+                .orElse(account.getTotalAsset());
         BigDecimal pastAsset = getAssetAtDate(account, pastDate);
 
-        if (pastAsset.compareTo(BigDecimal.ZERO) == 0) {
+        if (currentAsset == null || currentAsset.compareTo(BigDecimal.ZERO) == 0) {
             return BigDecimal.ZERO;
         }
 
-        return currentAsset.subtract(pastAsset)
+        if (pastAsset == null || pastAsset.compareTo(BigDecimal.ZERO) == 0) {
+            return BigDecimal.ZERO;
+        }
+
+        BigDecimal externalFlow = nvl(cashFlowSnapshotRepository.sumDetectedExternalFlowBetween(
+                account.getUser().getId(),
+                tradingMode,
+                pastDate,
+                targetDate
+        ));
+
+        return currentAsset.subtract(pastAsset).subtract(externalFlow)
                 .divide(pastAsset, 6, RoundingMode.HALF_UP)
                 .multiply(new BigDecimal("100"))
                 .setScale(4, RoundingMode.HALF_UP);

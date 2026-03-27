@@ -40,6 +40,9 @@ public class PortfolioAccount extends BaseTimeEntity {
     @Column(name = "stock_value", nullable = false, precision = 24, scale = 4)
     private BigDecimal stockValue = BigDecimal.ZERO;
 
+    @Column(name = "initial_asset", nullable = false, precision = 24, scale = 4)
+    private BigDecimal initialAsset = BigDecimal.ZERO;
+
     @Column(name = "today_pnl", precision = 24, scale = 4)
     private BigDecimal todayPnl = BigDecimal.ZERO;
 
@@ -67,11 +70,22 @@ public class PortfolioAccount extends BaseTimeEntity {
         this.totalAsset = BigDecimal.ZERO;
         this.deposit = BigDecimal.ZERO;
         this.stockValue = BigDecimal.ZERO;
+        this.initialAsset = BigDecimal.ZERO;
         this.todayPnl = BigDecimal.ZERO;
         this.todayPnlRate = BigDecimal.ZERO;
         this.cumulativeReturn = BigDecimal.ZERO;
         this.mdd = BigDecimal.ZERO;
         this.winRate = BigDecimal.ZERO;
+    }
+
+    public void initializeInitialAsset(BigDecimal initialAsset) {
+        if (this.initialAsset != null && this.initialAsset.compareTo(BigDecimal.ZERO) > 0) {
+            return;
+        }
+        if (initialAsset == null || initialAsset.compareTo(BigDecimal.ZERO) <= 0) {
+            return;
+        }
+        this.initialAsset = initialAsset.setScale(4, RoundingMode.HALF_UP);
     }
 
 

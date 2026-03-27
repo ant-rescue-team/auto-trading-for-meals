@@ -30,17 +30,32 @@ public class PortfolioHistoryDaily {
     @Column(name = "total_asset", nullable = false, precision = 24, scale = 4)
     private BigDecimal totalAsset;
 
+    @Column(name = "stock_value", nullable = false, precision = 24, scale = 4)
+    private BigDecimal stockValue = BigDecimal.ZERO;
+
     @Builder
-    public PortfolioHistoryDaily(PortfolioAccount portfolio, LocalDate tradeDate, BigDecimal totalAsset) {
+    public PortfolioHistoryDaily(
+            PortfolioAccount portfolio,
+            LocalDate tradeDate,
+            BigDecimal totalAsset,
+            BigDecimal stockValue
+    ) {
         this.portfolio = portfolio;
         this.tradeDate = tradeDate;
-        this.totalAsset = totalAsset;
+        this.totalAsset = totalAsset != null ? totalAsset.setScale(4, RoundingMode.HALF_UP) : BigDecimal.ZERO;
+        this.stockValue = stockValue != null ? stockValue.setScale(4, RoundingMode.HALF_UP) : BigDecimal.ZERO;
     }
 
-    public void updateTotalAsset(BigDecimal totalAsset) {
+    public void updateSnapshot(BigDecimal totalAsset, BigDecimal stockValue) {
         if (totalAsset == null) {
-            return;
+            this.totalAsset = BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP);
+        } else {
+            this.totalAsset = totalAsset.setScale(4, RoundingMode.HALF_UP);
         }
-        this.totalAsset = totalAsset.setScale(4, RoundingMode.HALF_UP);
+        if (stockValue == null) {
+            this.stockValue = BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP);
+        } else {
+            this.stockValue = stockValue.setScale(4, RoundingMode.HALF_UP);
+        }
     }
 }

@@ -9,6 +9,7 @@ import com.atm.domain.broker.entity.UserBrokerKey;
 import com.atm.domain.broker.enums.TradingMode;
 import com.atm.domain.broker.exception.BrokerErrorCode;
 import com.atm.domain.broker.repository.UserBrokerKeyRepository;
+import com.atm.domain.trading.service.LiveTradingBrokerDisconnectService;
 import com.atm.global.exception.BusinessException;
 import com.atm.integration.kis.dto.response.KisCurrentPriceResponse;
 import jakarta.persistence.EntityManager;
@@ -144,6 +145,7 @@ public class BrokerService {
     private final EntityManager           entityManager;
     private final com.atm.domain.portfolio.service.PortfolioService portfolioService;
     private final com.atm.domain.portfolio.repository.PortfolioAccountRepository portfolioAccountRepository;
+    private final LiveTradingBrokerDisconnectService liveTradingBrokerDisconnectService;
 
 
     private static final ZoneId KST_ZONE = ZoneId.of("Asia/Seoul");
@@ -207,6 +209,7 @@ public class BrokerService {
         userBrokerKeyRepository.findByUserIdAndBrokerAndTradingMode(userId, DEFAULT_BROKER, mode)
                 .ifPresentOrElse(
                         key -> {
+                            liveTradingBrokerDisconnectService.stopActiveSessionByBrokerDisconnect(userId, mode.name());
                             tokenCache.remove(key.getAppKey());
                             userBrokerKeyRepository.delete(key);
                             log.info("Broker key deleted for userId={}, mode={}", userId, mode);
@@ -393,12 +396,10 @@ public class BrokerService {
             BigDecimal deposit = parseAsset(summary.depositAmount());
             BigDecimal stockValue = parseAsset(summary.stockEvalAmount());
             BigDecimal totalAsset = parseAsset(summary.totalEvalAmount());
-            BigDecimal todayPnl = parseAsset(summary.todayPnl());
-            BigDecimal todayPnlRate = parseAsset(summary.todayPnlRate());
 
             // 실시간 성과 지표 동기화
             com.atm.domain.portfolio.entity.PortfolioAccount account =
-                    portfolioService.syncPortfolioPerformance(userId, mode.name(), deposit, stockValue, totalAsset, todayPnl, todayPnlRate);
+                    portfolioService.syncPortfolioPerformance(userId, mode.name(), deposit, stockValue, totalAsset);
 
             BigDecimal todayWinRate = portfolioService.calculateTodayWinRate(userId, mode.name());
 
@@ -406,8 +407,8 @@ public class BrokerService {
                     nvl(summary.depositAmount()),
                     nvl(summary.stockEvalAmount()),
                     nvl(summary.totalEvalAmount()),
-                    nvl(summary.todayPnl()),
-                    nvl(summary.todayPnlRate()),
+                    formatBigDecimal(account != null ? account.getTodayPnl() : null),
+                    formatBigDecimal(account != null ? account.getTodayPnlRate() : null),
                     formatBigDecimal(account != null ? account.getCumulativeReturn() : null),
                     formatBigDecimal(account != null ? account.getMdd() : null),
                     formatBigDecimal(account != null ? account.getWinRate() : null),
@@ -518,7 +519,12 @@ public class BrokerService {
                         long holdingQty = parseLong(item.holdingQty());
                         double avgBuyPrice = parseDouble(item.avgBuyPrice());
                         long fallbackCurrentPrice = parseLong(item.currentPrice());
-                        boolean shouldRefreshCurrentPrice = refreshCurrentPrice && mode == TradingMode.LIVE;
+                        // LIVE 모드라도 잔고 조회(output1) 현재가가 유효하면 재조회하지 않는다.
+                        // 종목 수만큼 현재가 API를 추가 호출하면 모드 전환/대시보드 응답이 느려질 수 있다.
+                        boolean shouldRefreshCurrentPrice =
+                                refreshCurrentPrice
+                                        && mode == TradingMode.LIVE
+                                        && fallbackCurrentPrice <= 0L;
                         long currentPrice = shouldRefreshCurrentPrice
                                 ? resolveCurrentPriceWithCache(
                                         userId,

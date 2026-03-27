@@ -20,7 +20,7 @@ export const LOG_CONFIG = {
   ERROR: { icon: XCircle, className: 'bg-[#dc2626]/10 text-[#dc2626] border-[#dc2626]/20' },
 };
 
-export const CHART_TIMEFRAMES = ['1D', '1W', '1M', 'All'] as const;
+export const CHART_TIMEFRAMES = ['1D', '1W', '1M'] as const;
 export type ChartTimeframe = (typeof CHART_TIMEFRAMES)[number];
 
 export function formatKRW(value: number) {
