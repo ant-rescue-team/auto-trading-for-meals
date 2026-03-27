@@ -20,6 +20,7 @@ const GlossaryPage = () => {
     selectedLevels,
     showBookmarksOnly,
     showGuideOnly,
+    allTerms,
   } = useGlossaryStore();
 
   useEffect(() => {
@@ -27,17 +28,15 @@ const GlossaryPage = () => {
   }, [fetchInitial]);
 
   const glossaryChatContext = useMemo(() => {
-    const termMap = new Map<string, (typeof terms)[number]>();
-    [...terms, ...guideTerms].forEach((term) => {
+    const termMap = new Map<string, (typeof allTerms)[number]>();
+    allTerms.forEach((term) => {
       if (!termMap.has(term.id)) {
         termMap.set(term.id, term);
       }
     });
 
     const selectedTerm = selectedTermId ? termMap.get(selectedTermId) : null;
-    const relatedPreview = selectedTerm
-      ? selectedTerm.related_terms.slice(0, 5)
-      : [];
+    const relatedPreview = selectedTerm ? selectedTerm.related_terms.slice(0, 5) : [];
 
     return JSON.stringify({
       mode: 'glossary',
@@ -68,8 +67,7 @@ const GlossaryPage = () => {
       relatedPreview,
     });
   }, [
-    terms,
-    guideTerms,
+    allTerms,
     selectedTermId,
     searchQuery,
     selectedCategory,
