@@ -1,6 +1,7 @@
 import React from 'react';
 import SideNavigation from '@/components/layout/SideNavigation';
 import AppHeader from '@/components/layout/AppHeader';
+import GlobalChatbot from '@/components/layout/GlobalChatbot';
 
 const MainLayout = ({ children }: { children: React.ReactNode }) => {
   return (
@@ -9,6 +10,7 @@ const MainLayout = ({ children }: { children: React.ReactNode }) => {
       <div className="flex min-h-screen w-full flex-1 flex-col overflow-x-hidden">
         <AppHeader />
         <main className="flex flex-1 flex-col overflow-x-hidden">{children}</main>
+        <GlobalChatbot />
       </div>
     </div>
   );

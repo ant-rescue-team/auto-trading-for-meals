@@ -2,7 +2,8 @@ import {
   getStrategyBacktestGlobalProgressSseUrl,
   StrategyBacktestProgressResult,
 } from '@/domains/strategy/api/strategyBacktestApi';
-import { getAccessToken } from '@/lib/authToken';
+import { refreshAccessToken } from '@/domains/auth/api/authApi';
+import { clearAccessToken, getAccessToken, setAccessToken } from '@/lib/authToken';
 
 const TERMINAL_STATUSES = new Set(['COMPLETED', 'SUCCESS', 'SUCCEEDED', 'PREPARED', 'FAILED', 'CANCELED', 'CANCELLED']);
 const SUCCESS_STATUSES = new Set(['COMPLETED', 'SUCCESS', 'SUCCEEDED', 'PREPARED']);
@@ -15,6 +16,7 @@ class BacktestProgressNotificationManager {
   private latestStatusByBacktestId: Map<string, string> = new Map();
   private permissionRequested = false;
   private terminalListeners: Set<TerminalProgressListener> = new Set();
+  private recoveringAuth = false;
 
   public ensureConnected() {
     if (typeof window === 'undefined') return;
@@ -62,13 +64,43 @@ class BacktestProgressNotificationManager {
     eventSource.addEventListener('progress', consumeProgress as EventListener);
     eventSource.onerror = () => {
       if (!this.eventSource) return;
-      if (eventSource.readyState === EventSource.CLOSED) {
-        this.eventSource = null;
-        this.scheduleReconnect();
-      }
+      void this.recoverAndReconnect(eventSource);
     };
 
     this.eventSource = eventSource;
+  }
+
+  private async recoverAndReconnect(source: EventSource) {
+    if (this.recoveringAuth) return;
+    this.recoveringAuth = true;
+
+    try {
+      if (this.eventSource === source) {
+        source.close();
+        this.eventSource = null;
+      }
+
+      const currentToken = getAccessToken();
+      if (!currentToken) {
+        this.disconnect();
+        return;
+      }
+
+      try {
+        const refreshed = await refreshAccessToken();
+        if (refreshed?.trim()) {
+          setAccessToken(refreshed.trim());
+        }
+      } catch {
+        clearAccessToken();
+        this.disconnect();
+        return;
+      }
+
+      this.scheduleReconnect();
+    } finally {
+      this.recoveringAuth = false;
+    }
   }
 
   private scheduleReconnect() {

@@ -44,6 +44,8 @@ public class ChatbotService {
     private static final Pattern JSON_BLOCK_PATTERN =
             Pattern.compile("```json\\s*([\\s\\S]*?)```", Pattern.CASE_INSENSITIVE);
     private static final String GLOSSARY_STRATEGY_ID = "GLOSSARY";
+    private static final String PORTFOLIO_MODE_CLARIFICATION_PROMPT =
+            "좋아요. 먼저 기준을 맞출게요. 모의투자와 실전투자 중 어느 계좌 기준으로 평가할까요?";
     private static final int MAX_HISTORY_MESSAGES = 12;
     private static final int MAX_HISTORY_CHARS_PER_MESSAGE = 450;
     private static final int MAX_CONTEXT_CHARS = 1400;
@@ -197,6 +199,13 @@ public class ChatbotService {
 
         context.addMessage("USER", userMessage);
 
+        String portfolioModeReply = tryBuildPortfolioModeClarificationReply(context, request, userMessage);
+        if (portfolioModeReply != null) {
+            context.addMessage("ASSISTANT", portfolioModeReply);
+            sessionManager.saveContext(context);
+            return ChatbotResponse.of(portfolioModeReply);
+        }
+
         String strategyDiscoveryReply = tryBuildStrategyDiscoveryReply(request, userMessage);
         if (strategyDiscoveryReply != null) {
             context.addMessage("ASSISTANT", strategyDiscoveryReply);
@@ -253,6 +262,21 @@ public class ChatbotService {
         }
 
         context.addMessage("USER", userMessage);
+
+        String portfolioModeReply = tryBuildPortfolioModeClarificationReply(context, request, userMessage);
+        if (portfolioModeReply != null) {
+            if (traceId != null && !traceId.isBlank()) {
+                log.info("[ChatbotStream] TALK portfolio-mode-fastpath traceId={} chars={}",
+                        traceId,
+                        portfolioModeReply.length());
+            }
+            context.addMessage("ASSISTANT", portfolioModeReply);
+            sessionManager.saveContext(context);
+            return Flux.just(ServerSentEvent.<String>builder()
+                    .event("message")
+                    .data(portfolioModeReply.replace("\n", "\\n"))
+                    .build());
+        }
 
         String strategyDiscoveryReply = tryBuildStrategyDiscoveryReply(request, userMessage);
         if (strategyDiscoveryReply != null) {
@@ -651,6 +675,133 @@ public class ChatbotService {
                 번호 하나만 말해도 되고,
                 기간(단기/중기/장기) + 리스크 성향(공격/중립/보수)으로 말해도 됩니다.
                 """.trim();
+    }
+
+    private String tryBuildPortfolioModeClarificationReply(
+            ChatbotContext context,
+            ChatbotRequest request,
+            String userMessage) {
+        if (isGlossaryMode(request)) {
+            return null;
+        }
+        if ("NONE".equalsIgnoreCase(request.getStrategyId())) {
+            return null;
+        }
+
+        String normalized = normalizeUserMessage(userMessage);
+        if (normalized.isBlank()) {
+            return null;
+        }
+
+        if (isPortfolioEvaluationQuestion(normalized) && !hasExplicitTradingMode(normalized)) {
+            String contextMode = extractPortfolioTradingMode(request);
+            if ("LIVE".equalsIgnoreCase(contextMode)) {
+                return PORTFOLIO_MODE_CLARIFICATION_PROMPT + " (현재 앱 모드: 실전투자)";
+            }
+            if ("PAPER".equalsIgnoreCase(contextMode)) {
+                return PORTFOLIO_MODE_CLARIFICATION_PROMPT + " (현재 앱 모드: 모의투자)";
+            }
+            return PORTFOLIO_MODE_CLARIFICATION_PROMPT;
+        }
+
+        if (!isRecentPortfolioModeClarification(context)) {
+            return null;
+        }
+
+        if (!isModeOnlyReply(normalized)) {
+            return null;
+        }
+
+        String selectedMode = normalized.contains("실전")
+                || normalized.contains("라이브")
+                || normalized.contains("live")
+                ? "LIVE"
+                : "PAPER";
+        String selectedModeKo = "LIVE".equals(selectedMode) ? "실전투자" : "모의투자";
+
+        String contextMode = extractPortfolioTradingMode(request);
+        if (contextMode != null && !contextMode.equalsIgnoreCase(selectedMode)) {
+            String contextModeKo = "LIVE".equalsIgnoreCase(contextMode) ? "실전투자" : "모의투자";
+            return String.format(
+                    "확인했습니다. %s 기준 평가를 원하시는군요. 현재 연결된 데이터는 %s 기준이라 %s 모드로 전환한 뒤 같은 질문을 다시 주시면 바로 분석해드릴게요.",
+                    selectedModeKo,
+                    contextModeKo,
+                    selectedModeKo);
+        }
+
+        return String.format(
+                "%s 기준으로 볼게요. 이어서 `내 주식 어떤 거 같아?`라고 한 번만 더 물어보면 보유 종목 기준으로 평가해드릴게요.",
+                selectedModeKo);
+    }
+
+    private boolean isPortfolioEvaluationQuestion(String normalizedMessage) {
+        return containsAny(
+                normalizedMessage,
+                "내주식",
+                "내종목",
+                "보유종목",
+                "포트폴리오",
+                "내포트",
+                "평가해",
+                "어떤거같",
+                "어때");
+    }
+
+    private boolean hasExplicitTradingMode(String normalizedMessage) {
+        return containsAny(
+                normalizedMessage,
+                "모의",
+                "실전",
+                "라이브",
+                "paper",
+                "live");
+    }
+
+    private boolean isModeOnlyReply(String normalizedMessage) {
+        return "모의".equals(normalizedMessage)
+                || "모의투자".equals(normalizedMessage)
+                || "실전".equals(normalizedMessage)
+                || "실전투자".equals(normalizedMessage)
+                || "라이브".equals(normalizedMessage)
+                || "paper".equals(normalizedMessage)
+                || "live".equals(normalizedMessage);
+    }
+
+    private boolean isRecentPortfolioModeClarification(ChatbotContext context) {
+        if (context == null || context.getHistory().isEmpty()) {
+            return false;
+        }
+
+        int checkedAssistantMessages = 0;
+        for (int i = context.getHistory().size() - 1; i >= 0 && checkedAssistantMessages < 3; i--) {
+            ChatbotContext.ChatMessageRecord record = context.getHistory().get(i);
+            if (!"ASSISTANT".equalsIgnoreCase(record.getRole())) {
+                continue;
+            }
+            checkedAssistantMessages += 1;
+            String content = record.getContent();
+            if (content != null && content.contains(PORTFOLIO_MODE_CLARIFICATION_PROMPT)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String extractPortfolioTradingMode(ChatbotRequest request) {
+        if (request == null || request.getStrategyContext() == null || request.getStrategyContext().isBlank()) {
+            return null;
+        }
+        try {
+            JsonNode root = objectMapper.readTree(request.getStrategyContext());
+            String tradingMode = root.path("portfolioSnapshot").path("tradingMode").asText("");
+            if ("LIVE".equalsIgnoreCase(tradingMode) || "PAPER".equalsIgnoreCase(tradingMode)) {
+                return tradingMode.toUpperCase();
+            }
+            return null;
+        } catch (Exception e) {
+            log.debug("Failed to parse portfolio trading mode from strategyContext", e);
+            return null;
+        }
     }
 
     private boolean isCapabilityQuestion(String normalizedMessage) {

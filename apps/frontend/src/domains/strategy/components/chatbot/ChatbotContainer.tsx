@@ -11,6 +11,7 @@ import { StrategyPreviewCard } from '@/domains/strategy/components/chatbot/Strat
 interface ChatbotContainerProps {
   strategyId?: string;
   strategyContext?: string;
+  disableInitialGreeting?: boolean;
   onApplyStrategy?: (
     strategy: RecommendedStrategy,
     action: 'overwrite' | 'new',
@@ -30,6 +31,7 @@ type DragState = {
 export const ChatbotContainer: React.FC<ChatbotContainerProps> = ({
   strategyId,
   strategyContext,
+  disableInitialGreeting = false,
   onApplyStrategy,
   templateOptions,
 }) => {
@@ -256,6 +258,13 @@ export const ChatbotContainer: React.FC<ChatbotContainerProps> = ({
 
     const effectiveStrategyId = strategyId || 'NONE';
 
+    if (disableInitialGreeting) {
+      if (effectiveStrategyId !== lastStrategyId) {
+        setLastStrategyId(effectiveStrategyId);
+      }
+      return;
+    }
+
     if (effectiveStrategyId !== lastStrategyId) {
       if (isPending) {
         setLastStrategyId(effectiveStrategyId);
@@ -273,6 +282,7 @@ export const ChatbotContainer: React.FC<ChatbotContainerProps> = ({
   }, [
     isOpen,
     strategyId,
+    disableInitialGreeting,
     lastStrategyId,
     messages.length,
     isPending,

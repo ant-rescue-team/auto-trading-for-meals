@@ -26,7 +26,25 @@ public class GlobalExceptionHandler {
             return ResponseEntity.status(errorCode.getStatus()).build();
         }
 
-        log.error("BusinessException", e);
+        if (errorCode.getStatus().is4xxClientError()) {
+            if (errorCode.getStatus().value() == 401) {
+                log.debug(
+                        "BusinessException. uri={} code={} status={} message={}",
+                        request.getRequestURI(),
+                        errorCode.getCode(),
+                        errorCode.getStatus().value(),
+                        errorCode.getMessage());
+            } else {
+                log.warn(
+                        "BusinessException. uri={} code={} status={} message={}",
+                        request.getRequestURI(),
+                        errorCode.getCode(),
+                        errorCode.getStatus().value(),
+                        errorCode.getMessage());
+            }
+        } else {
+            log.error("BusinessException", e);
+        }
         return ResponseEntity.status(errorCode.getStatus())
                 .body(ApiResponse.error(errorCode.getCode(), errorCode.getMessage()));
     }

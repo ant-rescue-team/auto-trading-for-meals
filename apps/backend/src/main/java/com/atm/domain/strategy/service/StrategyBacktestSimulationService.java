@@ -186,15 +186,18 @@ public class StrategyBacktestSimulationService {
         long snapshotPersistTotalNs = 0L;
         long assetCalculationTotalNs = 0L;
         long progressPublishTotalNs = 0L;
-        rows.add(new StrategyBacktestReturn(
-                backtest,
-                backtest.getStartDate(),
-                backtest.getCapital(),
-                0.0,
-                0.0,
-                resolveBenchmarkReturn(MarketDataCommonSymbols.KOSPI, kospiBasePrice, backtest.getStartDate(), benchmarkPriceCache),
-                resolveBenchmarkReturn(MarketDataCommonSymbols.KOSDAQ, kosdaqBasePrice, backtest.getStartDate(), benchmarkPriceCache)
-        ));
+        boolean isStartDateTradingDay = backtest.getStartDate().equals(firstTradingDate);
+        if (!isStartDateTradingDay) {
+            rows.add(new StrategyBacktestReturn(
+                    backtest,
+                    backtest.getStartDate(),
+                    backtest.getCapital(),
+                    0.0,
+                    0.0,
+                    resolveBenchmarkReturn(MarketDataCommonSymbols.KOSPI, kospiBasePrice, backtest.getStartDate(), benchmarkPriceCache),
+                    resolveBenchmarkReturn(MarketDataCommonSymbols.KOSDAQ, kosdaqBasePrice, backtest.getStartDate(), benchmarkPriceCache)
+            ));
+        }
         if (backtest.getStartDate().isBefore(firstTradingDate)) {
             long eventSnapshotStartNs = System.nanoTime();
             saveEventSnapshot(
