@@ -43,7 +43,7 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({ onClose }) => {
 
   useEffect(() => {
     const pImg = new Image();
-    pImg.src = '/assets/박밥벌.png';
+    pImg.src = '/assets/bobborypark.png';
     playerImgRef.current = pImg;
   }, []);
 
@@ -98,7 +98,12 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({ onClose }) => {
     return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
   };
 
-  const drawBackground = (ctx: CanvasRenderingContext2D, frame: number, width: number, height: number) => {
+  const drawBackground = (
+    ctx: CanvasRenderingContext2D,
+    frame: number,
+    width: number,
+    height: number,
+  ) => {
     const sky = ctx.createLinearGradient(0, 0, 0, height);
     sky.addColorStop(0, '#9EDBFF');
     sky.addColorStop(1, '#DDF5FF');
@@ -513,9 +518,13 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({ onClose }) => {
 
                 <div className="mb-4">
                   {isAutoSavingScore ? (
-                    <p className="text-sm font-semibold text-blue-700">신기록 자동 저장 확인 중...</p>
+                    <p className="text-sm font-semibold text-blue-700">
+                      신기록 자동 저장 확인 중...
+                    </p>
                   ) : (
-                    statusMessage && <p className="text-sm font-semibold text-gray-700">{statusMessage}</p>
+                    statusMessage && (
+                      <p className="text-sm font-semibold text-gray-700">{statusMessage}</p>
+                    )
                   )}
                 </div>
 
@@ -559,7 +568,9 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({ onClose }) => {
                 </div>
 
                 {isLoadingRankings ? (
-                  <p className="py-8 text-center text-lg font-semibold text-gray-600">순위를 불러오는 중...</p>
+                  <p className="py-8 text-center text-lg font-semibold text-gray-600">
+                    순위를 불러오는 중...
+                  </p>
                 ) : rankings.length === 0 ? (
                   <p className="py-8 text-center text-lg font-semibold text-gray-600">
                     아직 저장된 기록이 없습니다.

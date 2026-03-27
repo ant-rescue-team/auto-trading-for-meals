@@ -160,7 +160,7 @@ export const EasterEggOverlay: React.FC<EasterEggOverlayProps> = ({ onClose, onS
     }
   };
 
-  const imageSrc = character === 'bob' ? '/assets/밥.png' : '/assets/용.png';
+  const imageSrc = character === 'bob' ? '/assets/bob.png' : '/assets/yong.png';
 
   return (
     <div className="pointer-events-none fixed inset-0 z-[100] flex items-end justify-start overflow-hidden">

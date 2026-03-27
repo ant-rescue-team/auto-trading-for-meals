@@ -283,21 +283,24 @@ public class StrategyBacktestSimulationService {
                 maxDrawdown = Math.min(maxDrawdown, drawdown);
             }
 
+            // 5. Save Daily Return (Always save for smooth line chart)
+            double periodRt = 0.0;
             if (snapshotDates.contains(date) && !date.equals(backtest.getStartDate())) {
-                double periodRt = previousSnapshotAsset != null && previousSnapshotAsset > 0
+                periodRt = previousSnapshotAsset != null && previousSnapshotAsset > 0
                         ? ((double) asset / previousSnapshotAsset - 1.0) * 100.0
                         : 0.0;
-                rows.add(new StrategyBacktestReturn(
-                        backtest,
-                        date,
-                        asset,
-                        totalRt,
-                        periodRt,
-                        resolveBenchmarkReturn(MarketDataCommonSymbols.KOSPI, kospiBasePrice, date, benchmarkPriceCache),
-                        resolveBenchmarkReturn(MarketDataCommonSymbols.KOSDAQ, kosdaqBasePrice, date, benchmarkPriceCache)
-                ));
                 previousSnapshotAsset = asset;
             }
+
+            rows.add(new StrategyBacktestReturn(
+                    backtest,
+                    date,
+                    asset,
+                    totalRt,
+                    periodRt,
+                    resolveBenchmarkReturn(MarketDataCommonSymbols.KOSPI, kospiBasePrice, date, benchmarkPriceCache),
+                    resolveBenchmarkReturn(MarketDataCommonSymbols.KOSDAQ, kosdaqBasePrice, date, benchmarkPriceCache)
+            ));
             previousAsset = asset;
             assetCalculationTotalNs += elapsedNanos(assetCalculationStartNs);
 

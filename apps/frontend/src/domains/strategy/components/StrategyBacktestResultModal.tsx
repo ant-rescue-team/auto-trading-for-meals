@@ -118,7 +118,9 @@ function StrategyBacktestResultModalContent({
   useEffect(() => {
     let eventSource: EventSource | null = null;
 
-    setLiveProgress(null);
+    setTimeout(() => {
+      setLiveProgress(null);
+    }, 0);
 
     const consumeProgress = (event: MessageEvent<string>) => {
       try {
@@ -153,16 +155,18 @@ function StrategyBacktestResultModalContent({
     let timeoutId: ReturnType<typeof setTimeout> | null = null;
     let attempts = 0;
 
-    setOverview(null);
-    setOverviewError(null);
-    setReturnsData(null);
-    setReturnsError(null);
-    setEventsData(null);
-    setEventsError(null);
-    setLiveStatus('');
-    setLiveProgress(null);
-    setOverviewPollAttempt(0);
-    setLastOverviewPingAt(null);
+    setTimeout(() => {
+      setOverview(null);
+      setOverviewError(null);
+      setReturnsData(null);
+      setReturnsError(null);
+      setEventsData(null);
+      setEventsError(null);
+      setLiveStatus('');
+      setLiveProgress(null);
+      setOverviewPollAttempt(0);
+      setLastOverviewPingAt(null);
+    }, 0);
 
     const fetchOverviewWithPolling = async () => {
       const currentAttempt = attempts + 1;
@@ -225,7 +229,7 @@ function StrategyBacktestResultModalContent({
   }, [backtestId]);
 
   useEffect(() => {
-    if (activeTab !== 'returns' || returnsData || returnsError) return;
+    if (returnsData || returnsError) return;
 
     const status = (overview?.status ?? '').toUpperCase();
     if (!TERMINAL_BACKTEST_STATUSES.has(status)) return;
@@ -294,10 +298,10 @@ function StrategyBacktestResultModalContent({
         clearTimeout(timeoutId);
       }
     };
-  }, [activeTab, backtestId, returnsData, returnsError, overview]);
+  }, [backtestId, returnsData, returnsError, overview]);
 
   useEffect(() => {
-    if (activeTab !== 'composition' || eventsData || eventsError) return;
+    if (eventsData || eventsError) return;
 
     const status = (overview?.status ?? '').toUpperCase();
     if (!TERMINAL_BACKTEST_STATUSES.has(status)) return;
@@ -366,7 +370,7 @@ function StrategyBacktestResultModalContent({
         clearTimeout(timeoutId);
       }
     };
-  }, [activeTab, backtestId, eventsData, eventsError, overview]);
+  }, [backtestId, eventsData, eventsError, overview]);
 
   const overviewLoading = !overview && !overviewError;
   const status = (liveProgress?.status ?? overview?.status ?? liveStatus ?? '').toUpperCase();
@@ -380,7 +384,13 @@ function StrategyBacktestResultModalContent({
     if (hasSseProgress) return clampPercent(liveProgress?.progressPercent ?? 0);
     if (isOverviewDone) return 100;
     if (isBacktestFailed) return 100;
-    if (status === 'QUEUED' || status === 'PENDING' || status === 'REQUESTED' || status === 'RECEIVED') return 20;
+    if (
+      status === 'QUEUED' ||
+      status === 'PENDING' ||
+      status === 'REQUESTED' ||
+      status === 'RECEIVED'
+    )
+      return 20;
     if (status === 'RUNNING' || status === 'PROCESSING' || status === 'IN_PROGRESS') return 55;
     if (status === 'COMPLETED' || status === 'SUCCESS' || status === 'SUCCEEDED') return 85;
     return Math.min(90, 10 + Math.floor((overviewPollAttempt / OVERVIEW_MAX_POLL_ATTEMPTS) * 70));
@@ -389,7 +399,13 @@ function StrategyBacktestResultModalContent({
     if (liveProgress?.message?.trim()) return liveProgress.message;
     if (isOverviewDone) return '결과 준비 완료';
     if (isBacktestFailed) return '백테스트 실패';
-    if (status === 'QUEUED' || status === 'PENDING' || status === 'REQUESTED' || status === 'RECEIVED') return '요청 접수';
+    if (
+      status === 'QUEUED' ||
+      status === 'PENDING' ||
+      status === 'REQUESTED' ||
+      status === 'RECEIVED'
+    )
+      return '요청 접수';
     if (status === 'RUNNING' || status === 'PROCESSING' || status === 'IN_PROGRESS')
       return '백테스트 계산 중';
     if (status === 'COMPLETED' || status === 'SUCCESS' || status === 'SUCCEEDED')
@@ -413,6 +429,8 @@ function StrategyBacktestResultModalContent({
           loading={overviewLoading}
           error={overviewError}
           data={overview}
+          returnsData={returnsData}
+          eventsData={eventsData}
           backtestId={backtestId}
           strategyLabel={strategyLabel}
         />
@@ -492,33 +510,29 @@ function StrategyBacktestResultModalContent({
               </div>
             )}
           </div>
-          <div className="flex items-center gap-10">
-            <div className="flex items-center gap-8">
+          <div className="flex items-center gap-6">
+            <div className="flex items-center gap-8 pr-4">
               {/* Period */}
-              <div className="flex items-center gap-3 border-l border-zinc-200/80 pl-8 transition-all duration-300 hover:opacity-80">
-                <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-slate-100/50 text-slate-400 ring-1 ring-white/20">
-                  <Calendar size={18} />
-                </div>
+              <div className="flex h-8 items-center gap-2 border-l border-zinc-200/80 pl-6">
+                <Calendar size={14} className="text-zinc-400" />
                 <div className="flex flex-col">
-                  <span className="font-heavy text-[10px] tracking-[0.15em] text-slate-400 uppercase">
-                    백테스트 기간
+                  <span className="mb-0.5 text-[9px] leading-none font-bold tracking-wider text-zinc-400 uppercase">
+                    기간
                   </span>
-                  <span className="font-mono text-xs font-black tracking-tighter text-slate-700 sm:text-sm">
+                  <span className="font-mono text-xs leading-none font-bold tracking-tight text-zinc-700">
                     {getCalculatedPeriod()}
                   </span>
                 </div>
               </div>
 
               {/* Duration */}
-              <div className="flex items-center gap-3 border-l border-zinc-200/80 pl-8 transition-all duration-300 hover:opacity-80">
-                <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[var(--color-oatmeal-brown)]/10 text-[var(--color-oatmeal-brown)] ring-1 ring-white/20">
-                  <Timer size={18} />
-                </div>
+              <div className="flex h-8 items-center gap-2 border-l border-zinc-200/80 pl-6">
+                <Timer size={14} className="text-zinc-400" />
                 <div className="flex flex-col">
-                  <span className="font-heavy text-[10px] tracking-[0.15em] text-slate-400 uppercase">
-                    백테스트 소요 시간
+                  <span className="mb-0.5 text-[9px] leading-none font-bold tracking-wider text-zinc-400 uppercase">
+                    소요시간
                   </span>
-                  <span className="font-mono text-xs font-black tracking-tighter text-[var(--color-oatmeal-brown)] sm:text-base">
+                  <span className="font-mono text-xs leading-none font-bold tracking-tight text-[var(--color-oatmeal-brown)]">
                     {formatElapsed(timing?.elapsedMs)}
                   </span>
                 </div>
@@ -528,9 +542,9 @@ function StrategyBacktestResultModalContent({
             <button
               type="button"
               onClick={onClose}
-              className="group relative flex h-12 w-12 items-center justify-center rounded-2xl border border-white/80 bg-white/40 text-slate-400 shadow-sm transition-all duration-300 hover:border-white hover:bg-white hover:text-slate-900 hover:shadow-md active:scale-95"
+              className="group relative flex h-10 w-10 items-center justify-center rounded-xl border border-zinc-200 bg-white text-zinc-400 transition-all duration-300 hover:border-zinc-300 hover:text-zinc-900 active:scale-95"
             >
-              <X size={22} className="transition-transform duration-500 group-hover:rotate-180" />
+              <X size={20} className="transition-transform duration-500 group-hover:rotate-90" />
             </button>
           </div>
         </div>

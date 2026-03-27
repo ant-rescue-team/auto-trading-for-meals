@@ -1,15 +1,21 @@
 import React from 'react';
 import {
+  Loader2,
+  Zap,
+  Award,
+  CircleArrowRight,
   TrendingUp,
   TrendingDown,
   DollarSign,
-  BarChart3,
-  Layers,
-  Loader2,
-  Info,
 } from 'lucide-react';
+import { motion } from 'framer-motion';
+import Image from 'next/image';
 import InfoTooltip from '@/components/ui/InfoTooltip';
-import { StrategyBacktestOverviewResult } from '@/domains/strategy/api/strategyBacktestApi';
+import {
+  StrategyBacktestOverviewResult,
+  StrategyBacktestReturnsResult,
+  StrategyBacktestEventsResult,
+} from '@/domains/strategy/api/strategyBacktestApi';
 import { formatCurrency, formatPercent } from './BacktestResultUtils';
 import { BacktestStockInsightModal } from './BacktestStockInsightModal';
 
@@ -17,60 +23,89 @@ type BacktestOverviewProps = {
   loading: boolean;
   error: string | null;
   data: StrategyBacktestOverviewResult | null;
+  returnsData?: StrategyBacktestReturnsResult | null;
+  eventsData?: StrategyBacktestEventsResult | null;
   backtestId: string;
   strategyLabel?: string | null;
 };
 
-type MetricCardProps = {
-  icon: React.ReactNode;
-  label: string;
-  value: string;
-  valueColorClass: string;
-  tooltipText: string;
-  isHero?: boolean;
-  trend?: {
-    value: string;
-    isPositive: boolean;
-  };
-};
-
-function MetricCard({
+function HeroCard({
   icon,
   label,
   value,
-  valueColorClass,
-  tooltipText,
-  isHero = false,
-  trend,
-}: MetricCardProps) {
+  description,
+  variant = 'red',
+  valueClassName = '',
+}: {
+  icon: React.ReactNode;
+  label: string;
+  value: string;
+  description: string;
+  variant: 'red' | 'white';
+  valueClassName?: string;
+}) {
+  const bgStyles = {
+    red: 'border-red-100 bg-red-50/30',
+    white: 'border-zinc-200 bg-white shadow-inner',
+  };
+  const labelStyles = {
+    red: 'text-red-700',
+    white: 'text-zinc-600',
+  };
+  const iconStyles = {
+    red: 'bg-red-100 text-red-600',
+    white: 'bg-zinc-100 text-zinc-500',
+  };
+
   return (
     <div
-      className={`group relative rounded-2xl border bg-white px-5 py-4 shadow-sm transition-all duration-300 hover:shadow-md ${
-        isHero
-          ? 'border-red-100 bg-gradient-to-br from-white to-red-50/10 ring-1 ring-red-50/50'
-          : 'border-zinc-200'
-      }`}
+      className={`flex flex-1 items-center justify-between rounded-2xl border ${bgStyles[variant]} h-[120px] p-6 shadow-sm transition-all duration-300 hover:shadow-md`}
     >
-      <div className="mb-1 flex items-center justify-between">
-        <div className="flex items-center gap-2 text-[12px] font-bold tracking-tight text-zinc-400 uppercase">
-          {icon}
+      <div className="flex flex-1 flex-col gap-1.5 pr-4">
+        <div className={`text-[12px] font-bold tracking-tight ${labelStyles[variant]}`}>
           {label}
         </div>
-        <InfoTooltip content={tooltipText} theme="light" size={13} />
-      </div>
-      <div className="flex items-baseline gap-1.5">
         <div
-          className={`${isHero ? 'text-2xl' : 'text-xl'} font-black tracking-tight ${valueColorClass}`}
+          className={`text-2xl font-extrabold tracking-tight ${valueClassName || 'text-zinc-900'}`}
         >
           {value}
         </div>
-        {trend && (
-          <span
-            className={`text-[11px] leading-none font-bold ${trend.isPositive ? 'text-red-500' : 'text-blue-500'} opacity-80`}
-          >
-            {trend.isPositive ? '▲' : '▼'} {trend.value}
-          </span>
-        )}
+        <div className="text-[11px] leading-tight font-medium text-zinc-500">{description}</div>
+      </div>
+      <div className={`shrink-0 rounded-2xl p-3 ${iconStyles[variant]} self-start`}>
+        {React.cloneElement(icon as React.ReactElement<{ size?: number }>, { size: 24 })}
+      </div>
+    </div>
+  );
+}
+
+function DetailCard({
+  icon,
+  label,
+  value,
+  subLabel,
+  tooltip,
+  valueClassName = 'text-zinc-900',
+}: {
+  icon: React.ReactNode;
+  label: string;
+  value: string;
+  subLabel?: string;
+  tooltip?: string;
+  valueClassName?: string;
+}) {
+  return (
+    <div className="flex flex-col gap-2 rounded-xl border border-zinc-100 bg-white p-4 shadow-sm transition-all duration-300 hover:shadow-md">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-1.5 text-[11px] font-bold text-zinc-500">
+          <div className="rounded-lg bg-zinc-50 p-1 text-zinc-400">{icon}</div>
+          {label}
+        </div>
+        {tooltip && <InfoTooltip content={tooltip} theme="light" size={12} />}
+      </div>
+      <div className="flex flex-col gap-0.5">
+        <div className={`text-lg font-extrabold tracking-tight ${valueClassName}`}>{value}</div>
+        {subLabel && <div className="text-[10px] font-medium text-zinc-600">{subLabel}</div>}
       </div>
     </div>
   );
@@ -80,6 +115,8 @@ export function BacktestOverview({
   loading,
   error,
   data,
+  returnsData,
+  eventsData,
   backtestId,
   strategyLabel,
 }: BacktestOverviewProps) {
@@ -87,9 +124,131 @@ export function BacktestOverview({
     StrategyBacktestOverviewResult['stocks'][number] | null
   >(null);
 
+  const metrics = React.useMemo(() => {
+    if (!data || !data.summary) {
+      return {
+        strategyReturn: 0,
+        marketReturn: 0,
+        marketLabel: 'KOSPI',
+        totalTrades: 0,
+        winCount: 0,
+        yearsSinceStart: 0,
+        monthlyAvgTrades: 0,
+        isSummaryLoaded: false,
+      };
+    }
+
+    const { summary } = data;
+    const start = new Date(data.requestedAt || new Date());
+    const end = new Date(data.finishedAt || new Date());
+    const diffMs = end.getTime() - start.getTime();
+    const years = Math.max(1, Math.round(diffMs / (1000 * 60 * 60 * 24 * 365)));
+
+    const returnsArr = returnsData?.returns || [];
+    const marketRet = [...returnsArr].reverse().find((r) => r.kospi != null)?.kospi || 0;
+
+    const tradeEvents =
+      eventsData?.events.filter((e) =>
+        ['BUY', 'SELL', 'REBALANCE', 'EXIT_TARGET', 'EXIT_STOP', 'EXIT_TREND'].includes(
+          e.eventType,
+        ),
+      ) || [];
+
+    const totalTrades = tradeEvents.length;
+    const winRate = summary.winRate || 0;
+    const winCount = Math.round((totalTrades * winRate) / 100);
+
+    return {
+      strategyReturn: summary.totalReturn,
+      marketReturn: marketRet,
+      marketLabel: 'KOSPI',
+      totalTrades,
+      winCount,
+      yearsSinceStart: years,
+      monthlyAvgTrades: totalTrades / (years * 12),
+      isSummaryLoaded: true,
+    };
+  }, [data, returnsData, eventsData]);
+
+  const topStocks = React.useMemo(() => {
+    if (!eventsData?.events || !data?.stocks?.length) return [];
+
+    const stocks = data.stocks;
+    const symbolStats = new Map<
+      string,
+      {
+        totalCost: number;
+        totalProceeds: number;
+        lastMarketValue: number;
+        name: string;
+      }
+    >();
+
+    stocks.forEach((s) =>
+      symbolStats.set(s.code, {
+        totalCost: 0,
+        totalProceeds: 0,
+        lastMarketValue: 0,
+        name: s.name,
+      }),
+    );
+
+    let prevQuantityMap = new Map<string, number>();
+
+    eventsData.events.forEach((event) => {
+      const currentQuantityMap = new Map<string, number>();
+
+      event.positions.forEach((pos) => {
+        currentQuantityMap.set(pos.code, pos.quantity);
+        const stats = symbolStats.get(pos.code);
+        if (!stats) return;
+
+        stats.lastMarketValue = pos.marketValue;
+
+        const prevQ = prevQuantityMap.get(pos.code) || 0;
+        const qChange = pos.quantity - prevQ;
+
+        if (qChange > 0) {
+          stats.totalCost +=
+            qChange * (pos.avgBuyPrice || (pos.quantity > 0 ? pos.marketValue / pos.quantity : 0));
+        } else if (qChange < 0) {
+          const sellPrice =
+            pos.quantity > 0 ? pos.marketValue / pos.quantity : pos.avgBuyPrice || 0;
+          stats.totalProceeds += Math.abs(qChange) * sellPrice;
+        }
+      });
+
+      prevQuantityMap.forEach((prevQ, code) => {
+        if (!currentQuantityMap.has(code) && prevQ > 0) {
+          const stats = symbolStats.get(code);
+          if (stats) {
+            stats.totalProceeds += prevQ * (stats.lastMarketValue / prevQ || 0);
+            stats.lastMarketValue = 0;
+          }
+        }
+      });
+
+      prevQuantityMap = currentQuantityMap;
+    });
+
+    return Array.from(symbolStats.entries())
+      .map(([code, stats]) => {
+        const stockProfit = stats.totalProceeds + stats.lastMarketValue - stats.totalCost;
+        const stockReturn = stats.totalCost > 0 ? (stockProfit / stats.totalCost) * 100 : 0;
+        return {
+          code,
+          name: stats.name,
+          profit: stockProfit,
+          returnRate: stockReturn,
+        };
+      })
+      .sort((a, b) => b.profit - a.profit)
+      .slice(0, 3);
+  }, [eventsData, data]);
+
   if (loading) {
     return (
-      <div className="flex flex-col items-center justify-center py-20 text-sm text-zinc-400">
+      <div className="flex flex-col items-center justify-center py-10 text-sm text-zinc-400">
         <Loader2 className="mb-3 animate-spin text-[var(--color-oatmeal-brown)]" size={32} />
         백테스트 개요를 분석하는 중입니다...
       </div>
@@ -97,10 +256,7 @@ export function BacktestOverview({
   }
 
   if (error) return <div className="py-10 text-center text-sm text-rose-300">{error}</div>;
-  if (!data) return null;
-
-  const summary = data.summary;
-  if (!summary) {
+  if (!data || !data.summary) {
     return (
       <div className="py-10 text-center text-sm text-zinc-500">
         표시할 백테스트 요약 데이터가 없습니다.
@@ -108,105 +264,202 @@ export function BacktestOverview({
     );
   }
 
-  const stocks = Array.isArray(data.stocks) ? data.stocks : [];
-  const isPositive = summary.totalReturn >= 0;
+  const summary = data.summary;
   const isFailed = data.status === 'FAILED';
+  const {
+    strategyReturn,
+    marketReturn,
+    marketLabel,
+    totalTrades,
+    winCount,
+    yearsSinceStart,
+    monthlyAvgTrades,
+  } = metrics;
+  const diffThanMarket = strategyReturn - marketReturn;
+  const isBetterThanMarket = diffThanMarket >= 0;
+
+  // Sharp, vivid red for profit. Deep blue for loss.
+  const PROFIT_RED = 'text-red-600';
+  const LOSS_BLUE = 'text-blue-600';
+
+  const cagrColor = summary.cagr > 0 ? PROFIT_RED : summary.cagr < 0 ? LOSS_BLUE : 'text-zinc-900';
+  const winRateColor =
+    (summary.winRate ?? 0) > 50
+      ? PROFIT_RED
+      : (summary.winRate ?? 0) < 50
+        ? LOSS_BLUE
+        : 'text-zinc-900';
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 pb-6">
       {isFailed && (
-        <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700">
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700">
           백테스트가 정상 완료되지 않았습니다. 해당 기간의 시장 데이터 부족 가능성이 있습니다.
         </div>
       )}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {/* Row 1: Performance Metrics */}
-        <MetricCard
-          icon={
-            <TrendingUp
-              size={14}
-              className={summary.dailyAvgReturn >= 0 ? 'text-red-300' : 'text-blue-300'}
-            />
-          }
-          label="일 수익 평균"
-          value={formatPercent(summary.dailyAvgReturn)}
-          valueColorClass={summary.dailyAvgReturn >= 0 ? 'text-red-400' : 'text-blue-400'}
-          tooltipText="백테스트 기간 동안의 일일 수익률 단순 평균입니다."
-        />
-        <MetricCard
-          icon={<TrendingUp size={14} className={isPositive ? 'text-red-500' : 'text-blue-500'} />}
-          label="총 수익률"
-          value={formatPercent(summary.totalReturn)}
-          valueColorClass={isPositive ? 'text-red-600' : 'text-blue-600'}
-          tooltipText="전체 백테스트 기간 동안의 누적 수익률입니다."
-          isHero={true}
-        />
-        <MetricCard
-          icon={<TrendingUp size={14} className="text-orange-400" />}
-          label="CAGR (연성장률)"
-          value={formatPercent(summary.cagr)}
-          valueColorClass={summary.cagr >= 0 ? 'text-orange-500' : 'text-blue-400'}
-          tooltipText="기하평균을 이용한 연간 복리 성장률입니다."
-        />
-        <MetricCard
-          icon={<TrendingDown size={14} className="text-blue-400" />}
-          label="MDD (최대 낙폭)"
-          value={formatPercent(summary.mdd)}
-          valueColorClass="text-blue-500"
-          tooltipText="전고점 대비 최대 하락 폭을 의미하며 리스크 측정의 핵심 지표입니다."
-        />
 
-        {/* Row 2: Financial & Statistics */}
-        <MetricCard
-          icon={<DollarSign size={14} className="text-zinc-300" />}
-          label="투자 원금"
-          value={formatCurrency(summary.principal)}
-          valueColorClass="text-zinc-900"
-          tooltipText="백테스트 시작 시 투입한 초기 자본금입니다."
-        />
-        <MetricCard
-          icon={
-            <TrendingUp
-              size={14}
-              className={summary.profit >= 0 ? 'text-red-400' : 'text-blue-400'}
+      {/* 1. Summary Banner (Confetti box) */}
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="rounded-[1.5rem] border border-orange-100 bg-orange-50/40 p-6 ring-1 ring-orange-100/20"
+      >
+        <div className="flex items-center gap-6">
+          <motion.div
+            className="flex h-20 w-20 shrink-0 items-center justify-center overflow-visible"
+            animate={{
+              scale: [1, 1.1, 1],
+            }}
+            transition={{
+              duration: 2,
+              repeat: Infinity,
+              ease: 'easeInOut',
+            }}
+          >
+            <Image
+              src={
+                (summary.winRate ?? 0) > 50
+                  ? '/assets/goodbob.png'
+                  : (summary.winRate ?? 0) < 50
+                    ? '/assets/sadbob.png'
+                    : '/assets/bobborypark.png'
+              }
+              alt="Mascot"
+              width={80}
+              height={80}
+              className="h-full w-full object-contain drop-shadow-lg"
+              priority
             />
-          }
-          label="총 수익금"
-          value={formatCurrency(summary.profit)}
-          valueColorClass={summary.profit >= 0 ? 'text-red-700' : 'text-blue-700'}
-          tooltipText="최종 자산에서 투자 원금을 차감한 순수익 금액입니다."
+          </motion.div>
+          <div className="flex flex-col gap-1">
+            <h2 className="text-xl leading-tight font-extrabold tracking-tight text-orange-900">
+              이 전략대로면 {yearsSinceStart}년 동안{' '}
+              <span className={`${PROFIT_RED} font-bold`}>{summary.profit.toLocaleString()}원</span>
+              을 벌었어요!
+            </h2>
+            <p className="text-sm leading-normal font-normal text-orange-800/80">
+              {marketLabel} 평균 수익보다{' '}
+              <span className="font-bold text-orange-700">
+                {formatPercent(Math.abs(diffThanMarket))} {isBetterThanMarket ? '더' : '덜'}
+              </span>{' '}
+              벌었어요.{' '}
+              {isBetterThanMarket
+                ? '시장 평균 대비 아주 훌륭한 성적입니다.'
+                : '전략을 조금 더 다듬어 보는 것은 어떨까요?'}
+            </p>
+          </div>
+        </div>
+      </motion.div>
+
+      {/* 2. Hero Performance Cards */}
+      <div className="grid grid-cols-2 gap-4">
+        <HeroCard
+          variant="white"
+          icon={<TrendingUp />}
+          label="총 수익률"
+          value={`+${formatPercent(summary.totalReturn)}`}
+          valueClassName={PROFIT_RED}
+          description="백테스트 전체 기간 누적 성과"
         />
-        <MetricCard
-          icon={<BarChart3 size={14} className="text-zinc-300" />}
+        <HeroCard
+          variant="white"
+          icon={<DollarSign />}
           label="최종 자산"
           value={formatCurrency(summary.totalAsset)}
-          valueColorClass="text-zinc-900"
-          tooltipText="백테스트 종료 시점의 현금 및 주식 평가액 합계입니다."
-        />
-        <MetricCard
-          icon={<BarChart3 size={14} className="text-zinc-300" />}
-          label="승률 (Win Rate)"
-          value={formatPercent(summary.winRate || 0)}
-          valueColorClass="text-zinc-900"
-          tooltipText="전체 매매 건수 중 이익을 보고 종료된 매매의 비율입니다."
+          valueClassName="text-zinc-900"
+          description={`원금 대비 ${summary.profit.toLocaleString()}원 순수익`}
         />
       </div>
 
-      <div className="rounded-3xl border border-zinc-200 bg-white p-8 shadow-sm">
-        <div className="mb-4 flex items-center gap-2 text-sm font-bold text-zinc-900">
-          <Layers size={16} className="text-[var(--color-oatmeal-brown)]" />
-          백테스트 포함 종목 ({stocks.length}) · 종목 클릭 시 상세 모달 보기
+      {/* 3. Detailed Metrics Grid */}
+      <div className="flex flex-col gap-3">
+        <h3 className="px-1 text-[13px] font-bold tracking-tight text-zinc-900">전략 상세 지표</h3>
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <DetailCard
+            icon={<TrendingUp size={12} />}
+            label="1년 평균 수익률"
+            value={formatPercent(summary.cagr)}
+            valueClassName={cagrColor}
+            subLabel="은행 적금과 비교해보세요"
+            tooltip="연간 복리 성장률(CAGR)입니다."
+          />
+          <DetailCard
+            icon={<TrendingDown size={12} />}
+            label="가장 크게 손실 났던 폭"
+            value={`-${formatPercent(summary.mdd)}`}
+            valueClassName={LOSS_BLUE}
+            subLabel="이 정도는 버틸 수 있어야 해요"
+            tooltip="최고점 대비 최대 하락 비율(MDD)입니다."
+          />
+          <DetailCard
+            icon={<Zap size={12} />}
+            label="승률"
+            value={formatPercent(summary.winRate || 0)}
+            valueClassName={winRateColor}
+            subLabel={`${totalTrades}번 사서 ${winCount}번 수익`}
+            tooltip="성공 수 / 총 매매 수"
+          />
+          <DetailCard
+            icon={<Award size={12} />}
+            label="총 매매 횟수"
+            value={`${totalTrades}회`}
+            subLabel={`한 달 평균 ${monthlyAvgTrades.toFixed(1)}회`}
+          />
         </div>
-        <div className="flex flex-wrap gap-2">
-          {stocks.map((stock) => (
-            <button
+      </div>
+
+      {/* 4. Top 3 Profitable Stocks */}
+      <div className="flex flex-col gap-3 pt-2">
+        <div className="flex items-center justify-between px-1">
+          <h3 className="flex items-center gap-1.5 text-[13px] font-bold tracking-tight text-zinc-900">
+            🏆 수익 Top 3 종목
+          </h3>
+          <button className="flex items-center gap-1.5 rounded-full bg-zinc-100 px-2.5 py-1 text-[11px] font-bold text-zinc-600 transition-all hover:bg-zinc-200">
+            상세 보기
+            <CircleArrowRight size={13} />
+          </button>
+        </div>
+        <div className="grid grid-cols-3 gap-3">
+          {topStocks.map((stock, idx) => (
+            <div
               key={stock.code}
-              type="button"
-              onClick={() => setSelectedStock(stock)}
-              className="cursor-pointer rounded-2xl border border-zinc-200 bg-slate-50 px-5 py-2.5 text-left shadow-sm transition-colors hover:border-[var(--color-oatmeal-brown)]/40 hover:bg-[var(--color-strategy-surface)]"
+              className="relative flex h-[100px] flex-col justify-between overflow-hidden rounded-xl border border-zinc-100 bg-white p-3.5 shadow-sm transition-all duration-300 hover:shadow-md"
             >
-              <span className="text-sm font-semibold text-zinc-700">{stock.name}</span>
-            </button>
+              <div
+                className={`absolute top-0 right-0 h-10 w-10 opacity-[0.05] ${
+                  idx === 0 ? 'text-red-500' : idx === 1 ? 'text-blue-500' : 'text-orange-500'
+                }`}
+              >
+                <TrendingUp size={40} style={{ transform: 'translate(8px, -8px)' }} />
+              </div>
+              <div>
+                <div className="mb-2 flex items-center justify-between">
+                  <span
+                    className={`inline-flex items-center justify-center rounded-md ${
+                      idx === 0
+                        ? 'bg-orange-100 text-orange-600'
+                        : idx === 1
+                          ? 'bg-zinc-100 text-zinc-600'
+                          : 'bg-amber-50 text-amber-700'
+                    } px-1.5 py-0.5 text-[9px] font-bold`}
+                  >
+                    {idx + 1}위
+                  </span>
+                  <span
+                    className={`text-[10px] font-bold ${stock.profit >= 0 ? PROFIT_RED : LOSS_BLUE}`}
+                  >
+                    {stock.profit >= 0 ? '+' : ''}
+                    {formatPercent(stock.returnRate)}
+                  </span>
+                </div>
+                <div className="truncate text-[12px] font-bold text-zinc-900">{stock.name}</div>
+              </div>
+              <div
+                className={`text-[11px] font-bold ${stock.profit >= 0 ? PROFIT_RED : LOSS_BLUE}`}
+              >
+                {formatCurrency(stock.profit)}
+              </div>
+            </div>
           ))}
         </div>
       </div>
@@ -214,7 +467,7 @@ export function BacktestOverview({
       <BacktestStockInsightModal
         stock={selectedStock}
         backtestId={backtestId}
-        strategyLabel={strategyLabel}
+        strategyLabel={selectedStock ? strategyLabel : null}
         onClose={() => setSelectedStock(null)}
       />
     </div>

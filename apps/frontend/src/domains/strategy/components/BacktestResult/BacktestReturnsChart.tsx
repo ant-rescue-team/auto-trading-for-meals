@@ -3,8 +3,6 @@ import { Loader2, TrendingUp } from 'lucide-react';
 import {
   ComposedChart,
   Line,
-  Bar,
-  Cell,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -86,25 +84,15 @@ export function BacktestReturnsChart({ loading, error, data }: BacktestReturnsCh
             wrapperStyle={{ fontSize: '11px', paddingBottom: '10px' }}
           />
 
-          <Bar yAxisId="left" dataKey="periodRt" name="전달 대비 수익" radius={[2, 2, 0, 0]}>
-            {data.returns.map((entry, index) => (
-              <Cell
-                key={`cell-${index}`}
-                fill={entry.periodRt >= 0 ? '#fca5a5' : '#94a3b8'}
-                opacity={0.8}
-              />
-            ))}
-          </Bar>
-
           <Line
             yAxisId="left"
             type="monotone"
             dataKey="rt"
-            name="시작 대비 수익"
+            name="수익률"
             stroke="#f43f5e"
-            strokeWidth={2}
+            strokeWidth={2.5}
             dot={false}
-            activeDot={{ r: 4, strokeWidth: 0 }}
+            activeDot={{ r: 4, strokeWidth: 0, fill: '#f43f5e' }}
           />
           <Line
             yAxisId="left"
@@ -112,7 +100,8 @@ export function BacktestReturnsChart({ loading, error, data }: BacktestReturnsCh
             dataKey="kospi"
             name="KOSPI"
             stroke="#3b82f6"
-            strokeWidth={1}
+            strokeWidth={1.5}
+            strokeDasharray="4 4"
             dot={false}
           />
           <Line
@@ -121,7 +110,8 @@ export function BacktestReturnsChart({ loading, error, data }: BacktestReturnsCh
             dataKey="kosdaq"
             name="KOSDAQ"
             stroke="#f59e0b"
-            strokeWidth={1}
+            strokeWidth={1.5}
+            strokeDasharray="4 4"
             dot={false}
           />
         </ComposedChart>
