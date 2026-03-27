@@ -6,12 +6,14 @@ import { getAccessToken } from '@/lib/authToken';
 
 const TERMINAL_STATUSES = new Set(['COMPLETED', 'SUCCESS', 'SUCCEEDED', 'PREPARED', 'FAILED', 'CANCELED', 'CANCELLED']);
 const SUCCESS_STATUSES = new Set(['COMPLETED', 'SUCCESS', 'SUCCEEDED', 'PREPARED']);
+type TerminalProgressListener = (payload: StrategyBacktestProgressResult) => void;
 
 class BacktestProgressNotificationManager {
   private eventSource: EventSource | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private latestStatusByBacktestId: Map<string, string> = new Map();
   private permissionRequested = false;
+  private terminalListeners: Set<TerminalProgressListener> = new Set();
 
   public ensureConnected() {
     if (typeof window === 'undefined') return;
@@ -29,6 +31,13 @@ class BacktestProgressNotificationManager {
       this.eventSource = null;
     }
     this.latestStatusByBacktestId.clear();
+  }
+
+  public subscribeTerminal(listener: TerminalProgressListener): () => void {
+    this.terminalListeners.add(listener);
+    return () => {
+      this.terminalListeners.delete(listener);
+    };
   }
 
   private connect() {
@@ -89,6 +98,13 @@ class BacktestProgressNotificationManager {
     }
 
     this.notify(payload, normalizedStatus);
+    this.terminalListeners.forEach((listener) => {
+      try {
+        listener(payload);
+      } catch {
+        // no-op
+      }
+    });
   }
 
   private notify(payload: StrategyBacktestProgressResult, normalizedStatus: string) {

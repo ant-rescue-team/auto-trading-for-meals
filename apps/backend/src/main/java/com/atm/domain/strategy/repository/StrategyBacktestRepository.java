@@ -2,6 +2,8 @@ package com.atm.domain.strategy.repository;
 
 import com.atm.domain.strategy.entity.StrategyBacktest;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.Optional;
 
@@ -20,4 +22,10 @@ public interface StrategyBacktestRepository extends JpaRepository<StrategyBackte
             String requestHash,
             Iterable<String> statuses
     );
+
+    @Query("select b.user.id from StrategyBacktest b where b.publicId = :publicId")
+    Optional<Long> findUserIdByPublicId(@Param("publicId") String publicId);
+
+    @Query("select b.strategyDraft.name from StrategyBacktest b where b.publicId = :publicId")
+    Optional<String> findStrategyNameByPublicId(@Param("publicId") String publicId);
 }

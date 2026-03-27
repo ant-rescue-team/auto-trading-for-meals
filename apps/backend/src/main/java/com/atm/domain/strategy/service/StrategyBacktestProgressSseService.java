@@ -3,6 +3,7 @@ package com.atm.domain.strategy.service;
 import com.atm.domain.strategy.dto.response.StrategyBacktestProgressResponse;
 import com.atm.domain.strategy.entity.StrategyBacktest;
 import com.atm.domain.strategy.repository.StrategyBacktestRepository;
+import com.atm.domain.user.service.UserNotificationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -23,6 +24,7 @@ public class StrategyBacktestProgressSseService {
     private static final Set<String> TERMINAL_STATUSES = Set.of("COMPLETED", "FAILED", "CANCELED", "CANCELLED");
 
     private final StrategyBacktestRepository strategyBacktestRepository;
+    private final UserNotificationService userNotificationService;
     private final Map<String, Map<String, SseEmitter>> emittersByBacktest = new ConcurrentHashMap<>();
     private final Map<Long, Map<String, SseEmitter>> emittersByUser = new ConcurrentHashMap<>();
     private final Map<String, StrategyBacktestProgressResponse> latestByBacktest = new ConcurrentHashMap<>();
@@ -104,14 +106,15 @@ public class StrategyBacktestProgressSseService {
             return;
         }
 
+        String backtestPublicId = backtest.getPublicId();
         String normalizedStatus = normalizeStatus(status);
-        Long userId = backtest.getUser() != null ? backtest.getUser().getId() : null;
+        Long userId = resolveUserIdSafe(backtestPublicId, backtest);
         int normalizedTotal = Math.max(totalTradingDays, 0);
         int normalizedProcessed = Math.max(Math.min(processedTradingDays, normalizedTotal), 0);
         int percent = calculatePercent(normalizedStatus, normalizedProcessed, normalizedTotal);
 
         StrategyBacktestProgressResponse payload = StrategyBacktestProgressResponse.builder()
-                .backtestId(backtest.getPublicId())
+                .backtestId(backtestPublicId)
                 .status(normalizedStatus)
                 .message(message)
                 .startDate(backtest.getStartDate() != null ? backtest.getStartDate().toString() : null)
@@ -123,7 +126,52 @@ public class StrategyBacktestProgressSseService {
                 .updatedAt(OffsetDateTime.now().toString())
                 .build();
 
+        if (TERMINAL_STATUSES.contains(normalizedStatus)) {
+            String strategyName = resolveStrategyNameSafe(backtestPublicId, backtest);
+            try {
+                userNotificationService.createBacktestTerminalNotification(
+                        userId,
+                        backtestPublicId,
+                        strategyName,
+                        normalizedStatus,
+                        message
+                );
+            } catch (Exception exception) {
+                log.warn("[UserNotification] failed to persist terminal notification backtestId={} status={} reason={}",
+                        backtestPublicId,
+                        normalizedStatus,
+                        exception.getMessage());
+            }
+        }
         broadcast(payload, userId);
+    }
+
+    private Long resolveUserIdSafe(String backtestPublicId, StrategyBacktest backtest) {
+        try {
+            if (backtest != null && backtest.getUser() != null && backtest.getUser().getId() != null) {
+                return backtest.getUser().getId();
+            }
+        } catch (Exception exception) {
+            log.debug("[StrategyBacktestProgressSse] failed to resolve user from entity backtestId={} reason={}",
+                    backtestPublicId,
+                    exception.getMessage());
+        }
+
+        return strategyBacktestRepository.findUserIdByPublicId(backtestPublicId).orElse(null);
+    }
+
+    private String resolveStrategyNameSafe(String backtestPublicId, StrategyBacktest backtest) {
+        try {
+            if (backtest != null && backtest.getStrategyDraft() != null) {
+                return backtest.getStrategyDraft().getName();
+            }
+        } catch (Exception exception) {
+            log.debug("[StrategyBacktestProgressSse] failed to resolve strategy from entity backtestId={} reason={}",
+                    backtestPublicId,
+                    exception.getMessage());
+        }
+
+        return strategyBacktestRepository.findStrategyNameByPublicId(backtestPublicId).orElse(null);
     }
 
     private void broadcast(StrategyBacktestProgressResponse payload, Long userId) {

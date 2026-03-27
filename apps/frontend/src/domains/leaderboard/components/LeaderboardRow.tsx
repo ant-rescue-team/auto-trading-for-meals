@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { LeaderboardUser } from '../types/leaderboard';
-import { Trophy, Medal, ArrowUp, ArrowDown, Minus } from 'lucide-react';
+import { ArrowUp, ArrowDown, Minus } from 'lucide-react';
 
 interface LeaderboardRowProps {
   user: LeaderboardUser;
@@ -17,19 +17,7 @@ export default function LeaderboardRow({ user, isCurrentUser }: LeaderboardRowPr
     2: 'text-gray-400',
     3: 'text-amber-600',
   };
-
-  const getRankIcon = (rank: number) => {
-    switch (rank) {
-      case 1:
-        return <Trophy className={`h-6 w-6 ${rankColors[1]}`} />;
-      case 2:
-        return <Medal className={`h-6 w-6 ${rankColors[2]}`} />;
-      case 3:
-        return <Medal className={`h-6 w-6 ${rankColors[3]}`} />;
-      default:
-        return <span className="text-lg font-semibold text-gray-500">{rank}</span>;
-    }
-  };
+  const rankClassName = isTop3 ? rankColors[user.rank] : 'text-gray-500';
 
   const renderRankChange = (change: number) => {
     if (change > 0) {
@@ -66,7 +54,7 @@ export default function LeaderboardRow({ user, isCurrentUser }: LeaderboardRowPr
       } `}
     >
       <div className="flex flex-col items-center justify-center">
-        {getRankIcon(user.rank)}
+        <span className={`text-lg font-semibold ${rankClassName}`}>{user.rank}</span>
         {renderRankChange(user.rankChange)}
       </div>
 

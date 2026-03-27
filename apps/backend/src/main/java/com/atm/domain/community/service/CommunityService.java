@@ -18,6 +18,7 @@ import com.atm.domain.portfolio.entity.PortfolioAccount;
 import com.atm.domain.portfolio.repository.PortfolioAccountRepository;
 import com.atm.domain.user.entity.User;
 import com.atm.domain.user.repository.UserRepository;
+import com.atm.domain.user.service.UserNotificationService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Slice;
@@ -38,6 +39,7 @@ public class CommunityService {
     private final PostLikeRepository postLikeRepository;
     private final UserRepository userRepository;
     private final PortfolioAccountRepository portfolioAccountRepository;
+    private final UserNotificationService userNotificationService;
 
     // ────── 게시글 목록 (N+1 해결: @Formula 활용) ──────
 
@@ -190,6 +192,14 @@ public class CommunityService {
                 .build();
 
         Comment savedComment = commentRepository.save(comment);
+        userNotificationService.createCommunityPostCommentNotification(
+                post.getUser().getId(),
+                post.getId(),
+                savedComment.getId(),
+                user.getId(),
+                user.getNickname(),
+                post.getTitle()
+        );
         return CommentResponse.from(savedComment, userId);
     }
 

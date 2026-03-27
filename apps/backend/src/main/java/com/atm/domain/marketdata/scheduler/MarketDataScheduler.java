@@ -3,6 +3,7 @@ package com.atm.domain.marketdata.scheduler;
 import com.atm.domain.marketdata.service.MarketDataFetchService;
 import com.atm.domain.marketdata.service.MarketDataFundamentalSyncService;
 import com.atm.domain.symbol.service.SymbolUniverseSyncService;
+import com.atm.domain.trading.service.LiveTradingOpeningPlanService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -23,6 +24,7 @@ public class MarketDataScheduler {
     private final MarketDataFetchService marketDataFetchService;
     private final MarketDataFundamentalSyncService marketDataFundamentalSyncService;
     private final SymbolUniverseSyncService symbolUniverseSyncService;
+    private final LiveTradingOpeningPlanService liveTradingOpeningPlanService;
     @Value("${app.market-data.scheduler.start-symbol-id}")
     private long startSymbolId;
     @Value("${app.market-data.scheduler.daily-aggregate-trading-days}")
@@ -64,6 +66,30 @@ public class MarketDataScheduler {
                     previousTradingDay, e.getMessage(), e);
         }
         log.info("[MarketDataScheduler] done. previousTradingDay={}", previousTradingDay);
+    }
+
+    @Scheduled(cron = "0 40 15 * * MON-FRI", zone = "Asia/Seoul")
+    public void schedulePostCloseMinuteRefreshAndTomorrowRebalance() {
+        LocalDate todayTradingDay = LocalDate.now(KST);
+        try {
+            log.info("[MarketDataScheduler] post-close minute refresh start. tradingDay={} startSymbolId={}",
+                    todayTradingDay, startSymbolId);
+            marketDataFetchService.fetchMinuteAllByDate(startSymbolId, todayTradingDay);
+            log.info("[MarketDataScheduler] post-close minute refresh done. tradingDay={}", todayTradingDay);
+        } catch (Exception e) {
+            log.error("[MarketDataScheduler] post-close minute refresh failed. tradingDay={} message={}",
+                    todayTradingDay, e.getMessage(), e);
+            return;
+        }
+
+        try {
+            int refreshedSessions = liveTradingOpeningPlanService.refreshPlansForTomorrowRebalance(todayTradingDay);
+            log.info("[MarketDataScheduler] tomorrow rebalance plan refresh done. tradingDay={} refreshedSessions={}",
+                    todayTradingDay, refreshedSessions);
+        } catch (Exception e) {
+            log.error("[MarketDataScheduler] tomorrow rebalance plan refresh failed. tradingDay={} message={}",
+                    todayTradingDay, e.getMessage(), e);
+        }
     }
 
     private LocalDate resolvePreviousTradingDay(LocalDate baseDate) {

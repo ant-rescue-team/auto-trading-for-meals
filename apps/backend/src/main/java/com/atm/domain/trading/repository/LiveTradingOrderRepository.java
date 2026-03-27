@@ -49,6 +49,22 @@ public interface LiveTradingOrderRepository extends JpaRepository<LiveTradingOrd
             List<String> statuses
     );
 
+    List<LiveTradingOrder> findBySessionIdAndDispatchModeAndOrderTypeInAndScheduledAtGreaterThanEqualAndScheduledAtLessThan(
+            Long sessionId,
+            String dispatchMode,
+            List<String> orderTypes,
+            OffsetDateTime scheduledAtFrom,
+            OffsetDateTime scheduledAtTo
+    );
+
+    boolean existsBySessionIdAndOrderTypeAndStatusInAndScheduledAtGreaterThanEqualAndScheduledAtLessThan(
+            Long sessionId,
+            String orderType,
+            List<String> statuses,
+            OffsetDateTime scheduledAtFrom,
+            OffsetDateTime scheduledAtTo
+    );
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             select o

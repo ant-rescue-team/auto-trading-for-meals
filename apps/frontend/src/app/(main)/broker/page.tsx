@@ -1151,10 +1151,12 @@ function PositionsPanel({
   positions,
   isLoading,
   errorMessage,
+  onMoveToMarketData,
 }: {
   positions: PositionRow[];
   isLoading: boolean;
   errorMessage: string | null;
+  onMoveToMarketData: (position: PositionRow) => Promise<void>;
 }) {
   const totalValue = positions.reduce(
     (sum, position) => sum + position.currentPrice * position.qty,
@@ -1234,7 +1236,16 @@ function PositionsPanel({
                   className="border-b border-zinc-50 transition hover:bg-zinc-50/50"
                 >
                   <td className="px-4 py-2.5">
-                    <div className="font-semibold text-zinc-800">{pos.name}</div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void onMoveToMarketData(pos);
+                      }}
+                      className="cursor-pointer font-semibold text-zinc-800 underline-offset-2 transition hover:text-[var(--color-oatmeal-brown)] hover:underline"
+                      title="시장데이터로 이동"
+                    >
+                      {pos.name}
+                    </button>
                     <div className="text-[10px] text-zinc-400">
                       {pos.symbol}
                       {pos.sector ? ` · ${pos.sector}` : ''}
@@ -2247,6 +2258,19 @@ export default function BrokerPage() {
     router.push(`/market-data?${params.toString()}`);
   };
 
+  const handleMovePositionToMarketData = async (position: PositionRow) => {
+    const params = new URLSearchParams();
+    params.set('symbol', position.symbol);
+    params.set('name', position.name);
+
+    const symbolId = await resolveSymbolId(position.symbol);
+    if (symbolId && symbolId > 0) {
+      params.set('symbol_id', String(symbolId));
+    }
+
+    router.push(`/market-data?${params.toString()}`);
+  };
+
   const positionRows: PositionRow[] = toPositionRowsFromHoldings(holdings);
   const selectedStrategyName =
     strategies.find((strategy) => strategy.id === selectedStrategy)?.name ?? null;
@@ -2477,6 +2501,7 @@ export default function BrokerPage() {
             positions={positionRows}
             isLoading={isCurrentModeConnected && holdingsLoading}
             errorMessage={isCurrentModeConnected ? holdingsError : null}
+            onMoveToMarketData={handleMovePositionToMarketData}
           />
 
           {/* ⑧ 주문/체결 패널 */}

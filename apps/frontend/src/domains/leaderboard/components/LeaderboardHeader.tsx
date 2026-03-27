@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { LeaderboardStats } from '../types/leaderboard';
-import { Trophy, Users, ShieldCheck, TrendingUp } from 'lucide-react';
+import { Trophy, Users, TrendingUp } from 'lucide-react';
 
 interface LeaderboardHeaderProps {
   stats: LeaderboardStats;
@@ -10,7 +10,6 @@ interface LeaderboardHeaderProps {
 }
 
 export default function LeaderboardHeader({ stats, tradingModeLabel }: LeaderboardHeaderProps) {
-  const disclosureRateText = Number(stats.disclosureRate ?? 0).toFixed(1);
   const asOfDateText = stats.asOfDate ? `${stats.asOfDate} 기준` : '최근 집계 기준';
 
   return (
@@ -40,12 +39,6 @@ export default function LeaderboardHeader({ stats, tradingModeLabel }: Leaderboa
               <Users className="h-4 w-4 text-zinc-500" />
               <span>
                 {tradingModeLabel} 참여자 <span className="text-zinc-900">{stats.participantsCount.toLocaleString()}</span>명
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5 rounded-full bg-emerald-50/80 px-3 py-1.5 text-[13px] font-semibold text-emerald-700 backdrop-blur-sm border border-emerald-100">
-              <ShieldCheck className="h-4 w-4" />
-              <span>
-                수익 공개율 <span className="text-emerald-800">{disclosureRateText}%</span>
               </span>
             </div>
             <div className="flex items-center gap-1.5 rounded-full bg-blue-50/80 px-3 py-1.5 text-[13px] font-semibold text-blue-700 backdrop-blur-sm border border-blue-100">

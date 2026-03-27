@@ -16,6 +16,7 @@ import com.atm.domain.strategy.repository.StrategyBacktestEventRepository;
 import com.atm.domain.strategy.repository.StrategyBacktestReturnRepository;
 import com.atm.domain.strategy.repository.StrategyBacktestStockRepository;
 import com.atm.domain.symbol.entity.Symbol;
+import com.atm.domain.user.service.UserNotificationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -61,6 +62,7 @@ public class StrategyBacktestSimulationService {
     private final StrategyBacktestStockRepository strategyBacktestStockRepository;
     private final StrategyBacktestReturnRepository strategyBacktestReturnRepository;
     private final StrategyBacktestProgressSseService strategyBacktestProgressSseService;
+    private final UserNotificationService userNotificationService;
 
     public void simulateOneYear(StrategyBacktest backtest) {
         long simulationStartNs = System.nanoTime();
@@ -381,6 +383,7 @@ public class StrategyBacktestSimulationService {
                 finalAsset,
                 OffsetDateTime.now()
         );
+        persistCompletedNotification(backtest, draft);
         publishCompletedProgressAfterCommit(backtest, lastTradingDate, totalTradingDays);
         long totalElapsedMs = elapsedMs(simulationStartNs);
 
@@ -1192,6 +1195,31 @@ public class StrategyBacktestSimulationService {
 
     private String round(double value) {
         return String.format(Locale.US, "%.4f", value);
+    }
+
+    private void persistCompletedNotification(StrategyBacktest backtest, StrategyDraft draft) {
+        if (backtest == null || backtest.getPublicId() == null) {
+            return;
+        }
+
+        try {
+            Long userId = null;
+            if (backtest.getUser() != null) {
+                userId = backtest.getUser().getId();
+            }
+            String strategyName = draft != null ? draft.getName() : null;
+            userNotificationService.createBacktestTerminalNotification(
+                    userId,
+                    backtest.getPublicId(),
+                    strategyName,
+                    "COMPLETED",
+                    "백테스트가 완료되었습니다!"
+            );
+        } catch (Exception exception) {
+            log.warn("[UserNotification] failed to persist completion notification in simulation backtestId={} reason={}",
+                    backtest.getPublicId(),
+                    exception.getMessage());
+        }
     }
 
     private void publishCompletedProgressAfterCommit(

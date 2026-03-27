@@ -19,6 +19,7 @@ import TopPodium from './TopPodium';
 interface LeaderboardTableProps {
   currentUserId?: string;
   onTradingModeChange?: (mode: LeaderboardTradingMode) => void;
+  onParticipantsCountChange?: (count: number) => void;
 }
 
 const toApiPeriodType = (tab: '주간' | '월간' | '누적'): LeaderboardPeriodType => {
@@ -44,6 +45,7 @@ const toApiSortBy = (sortOption: '수익률' | '승률' | 'MDD'): LeaderboardSor
 export default function LeaderboardTable({
   currentUserId,
   onTradingModeChange,
+  onParticipantsCountChange,
 }: LeaderboardTableProps) {
   const [users, setUsers] = useState<LeaderboardUser[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -134,6 +136,7 @@ export default function LeaderboardTable({
           rank: item.currentRank ?? 0,
         }));
         setUsers(mapped);
+        onParticipantsCountChange?.(Number(page.totalElements ?? mapped.length));
       } catch (error) {
         if (cancelled) {
           return;
@@ -141,6 +144,7 @@ export default function LeaderboardTable({
         console.error('[Leaderboard] 랭킹 조회 실패:', error);
         setUsers([]);
         setFetchError('리더보드 데이터를 불러오지 못했습니다.');
+        onParticipantsCountChange?.(0);
       } finally {
         if (!cancelled) {
           setIsLoading(false);
@@ -153,7 +157,7 @@ export default function LeaderboardTable({
     return () => {
       cancelled = true;
     };
-  }, [activePeriodTab, sortOption, activeTradingMode, refreshNonce]);
+  }, [activePeriodTab, sortOption, activeTradingMode, refreshNonce, onParticipantsCountChange]);
 
   // Filter and Sort Logic
   const processedUsers = useMemo(() => {

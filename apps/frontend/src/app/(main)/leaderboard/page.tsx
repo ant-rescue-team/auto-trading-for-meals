@@ -21,6 +21,12 @@ export default function LeaderboardPage() {
   const currentUserId = authUser?.id != null ? String(authUser.id) : undefined;
   const [activeTradingMode, setActiveTradingMode] = useState<LeaderboardTradingMode>('PAPER');
   const [stats, setStats] = useState<LeaderboardStats>(DEFAULT_STATS);
+  const [participantsCount, setParticipantsCount] = useState(0);
+
+  const handleTradingModeChange = (mode: LeaderboardTradingMode) => {
+    setActiveTradingMode(mode);
+    setParticipantsCount(0);
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -53,8 +59,15 @@ export default function LeaderboardPage() {
 
   return (
     <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 p-8">
-      <LeaderboardHeader stats={stats} tradingModeLabel={tradingModeLabel} />
-      <LeaderboardTable currentUserId={currentUserId} onTradingModeChange={setActiveTradingMode} />
+      <LeaderboardHeader
+        stats={{ ...stats, participantsCount }}
+        tradingModeLabel={tradingModeLabel}
+      />
+      <LeaderboardTable
+        currentUserId={currentUserId}
+        onTradingModeChange={handleTradingModeChange}
+        onParticipantsCountChange={setParticipantsCount}
+      />
     </div>
   );
 }

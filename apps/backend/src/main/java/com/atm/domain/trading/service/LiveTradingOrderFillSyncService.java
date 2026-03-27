@@ -7,6 +7,7 @@ import com.atm.domain.trading.entity.LiveTradingExecution;
 import com.atm.domain.trading.entity.LiveTradingOrder;
 import com.atm.domain.trading.repository.LiveTradingExecutionRepository;
 import com.atm.domain.trading.repository.LiveTradingOrderRepository;
+import com.atm.domain.user.service.UserNotificationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.PageRequest;
@@ -14,10 +15,14 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -30,14 +35,25 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class LiveTradingOrderFillSyncService {
 
+    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final int SYNC_BATCH_SIZE = 100;
     private static final int LOOKBACK_DAYS = 3;
+    private static final List<String> BATCH_OPEN_BUY_ORDER_TYPES = List.of(
+            LiveTradingOrder.TYPE_OPENING_BUY,
+            LiveTradingOrder.TYPE_REBALANCE_BUY
+    );
+    private static final Set<String> TERMINAL_ORDER_STATUSES = Set.of(
+            LiveTradingOrder.STATUS_FILLED,
+            LiveTradingOrder.STATUS_FAILED,
+            LiveTradingOrder.STATUS_CANCELED
+    );
 
     private final LiveTradingOrderRepository orderRepository;
     private final LiveTradingExecutionRepository executionRepository;
     private final LiveTradingOrderQueueService orderQueueService;
     private final BrokerService brokerService;
     private final TradingAuditLogService tradingAuditLogService;
+    private final UserNotificationService userNotificationService;
 
     @Scheduled(fixedDelayString = "${trading.order-fill-sync.delay-ms:3000}")
     public void syncFilledOrders() {
@@ -109,6 +125,7 @@ public class LiveTradingOrderFillSyncService {
                 ));
 
         List<Long> filledOrderIds = new ArrayList<>();
+        Set<String> notifiedCompletionKeys = new HashSet<>();
 
         for (LiveTradingOrder order : orders) {
             String orderNo = order.getBrokerOrderNo();
@@ -159,6 +176,7 @@ public class LiveTradingOrderFillSyncService {
                 orderQueueService.markFilled(order.getId());
                 filledOrderIds.add(order.getId());
                 recordAuditForFilledOrder(order, trade);
+                notifyBatchOpenBuyCompletionIfNeeded(order, notifiedCompletionKeys);
             }
         }
 
@@ -166,6 +184,74 @@ public class LiveTradingOrderFillSyncService {
             log.info("[OrderFillSync] filled sync complete - userId={}, mode={}, count={}",
                     key.userId(), key.tradingMode(), filledOrderIds.size());
         }
+    }
+
+    private void notifyBatchOpenBuyCompletionIfNeeded(
+            LiveTradingOrder order,
+            Set<String> notifiedCompletionKeys
+    ) {
+        if (order == null || order.getSessionId() == null || order.getScheduledAt() == null) {
+            return;
+        }
+        if (!LiveTradingOrder.DISPATCH_BATCH_OPEN.equalsIgnoreCase(order.getDispatchMode())) {
+            return;
+        }
+        if (!BATCH_OPEN_BUY_ORDER_TYPES.contains(order.getOrderType())) {
+            return;
+        }
+
+        LocalDate tradingDate = order.getScheduledAt().atZoneSameInstant(KST).toLocalDate();
+        String completionKey = "%d:%s".formatted(order.getSessionId(), tradingDate);
+        if (!notifiedCompletionKeys.add(completionKey)) {
+            return;
+        }
+
+        OffsetDateTime dayStart = tradingDate.atStartOfDay(KST).toOffsetDateTime();
+        OffsetDateTime nextDayStart = tradingDate.plusDays(1).atStartOfDay(KST).toOffsetDateTime();
+
+        List<LiveTradingOrder> todaysBatchOpenBuyOrders = orderRepository
+                .findBySessionIdAndDispatchModeAndOrderTypeInAndScheduledAtGreaterThanEqualAndScheduledAtLessThan(
+                        order.getSessionId(),
+                        LiveTradingOrder.DISPATCH_BATCH_OPEN,
+                        BATCH_OPEN_BUY_ORDER_TYPES,
+                        dayStart,
+                        nextDayStart
+                );
+
+        if (todaysBatchOpenBuyOrders.isEmpty()) {
+            return;
+        }
+
+        boolean allTerminal = todaysBatchOpenBuyOrders.stream()
+                .allMatch(item -> TERMINAL_ORDER_STATUSES.contains(item.getStatus()));
+        if (!allTerminal) {
+            return;
+        }
+
+        int totalOrderCount = todaysBatchOpenBuyOrders.size();
+        int filledOrderCount = (int) todaysBatchOpenBuyOrders.stream()
+                .filter(item -> LiveTradingOrder.STATUS_FILLED.equals(item.getStatus()))
+                .count();
+        int failedOrderCount = (int) todaysBatchOpenBuyOrders.stream()
+                .filter(item -> LiveTradingOrder.STATUS_FAILED.equals(item.getStatus())
+                        || LiveTradingOrder.STATUS_CANCELED.equals(item.getStatus()))
+                .count();
+        long filledQuantity = todaysBatchOpenBuyOrders.stream()
+                .filter(item -> LiveTradingOrder.STATUS_FILLED.equals(item.getStatus()))
+                .mapToLong(item -> item.getQuantity() != null ? item.getQuantity() : 0L)
+                .sum();
+
+        userNotificationService.createBatchOpenBuySummaryNotification(
+                order.getUserId(),
+                order.getSessionId(),
+                order.getStrategyId(),
+                order.getTradingMode(),
+                tradingDate,
+                totalOrderCount,
+                filledOrderCount,
+                failedOrderCount,
+                filledQuantity
+        );
     }
 
     private void recordAuditForFilledOrder(LiveTradingOrder order, BrokerTradeResponse trade) {

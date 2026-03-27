@@ -26,5 +26,7 @@ public interface LiveTradingSessionRepository extends JpaRepository<LiveTradingS
     /** 유저의 모든 활성 세션 조회 (대시보드 상태 복원용) */
     List<LiveTradingSession> findByUserIdAndStatusIn(Long userId, List<String> statuses);
 
+    List<LiveTradingSession> findByStatusIn(List<String> statuses);
+
     boolean existsByUserIdAndStrategyId(Long userId, Long strategyId);
 }
