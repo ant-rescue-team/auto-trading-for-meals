@@ -6,6 +6,7 @@ import { getAccessToken } from '@/lib/authToken';
 
 const TERMINAL_STATUSES = new Set(['COMPLETED', 'SUCCESS', 'SUCCEEDED', 'PREPARED', 'FAILED', 'CANCELED', 'CANCELLED']);
 const SUCCESS_STATUSES = new Set(['COMPLETED', 'SUCCESS', 'SUCCEEDED', 'PREPARED']);
+const CANCELED_STATUSES = new Set(['CANCELED', 'CANCELLED']);
 type TerminalProgressListener = (payload: StrategyBacktestProgressResult) => void;
 
 class BacktestProgressNotificationManager {
@@ -111,7 +112,11 @@ class BacktestProgressNotificationManager {
     if (typeof window === 'undefined') return;
     if (typeof Notification === 'undefined') return;
 
-    const title = SUCCESS_STATUSES.has(normalizedStatus) ? '백테스트 완료' : '백테스트 실패';
+    const title = CANCELED_STATUSES.has(normalizedStatus)
+      ? '백테스트 취소'
+      : SUCCESS_STATUSES.has(normalizedStatus)
+        ? '백테스트 완료'
+        : '백테스트 실패';
     const body = payload.message?.trim() || `백테스트 ID: ${payload.backtestId}`;
 
     if (Notification.permission === 'granted') {

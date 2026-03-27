@@ -11,7 +11,7 @@ import { StrategyBacktestProgressModal } from '@/domains/strategy/components/Str
 import { StrategyBacktestResultModal } from '@/domains/strategy/components/StrategyBacktestResultModal';
 import { StrategyOnboardingTutorialModal } from '@/domains/strategy/components/StrategyOnboardingTutorialModal';
 import { StrategyTutorialPromptModal } from '@/domains/strategy/components/StrategyTutorialPromptModal';
-import { requestStrategyBacktest } from '@/domains/strategy/api/strategyBacktestApi';
+import { cancelStrategyBacktest, requestStrategyBacktest } from '@/domains/strategy/api/strategyBacktestApi';
 import { fetchStrategyBuyPriorityCatalog } from '@/domains/strategy/api/strategyBuyPriorityApi';
 import { fetchStrategyFilterCatalog } from '@/domains/strategy/api/strategyFilterTemplateApi';
 import { getActiveSessions, TradingSession } from '@/domains/trading/api/tradingApi';
@@ -547,6 +547,7 @@ function StrategyBuilderPageContent() {
   const [activeItem, setActiveItem] = useState<Section | null>('universe');
   const [isBatchBacktestOpen, setIsBatchBacktestOpen] = useState(false);
   const [isBatchBacktestSubmitting, setIsBatchBacktestSubmitting] = useState(false);
+  const [isBacktestCanceling, setIsBacktestCanceling] = useState(false);
   const [progressBacktestId, setProgressBacktestId] = useState<string | null>(null);
   const [progressStrategyLabel, setProgressStrategyLabel] = useState<string | null>(null);
   const [progressBacktestTiming, setProgressBacktestTiming] = useState<StrategyBacktestTiming | null>(
@@ -1468,6 +1469,25 @@ function StrategyBuilderPageContent() {
     }
   };
 
+  const cancelProgressBacktest = useCallback(async () => {
+    if (!progressBacktestId || isBacktestCanceling) {
+      return;
+    }
+
+    try {
+      setIsBacktestCanceling(true);
+      await cancelStrategyBacktest(progressBacktestId);
+      setLastBatchRunSummary('백테스트 중단 요청을 전송했습니다. 잠시 후 취소 상태가 반영됩니다.');
+    } catch (error) {
+      const message = axios.isAxiosError(error)
+        ? error.response?.data?.error?.message || '백테스트 중단 요청에 실패했습니다.'
+        : '백테스트 중단 요청에 실패했습니다.';
+      setLastBatchRunSummary(message);
+    } finally {
+      setIsBacktestCanceling(false);
+    }
+  }, [progressBacktestId, isBacktestCanceling]);
+
   const openBatchBacktestWithAutoSave = useCallback(async () => {
     if (isWorkspaceLoading || isWorkspacePersisting || isBatchBacktestSubmitting) {
       return;
@@ -1939,13 +1959,19 @@ function StrategyBuilderPageContent() {
         isOpen={Boolean(progressBacktestId)}
         backtestId={progressBacktestId}
         strategyLabel={progressStrategyLabel}
+        isCanceling={isBacktestCanceling}
         onClose={() => {
+          setIsBacktestCanceling(false);
           setProgressBacktestId(null);
           setProgressStrategyLabel(null);
           setProgressBacktestTiming(null);
           setProgressBacktestParams(null);
         }}
+        onCancel={() => {
+          void cancelProgressBacktest();
+        }}
         onCompleted={() => {
+          setIsBacktestCanceling(false);
           setProgressBacktestId((prev) => {
             if (prev) {
               setResultBacktestId(prev);
@@ -1966,6 +1992,7 @@ function StrategyBuilderPageContent() {
           });
         }}
         onFailed={(message) => {
+          setIsBacktestCanceling(false);
           setLastBatchRunSummary(message);
           setProgressBacktestId(null);
           setProgressStrategyLabel(null);

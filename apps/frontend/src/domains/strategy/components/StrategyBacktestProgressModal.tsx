@@ -13,7 +13,9 @@ type StrategyBacktestProgressModalProps = {
   isOpen: boolean;
   backtestId: string | null;
   strategyLabel?: string | null;
+  isCanceling: boolean;
   onClose: () => void;
+  onCancel: () => void;
   onCompleted: () => void;
   onFailed: (message: string) => void;
 };
@@ -22,7 +24,9 @@ export function StrategyBacktestProgressModal({
   isOpen,
   backtestId,
   strategyLabel,
+  isCanceling,
   onClose,
+  onCancel,
   onCompleted,
   onFailed,
 }: StrategyBacktestProgressModalProps) {
@@ -120,6 +124,17 @@ export function StrategyBacktestProgressModal({
                 <span>
                   기준일 {currentDate} · 거래일 {processed}/{total}
                 </span>
+              </div>
+              <div className="mt-3 flex justify-end">
+                <button
+                  type="button"
+                  disabled={isCanceling}
+                  onClick={onCancel}
+                  className="inline-flex items-center gap-1 rounded-md border border-red-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {isCanceling && <Loader2 size={12} className="animate-spin" />}
+                  {isCanceling ? '중단 요청 중...' : '백테스트 중단'}
+                </button>
               </div>
             </div>
           </div>

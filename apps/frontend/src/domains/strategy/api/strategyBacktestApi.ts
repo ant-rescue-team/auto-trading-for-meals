@@ -106,6 +106,18 @@ export const requestStrategyBacktest = async (
   return response.data.data;
 };
 
+export const interruptStrategyBacktest = async (backtestId: string): Promise<void> => {
+  await apiClient.post<ApiResponse<null>>(
+    `/api/strategies/backtests/${encodeURIComponent(backtestId)}/cancel`,
+  );
+};
+
+export const cancelStrategyBacktest = async (backtestId: string): Promise<void> => {
+  await apiClient.post<ApiResponse<null>>(
+    `/api/strategies/backtests/${encodeURIComponent(backtestId)}/cancel`,
+  );
+};
+
 export const fetchStrategyBacktestOverview = async (
   backtestId: string,
 ): Promise<StrategyBacktestOverviewResult> => {

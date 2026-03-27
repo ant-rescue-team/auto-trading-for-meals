@@ -294,7 +294,8 @@ public class StrategyBacktestProgressSseService {
             case "RECEIVED", "QUEUED", "PENDING" -> "요청 접수";
             case "RUNNING" -> "백테스트 계산 중";
             case "COMPLETED" -> "백테스트완료!";
-            case "FAILED", "CANCELED", "CANCELLED" -> "백테스트 실패";
+            case "FAILED" -> "백테스트 실패";
+            case "CANCELED", "CANCELLED" -> "백테스트가 취소되었습니다.";
             default -> "진행 상태 확인 중";
         };
     }

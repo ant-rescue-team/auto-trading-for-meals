@@ -11,6 +11,8 @@ public interface StrategyBacktestRepository extends JpaRepository<StrategyBackte
 
     Optional<StrategyBacktest> findByPublicId(String publicId);
 
+    Optional<StrategyBacktest> findByPublicIdAndUserId(String publicId, Long userId);
+
     Optional<StrategyBacktest> findTopByUserIdAndStrategyDraftIdAndStatusOrderByRequestedAtDesc(
             Long userId,
             Long strategyDraftId,
@@ -20,6 +22,11 @@ public interface StrategyBacktestRepository extends JpaRepository<StrategyBackte
     Optional<StrategyBacktest> findTopByUserIdAndRequestHashAndStatusInOrderByRequestedAtDesc(
             Long userId,
             String requestHash,
+            Iterable<String> statuses
+    );
+
+    Optional<StrategyBacktest> findTopByUserIdAndStatusInOrderByRequestedAtDesc(
+            Long userId,
             Iterable<String> statuses
     );
 

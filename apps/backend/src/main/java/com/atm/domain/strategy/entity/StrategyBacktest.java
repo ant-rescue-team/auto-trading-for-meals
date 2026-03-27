@@ -10,6 +10,7 @@ import lombok.NoArgsConstructor;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.Locale;
 
 @Entity
 @Table(name = "strategy_backtests", indexes = {
@@ -181,5 +182,27 @@ public class StrategyBacktest extends BaseTimeEntity {
         this.profit = 0L;
         this.totalAsset = this.capital;
         this.finishedAt = finishedAt;
+    }
+
+    public void markCanceled(OffsetDateTime finishedAt) {
+        this.status = "CANCELED";
+        this.dailyAvgReturn = 0.0;
+        this.totalReturn = 0.0;
+        this.cagr = 0.0;
+        this.mdd = 0.0;
+        this.winRate = 0.0;
+        this.principal = this.capital;
+        this.profit = 0L;
+        this.totalAsset = this.capital;
+        this.finishedAt = finishedAt;
+    }
+
+    public boolean isTerminalStatus() {
+        String normalized = this.status == null ? "" : this.status.trim().toUpperCase(Locale.ROOT);
+        return "COMPLETED".equals(normalized)
+                || "FAILED".equals(normalized)
+                || "CANCELED".equals(normalized)
+                || "CANCELLED".equals(normalized)
+                || "PREPARED".equals(normalized);
     }
 }

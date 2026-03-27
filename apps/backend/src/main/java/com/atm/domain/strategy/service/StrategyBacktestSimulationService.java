@@ -65,8 +65,13 @@ public class StrategyBacktestSimulationService {
     private final UserNotificationService userNotificationService;
 
     public void simulateOneYear(StrategyBacktest backtest) {
+        simulateOneYear(backtest, () -> Thread.currentThread().isInterrupted());
+    }
+
+    public void simulateOneYear(StrategyBacktest backtest, BacktestInterruptChecker interruptChecker) {
         long simulationStartNs = System.nanoTime();
         StrategyDraft draft = backtest.getStrategyDraft();
+        throwIfInterrupted(backtest, null, interruptChecker);
         long tradingDateLoadStartNs = System.nanoTime();
         List<LocalDate> tradingDates = loadTradingDates(backtest.getStartDate(), backtest.getEndDate());
         long loadTradingDatesMs = elapsedMs(tradingDateLoadStartNs);
@@ -89,6 +94,7 @@ public class StrategyBacktestSimulationService {
                     draft.getId(), backtest.getPublicId(), backtest.getStartDate(), backtest.getEndDate());
             return;
         }
+        throwIfInterrupted(backtest, null, interruptChecker);
 
         long cleanupStartNs = System.nanoTime();
         strategyBacktestStockRepository.deleteByBacktest(backtest);
@@ -212,6 +218,7 @@ public class StrategyBacktestSimulationService {
 
         long loopStartNs = System.nanoTime();
         for (LocalDate date : tradingDates) {
+            throwIfInterrupted(backtest, date, interruptChecker);
             long exitStartNs = System.nanoTime();
             Set<Long> exitedIds = applyExitRules(
                     backtest,
@@ -332,6 +339,7 @@ public class StrategyBacktestSimulationService {
             }
         }
         long loopMs = elapsedMs(loopStartNs);
+        throwIfInterrupted(backtest, lastTradingDate, interruptChecker);
 
         long finalSnapshotStartNs = System.nanoTime();
         saveEventSnapshot(
@@ -1193,6 +1201,32 @@ public class StrategyBacktestSimulationService {
         return nanos / 1_000_000L;
     }
 
+    private void throwIfInterrupted(
+            StrategyBacktest backtest,
+            LocalDate currentDate,
+            BacktestInterruptChecker interruptChecker
+    ) {
+        boolean interrupted = Thread.currentThread().isInterrupted();
+        if (!interrupted && interruptChecker != null) {
+            try {
+                interrupted = interruptChecker.shouldInterrupt();
+            } catch (Exception exception) {
+                log.debug("[StrategyBacktest] interrupt checker failed backtestId={} reason={}",
+                        backtest.getPublicId(),
+                        exception.getMessage());
+            }
+        }
+
+        if (!interrupted) {
+            return;
+        }
+
+        String message = currentDate != null
+                ? "사용자 요청으로 백테스트가 취소되었습니다. (기준일: %s)".formatted(currentDate)
+                : "사용자 요청으로 백테스트가 취소되었습니다.";
+        throw new BacktestInterruptedException(message);
+    }
+
     private String round(double value) {
         return String.format(Locale.US, "%.4f", value);
     }
@@ -1283,5 +1317,10 @@ public class StrategyBacktestSimulationService {
             this.entryDate = entryDate;
             this.entryReferencePrice = entryReferencePrice;
         }
+    }
+
+    @FunctionalInterface
+    public interface BacktestInterruptChecker {
+        boolean shouldInterrupt();
     }
 }

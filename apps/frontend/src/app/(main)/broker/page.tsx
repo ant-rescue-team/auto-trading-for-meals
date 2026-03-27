@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { type ModeConnectionState, useBrokerStore } from '@/domains/broker/store/brokerStore';
 import InvestmentModeSelector from '@/domains/broker/components/InvestmentModeSelector';
 import PaperTradingForm from '@/domains/broker/components/PaperTradingForm';
@@ -1768,6 +1768,7 @@ export default function BrokerPage() {
   const [nextBalanceRefreshAt, setNextBalanceRefreshAt] = useState(0);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [symbolIdByCode, setSymbolIdByCode] = useState<Record<string, number>>({});
+  const didSyncSelectedStrategyFromActiveSessionRef = useRef(false);
 
   const currentConnection = investmentMode === 'paper' ? paperConnection : liveConnection;
   const isCurrentModeConnected = currentConnection.connectionStatus === 'connected';
@@ -1881,14 +1882,31 @@ export default function BrokerPage() {
   }, []);
 
   useEffect(() => {
+    didSyncSelectedStrategyFromActiveSessionRef.current = false;
+  }, [currentTradingMode]);
+
+  useEffect(() => {
     if (strategies.length === 0) {
       return;
     }
+
+    if (!didSyncSelectedStrategyFromActiveSessionRef.current && activeSession) {
+      const activeStrategyId = String(activeSession.strategyId);
+      const hasActiveStrategy = strategies.some((strategy) => strategy.id === activeStrategyId);
+      if (hasActiveStrategy) {
+        if (selectedStrategy !== activeStrategyId) {
+          setSelectedStrategy(activeStrategyId);
+        }
+        didSyncSelectedStrategyFromActiveSessionRef.current = true;
+        return;
+      }
+    }
+
     const exists = strategies.some((strategy) => strategy.id === selectedStrategy);
     if (!exists) {
       setSelectedStrategy(strategies[0].id);
     }
-  }, [selectedStrategy, strategies]);
+  }, [activeSession, selectedStrategy, strategies]);
 
   useEffect(() => {
     if (!isCurrentModeConnected) {

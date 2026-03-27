@@ -25,9 +25,10 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.OffsetDateTime;
 import java.time.Duration;
 import java.time.LocalDate;
-import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -43,6 +44,8 @@ public class StrategyBacktestRequestService {
     private static final String DEFAULT_SOCIAL_ID = "dev-default-user";
     private static final Duration BACKTEST_LOCK_TTL = Duration.ofMinutes(30);
     private static final int MAX_BACKTEST_YEARS = 5;
+    private static final List<String> ACTIVE_STATUSES = List.of("RECEIVED", "RUNNING");
+    private static final List<String> REUSABLE_STATUSES = List.of("RECEIVED", "RUNNING", "PREPARED", "COMPLETED");
 
     private final StrategyBacktestRepository strategyBacktestRepository;
     private final StrategyDraftRepository strategyDraftRepository;
@@ -75,7 +78,7 @@ public class StrategyBacktestRequestService {
             var existing = strategyBacktestRepository.findTopByUserIdAndRequestHashAndStatusInOrderByRequestedAtDesc(
                     user.getId(),
                     requestHash,
-                    List.of("RECEIVED", "RUNNING", "PREPARED", "COMPLETED")
+                    REUSABLE_STATUSES
             );
             if (existing.isPresent()) {
                 StrategyBacktest cached = existing.get();
@@ -85,9 +88,21 @@ public class StrategyBacktestRequestService {
             }
         }
 
-        String lockKey = buildBacktestLockKey(requestHash);
-        Boolean locked = stringRedisTemplate.opsForValue().setIfAbsent(lockKey, "running", BACKTEST_LOCK_TTL);
-        if (!Boolean.TRUE.equals(locked)) {
+        String userLockKey = buildUserBacktestLockKey(user.getId());
+        Boolean userLocked = stringRedisTemplate.opsForValue().setIfAbsent(userLockKey, "running", BACKTEST_LOCK_TTL);
+        if (!Boolean.TRUE.equals(userLocked)) {
+            var running = strategyBacktestRepository.findTopByUserIdAndStatusInOrderByRequestedAtDesc(user.getId(), ACTIVE_STATUSES);
+            log.warn("[StrategyBacktest] user already has active backtest userId={} activeBacktestId={} activeStatus={}",
+                    user.getId(),
+                    running.map(StrategyBacktest::getPublicId).orElse("-"),
+                    running.map(StrategyBacktest::getStatus).orElse("-"));
+            throw new BusinessException(StrategyErrorCode.BACKTEST_USER_ALREADY_RUNNING);
+        }
+
+        String requestLockKey = buildBacktestLockKey(requestHash);
+        Boolean requestLocked = stringRedisTemplate.opsForValue().setIfAbsent(requestLockKey, "running", BACKTEST_LOCK_TTL);
+        if (!Boolean.TRUE.equals(requestLocked)) {
+            releaseLocks(List.of(userLockKey));
             log.warn("[StrategyBacktest] duplicated request blocked strategyId={} startDate={} cycle={} maxHoldings={} rangeMode={}",
                     runRequest.getStrategyId(),
                     runRequest.getStartDate(),
@@ -101,34 +116,41 @@ public class StrategyBacktestRequestService {
         OffsetDateTime requestedAt = OffsetDateTime.now();
         LocalDate computedEndDate = resolveEndDate(runRequest);
 
-        StrategyBacktest backtest = strategyBacktestRepository.save(StrategyBacktest.builder()
-                .publicId(publicId)
-                .strategyDraft(draft)
-                .user(user)
-                .status("RECEIVED")
-                .startDate(runRequest.getStartDate())
-                .endDate(computedEndDate)
-                .capital(runRequest.getCapital())
-                .feeRate(runRequest.getFeeRate().doubleValue())
-                .slippageRate(runRequest.getSlippageRate().doubleValue())
-                .rebalanceCycle(runRequest.getRebalanceCycle().name())
-                .maxHoldings(runRequest.getMaxHoldings())
-                .principal(runRequest.getCapital())
-                .requestedAt(requestedAt)
-                .requestHash(requestHash)
-                .strategySnapshotJson(buildStrategySnapshotJson(draft, runRequest, computedEndDate))
-                .build());
+        StrategyBacktest backtest;
+        List<String> lockKeys = List.of(userLockKey, requestLockKey);
+        try {
+            backtest = strategyBacktestRepository.save(StrategyBacktest.builder()
+                    .publicId(publicId)
+                    .strategyDraft(draft)
+                    .user(user)
+                    .status("RECEIVED")
+                    .startDate(runRequest.getStartDate())
+                    .endDate(computedEndDate)
+                    .capital(runRequest.getCapital())
+                    .feeRate(runRequest.getFeeRate().doubleValue())
+                    .slippageRate(runRequest.getSlippageRate().doubleValue())
+                    .rebalanceCycle(runRequest.getRebalanceCycle().name())
+                    .maxHoldings(runRequest.getMaxHoldings())
+                    .principal(runRequest.getCapital())
+                    .requestedAt(requestedAt)
+                    .requestHash(requestHash)
+                    .strategySnapshotJson(buildStrategySnapshotJson(draft, runRequest, computedEndDate))
+                    .build());
 
-        strategyBacktestProgressSseService.publishProgress(
-                backtest,
-                "RECEIVED",
-                "요청 접수",
-                null,
-                0,
-                0
-        );
+            strategyBacktestProgressSseService.publishProgress(
+                    backtest,
+                    "RECEIVED",
+                    "요청 접수",
+                    null,
+                    0,
+                    0
+            );
 
-        registerAsyncSimulation(backtest.getId(), lockKey);
+            registerAsyncSimulation(backtest.getId(), lockKeys);
+        } catch (RuntimeException exception) {
+            releaseLocks(lockKeys);
+            throw exception;
+        }
 
         log.info("[StrategyBacktest] request accepted (async) userId={} strategyId={} feeRate={} slippageRate={} rangeMode={} endDate={} backtestId={}",
                 user.getId(),
@@ -142,37 +164,111 @@ public class StrategyBacktestRequestService {
         return toResponse(backtest, false);
     }
 
-    private void registerAsyncSimulation(Long backtestId, String lockKey) {
+    public void interruptRequest(Long userId, String backtestPublicId) {
+        StrategyBacktest backtest = strategyBacktestRepository.findByPublicIdAndUserId(backtestPublicId, userId)
+                .orElseThrow(() -> new BusinessException(StrategyErrorCode.BACKTEST_NOT_FOUND));
+
+        String normalizedStatus = normalizeStatus(backtest.getStatus());
+        if (isTerminalStatus(normalizedStatus)) {
+            return;
+        }
+
+        strategyBacktestAsyncService.requestInterrupt(backtest.getId(), backtest.getPublicId());
+        boolean executing = strategyBacktestAsyncService.isExecuting(backtest.getId());
+
+        if (isPendingStatus(normalizedStatus) && !executing) {
+            backtest.markCanceled(OffsetDateTime.now());
+            strategyBacktestProgressSseService.publishProgress(
+                    backtest,
+                    "CANCELED",
+                    "백테스트가 취소되었습니다.",
+                    null,
+                    0,
+                    0
+            );
+            strategyBacktestAsyncService.releaseLocks(resolveLockKeys(backtest));
+        }
+    }
+
+    private void registerAsyncSimulation(Long backtestId, List<String> lockKeys) {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
-                    dispatchAsyncSimulation(backtestId, lockKey);
+                    dispatchAsyncSimulation(backtestId, lockKeys);
                 }
 
                 @Override
                 public void afterCompletion(int status) {
                     if (status != TransactionSynchronization.STATUS_COMMITTED) {
-                        stringRedisTemplate.delete(lockKey);
+                        releaseLocks(lockKeys);
                     }
                 }
             });
             return;
         }
-        dispatchAsyncSimulation(backtestId, lockKey);
+        dispatchAsyncSimulation(backtestId, lockKeys);
     }
 
-    private void dispatchAsyncSimulation(Long backtestId, String lockKey) {
+    private void dispatchAsyncSimulation(Long backtestId, List<String> lockKeys) {
         try {
-            strategyBacktestAsyncService.simulateAsync(backtestId, lockKey);
+            strategyBacktestAsyncService.simulateAsync(backtestId, lockKeys);
         } catch (Exception exception) {
             log.error("[StrategyBacktest] failed to dispatch async simulation - backtestId={}", backtestId, exception);
-            strategyBacktestAsyncService.markFailedAndReleaseLock(backtestId, lockKey);
+            strategyBacktestAsyncService.markFailedAndReleaseLock(backtestId, lockKeys);
         }
     }
 
     private String buildBacktestLockKey(String requestHash) {
         return "strategy:backtest:lock:%s".formatted(requestHash);
+    }
+
+    private String buildUserBacktestLockKey(Long userId) {
+        return "strategy:backtest:user-lock:%d".formatted(userId);
+    }
+
+    private List<String> resolveLockKeys(StrategyBacktest backtest) {
+        List<String> lockKeys = new ArrayList<>();
+        if (backtest != null && backtest.getUser() != null && backtest.getUser().getId() != null) {
+            lockKeys.add(buildUserBacktestLockKey(backtest.getUser().getId()));
+        }
+        if (backtest != null && hasText(backtest.getRequestHash())) {
+            lockKeys.add(buildBacktestLockKey(backtest.getRequestHash()));
+        }
+        return lockKeys;
+    }
+
+    private void releaseLocks(List<String> lockKeys) {
+        if (lockKeys == null || lockKeys.isEmpty()) {
+            return;
+        }
+        List<String> filtered = lockKeys.stream()
+                .filter(key -> key != null && !key.isBlank())
+                .distinct()
+                .toList();
+        if (filtered.isEmpty()) {
+            return;
+        }
+        stringRedisTemplate.delete(filtered);
+    }
+
+    private boolean isPendingStatus(String status) {
+        return "RECEIVED".equals(status) || "QUEUED".equals(status) || "PENDING".equals(status);
+    }
+
+    private boolean isTerminalStatus(String status) {
+        return "COMPLETED".equals(status)
+                || "FAILED".equals(status)
+                || "CANCELED".equals(status)
+                || "CANCELLED".equals(status)
+                || "PREPARED".equals(status);
+    }
+
+    private String normalizeStatus(String status) {
+        if (status == null || status.isBlank()) {
+            return "UNKNOWN";
+        }
+        return status.trim().toUpperCase(Locale.ROOT);
     }
 
     private StrategyBacktestRangeMode resolveRangeMode(StrategyBacktestRangeMode rangeMode) {

@@ -56,6 +56,32 @@ public class StrategyBacktestController {
         return ApiResponse.success(strategyBacktestRequestService.createRequest(userId, request));
     }
 
+    @PostMapping("/{backtestId}/interrupt")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public ApiResponse<Void> interruptBacktest(
+            @AuthenticationPrincipal Long userId,
+            @PathVariable String backtestId
+    ) {
+        if (userId == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다.");
+        }
+        strategyBacktestRequestService.interruptRequest(userId, backtestId);
+        return ApiResponse.success();
+    }
+
+    @PostMapping("/{backtestId}/cancel")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public ApiResponse<Void> cancelBacktest(
+            @AuthenticationPrincipal Long userId,
+            @PathVariable String backtestId
+    ) {
+        if (userId == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다.");
+        }
+        strategyBacktestRequestService.interruptRequest(userId, backtestId);
+        return ApiResponse.success();
+    }
+
     @GetMapping("/{backtestId}/overview")
     public ApiResponse<StrategyBacktestOverviewResponse> getBacktestOverview(
             @PathVariable String backtestId
