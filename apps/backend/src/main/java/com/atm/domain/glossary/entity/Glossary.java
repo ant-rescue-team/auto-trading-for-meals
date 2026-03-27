@@ -88,6 +88,10 @@ public class Glossary {
     @ColumnTransformer(read = "search_vector::text", write = "?::vector")
     private String searchVector;
 
+    public void updateSearchVector(String searchVector) {
+        this.searchVector = searchVector;
+    }
+
     @Column(name = "created_at", insertable = false, updatable = false)
     private ZonedDateTime createdAt;
 

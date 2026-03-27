@@ -16,6 +16,18 @@ public interface GlossaryRepository extends JpaRepository<Glossary, String> {
     @Query("UPDATE Glossary g SET g.isGuide = true WHERE g.termKo IN :termKos")
     void updateIsGuideByTermKos(@Param("termKos") List<String> termKos);
 
+    @Query(value = """
+            SELECT g.id, g.level, g.is_guide, g.sort_order, g.term_ko, g.term_en, g.aliases,
+                   g.category, g.short_definition, g.easy_explanation, g.detailed_definition,
+                   g.why_it_matters, g.how_to_read_or_use, g.examples, g.related_terms,
+                   g.cautions, g.oatmeal_context, g.search_keywords,
+                   g.search_vector\\:\\:text as search_vector,
+                   g.created_at, g.updated_at
+            FROM glossary g
+            WHERE g.search_vector IS NULL
+            """, nativeQuery = true)
+    List<Glossary> findBySearchVectorIsNull();
+
     // 1. Keyword search using pg_trgm
     // This query searches across term_ko, term_en, aliases, and search_keywords.
     // It returns matches ordered by similarity (using <-> operator, where smaller is more similar).
