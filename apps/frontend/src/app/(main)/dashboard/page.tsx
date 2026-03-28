@@ -1,5 +1,7 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
+
 import { useState, useEffect, useMemo } from 'react';
 import {
   AreaChart,
@@ -229,6 +231,7 @@ function MiniCalendar({ tradeDays = [] }: { tradeDays?: TradeDay[] }) {
 const MAX_PREVIEW = 4; // 보유종목·최근거래 미리보기 최대 개수
 
 export default function DashboardPage() {
+  const router = useRouter();
   const [hasMounted, setHasMounted] = useState(false);
   useEffect(() => {
     queueMicrotask(() => setHasMounted(true));
@@ -344,7 +347,7 @@ export default function DashboardPage() {
                 </p>
               </div>
               <button
-                onClick={() => setIsConnected(true)}
+                onClick={() => router.push('/broker')}
                 className="w-full rounded-lg bg-[var(--color-oatmeal-brown)] py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#6b5f42]"
               >
                 계좌 연동하러 가기
