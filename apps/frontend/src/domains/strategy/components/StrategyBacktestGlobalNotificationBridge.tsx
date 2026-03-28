@@ -16,7 +16,30 @@ export function StrategyBacktestGlobalNotificationBridge() {
       return;
     }
 
+    backtestProgressNotificationManager.disconnect();
     backtestProgressNotificationManager.ensureConnected();
+  }, [isLoggedIn, userId]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const handleTokenStorageChange = (event: StorageEvent) => {
+      if (event.key !== 'accessToken') return;
+
+      const token = getAccessToken();
+      if (!isLoggedIn || !userId || !token) {
+        backtestProgressNotificationManager.disconnect();
+        return;
+      }
+
+      backtestProgressNotificationManager.disconnect();
+      backtestProgressNotificationManager.ensureConnected();
+    };
+
+    window.addEventListener('storage', handleTokenStorageChange);
+    return () => {
+      window.removeEventListener('storage', handleTokenStorageChange);
+    };
   }, [isLoggedIn, userId]);
 
   return null;

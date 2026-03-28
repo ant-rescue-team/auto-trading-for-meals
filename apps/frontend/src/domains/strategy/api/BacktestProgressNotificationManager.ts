@@ -91,9 +91,13 @@ class BacktestProgressNotificationManager {
         if (refreshed?.trim()) {
           setAccessToken(refreshed.trim());
         }
-      } catch {
-        clearAccessToken();
-        this.disconnect();
+      } catch (error) {
+        if (this.isAuthFailure(error)) {
+          clearAccessToken();
+          this.disconnect();
+          return;
+        }
+        this.scheduleReconnect();
         return;
       }
 
@@ -101,6 +105,11 @@ class BacktestProgressNotificationManager {
     } finally {
       this.recoveringAuth = false;
     }
+  }
+
+  private isAuthFailure(error: unknown): boolean {
+    const status = (error as { response?: { status?: number } })?.response?.status;
+    return status === 401 || status === 403;
   }
 
   private scheduleReconnect() {
