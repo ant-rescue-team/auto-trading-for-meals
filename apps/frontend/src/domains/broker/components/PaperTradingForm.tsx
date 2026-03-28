@@ -7,14 +7,17 @@ import {
   EyeOff,
   Wifi,
   WifiOff,
-  ExternalLink,
   Lock,
   CheckCircle2,
   AlertCircle,
+  BookOpen,
 } from 'lucide-react';
-import { KIS_API_PORTAL_URL } from '../constants/brokerConstants';
 
-const PaperTradingForm = () => {
+interface PaperTradingFormProps {
+  onOpenGuide?: () => void;
+}
+
+const PaperTradingForm = ({ onOpenGuide }: PaperTradingFormProps = {}) => {
   const {
     appKey,
     appSecret,
@@ -46,16 +49,28 @@ const PaperTradingForm = () => {
   return (
     <div className="rounded-2xl border border-zinc-200 bg-white p-8 shadow-sm">
       {/* Header */}
-      <div className="mb-8 flex items-start gap-3">
-        <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-[var(--color-oatmeal-green)] text-lg">
-          🔑
+      <div className="mb-8 flex items-start justify-between gap-3">
+        <div className="flex gap-3">
+          <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-[var(--color-oatmeal-green)] text-lg">
+            🔑
+          </div>
+          <div>
+            <h2 className="text-lg font-bold text-zinc-900">모의투자 API 연동</h2>
+            <p className="mt-0.5 text-sm text-zinc-500">
+              한국투자증권 Open API 키를 입력하여 모의 매매를 시작하세요
+            </p>
+          </div>
         </div>
-        <div>
-          <h2 className="text-lg font-bold text-zinc-900">모의투자 API 연동</h2>
-          <p className="mt-0.5 text-sm text-zinc-500">
-            한국투자증권 Open API 키를 입력하여 모의 매매를 시작하세요
-          </p>
-        </div>
+        {onOpenGuide && (
+          <button
+            type="button"
+            onClick={onOpenGuide}
+            className="flex items-center gap-2 rounded-lg border border-zinc-200 bg-white px-4 py-2 text-sm font-bold text-zinc-700 shadow-sm transition hover:bg-zinc-100 hover:text-zinc-900"
+          >
+            <BookOpen size={16} className="text-[var(--color-oatmeal-brown)]" />
+            연동 가이드
+          </button>
+        )}
       </div>
 
       {/* Connected Success Banner */}
@@ -174,16 +189,6 @@ const PaperTradingForm = () => {
               )}
             </button>
           )}
-
-          <a
-            href={KIS_API_PORTAL_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 rounded-xl border border-zinc-200 bg-white px-6 py-3 text-sm font-semibold text-zinc-700 transition-colors hover:bg-zinc-50"
-          >
-            <ExternalLink size={16} />
-            API 발급 안내
-          </a>
         </div>
       </form>
 

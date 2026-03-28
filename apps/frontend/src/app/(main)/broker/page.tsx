@@ -7,8 +7,7 @@ import { type ModeConnectionState, useBrokerStore } from '@/domains/broker/store
 import InvestmentModeSelector from '@/domains/broker/components/InvestmentModeSelector';
 import PaperTradingForm from '@/domains/broker/components/PaperTradingForm';
 import LiveTradingForm from '@/domains/broker/components/LiveTradingForm';
-import ConnectionStatus from '@/domains/broker/components/ConnectionStatus';
-import IntegrationGuide from '@/domains/broker/components/IntegrationGuide';
+import IntegrationGuideModal from '@/domains/broker/components/IntegrationGuideModal';
 import InfoTooltip from '@/components/ui/InfoTooltip';
 import { getBrokerHoldings, type BrokerHolding } from '@/domains/broker/api/brokerApi';
 import { useAuthStore } from '@/domains/auth/store/authStore';
@@ -487,7 +486,6 @@ const toOrderRows = (orders: TradingOrderActivity[]): OrderRow[] =>
 // ── 상단 고정 바 ───────────────────────────────────────────────
 function TopStatusBar({
   isConnected,
-  connection,
   onKillSwitch,
   // 실행 제어 props
   status,
@@ -500,7 +498,6 @@ function TopStatusBar({
   onStop,
 }: {
   isConnected: boolean;
-  connection: ModeConnectionState;
   onKillSwitch?: () => void;
   status: SessionStatus;
   hasStrategy: boolean;
@@ -1764,6 +1761,7 @@ export default function BrokerPage() {
   const [controlSubmitting, setControlSubmitting] = useState(false);
   const [controlError, setControlError] = useState<string | null>(null);
   const [activeConfirmModal, setActiveConfirmModal] = useState<ActionModalType | null>(null);
+  const [isGuideModalOpen, setIsGuideModalOpen] = useState(false);
   const [isBalanceRefreshing, setIsBalanceRefreshing] = useState(false);
   const [nextBalanceRefreshAt, setNextBalanceRefreshAt] = useState(0);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -2442,7 +2440,6 @@ export default function BrokerPage() {
       <div className="flex flex-col bg-[#faf9f5]" style={{ height: 'calc(100vh - 3.5rem)' }}>
         <TopStatusBar
           isConnected={false}
-          connection={currentConnection}
           status="IDLE"
           hasStrategy={false}
           canApplyStrategy={false}
@@ -2467,7 +2464,6 @@ export default function BrokerPage() {
       <div className="flex flex-col bg-[#faf9f5]" style={{ height: 'calc(100vh - 3.5rem)' }}>
         <TopStatusBar
           isConnected={false}
-          connection={currentConnection}
           status="IDLE"
           hasStrategy={false}
           canApplyStrategy={false}
@@ -2477,14 +2473,21 @@ export default function BrokerPage() {
           onResume={() => {}}
           onStop={() => {}}
         />
-        <main className="flex flex-1 gap-6 overflow-y-auto px-8 pt-6 pb-8">
-          <section className="animate-fade-in flex-1">
-            {investmentMode === 'paper' ? <PaperTradingForm /> : <LiveTradingForm />}
-          </section>
-          <aside className="flex w-80 flex-shrink-0 flex-col gap-6">
-            <ConnectionStatus />
-            <IntegrationGuide />
-          </aside>
+        <main className="relative flex flex-1 flex-col items-center overflow-y-auto px-4 py-8">
+          <div className="relative w-full max-w-3xl">
+            <section className="animate-fade-in w-full">
+              {investmentMode === 'paper' ? (
+                <PaperTradingForm onOpenGuide={() => setIsGuideModalOpen(true)} />
+              ) : (
+                <LiveTradingForm onOpenGuide={() => setIsGuideModalOpen(true)} />
+              )}
+            </section>
+          </div>
+          <IntegrationGuideModal
+            key={String(isGuideModalOpen)}
+            isOpen={isGuideModalOpen}
+            onClose={() => setIsGuideModalOpen(false)}
+          />
         </main>
       </div>
     );
@@ -2498,7 +2501,6 @@ export default function BrokerPage() {
       {/* ① 상단 고정 바 */}
       <TopStatusBar
         isConnected={true}
-        connection={currentConnection}
         onKillSwitch={() => setShowKillSwitch(true)}
         // 실행 제어 props 전달 (확인 모달 트리거로 연결)
         status={sessionStatus}
