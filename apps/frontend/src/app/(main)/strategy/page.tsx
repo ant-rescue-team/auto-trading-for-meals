@@ -1107,10 +1107,11 @@ function StrategyBuilderPageContent() {
       });
     };
 
-    if (targetBlock?.strategyId != null) {
+    const strategyId = targetBlock?.strategyId;
+    if (strategyId != null) {
       void (async () => {
         try {
-          await deleteStrategy(targetBlock.strategyId);
+          await deleteStrategy(strategyId);
         } catch {
           setWorkspaceSyncNotice('전략 삭제에 실패했습니다. 잠시 후 다시 시도해 주세요.');
           return;
