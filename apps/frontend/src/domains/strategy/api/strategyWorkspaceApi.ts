@@ -21,3 +21,7 @@ export const saveStrategyWorkspace = async (
   );
   return response.data.data;
 };
+
+export const deleteStrategy = async (strategyId: number): Promise<void> => {
+  await apiClient.delete<ApiResponse<null>>(`/api/strategies/${strategyId}`);
+};

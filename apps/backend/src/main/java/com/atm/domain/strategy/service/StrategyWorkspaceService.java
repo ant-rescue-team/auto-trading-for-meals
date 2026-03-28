@@ -90,6 +90,46 @@ public class StrategyWorkspaceService {
         return getWorkspace(user.getId());
     }
 
+    @Transactional
+    public void deleteStrategy(Long userId, Long strategyId) {
+        if (strategyId == null) {
+            throw new BusinessException(StrategyErrorCode.STRATEGY_DRAFT_NOT_FOUND);
+        }
+
+        User user = resolveOrCreateUser(userId);
+        user = userRepository.findByIdForUpdate(user.getId())
+                .orElseThrow(() -> new BusinessException(StrategyErrorCode.STRATEGY_DRAFT_NOT_FOUND));
+
+        StrategyDraft draft = strategyDraftRepository.findByUserIdAndId(user.getId(), strategyId)
+                .orElseThrow(() -> new BusinessException(StrategyErrorCode.STRATEGY_DRAFT_NOT_FOUND));
+        if (isArchived(draft)) {
+            throw new BusinessException(StrategyErrorCode.STRATEGY_DRAFT_NOT_FOUND);
+        }
+
+        List<LiveTradingSession> activeSessions =
+                liveTradingSessionRepository.findByUserIdAndStatusIn(user.getId(), ACTIVE_SESSION_STATUSES);
+        boolean isActiveStrategy = activeSessions.stream()
+                .anyMatch(session -> Objects.equals(session.getStrategyId(), strategyId));
+        if (isActiveStrategy) {
+            throw new BusinessException(StrategyErrorCode.STRATEGY_DRAFT_IN_USE);
+        }
+
+        try {
+            if (shouldArchiveInsteadOfDelete(user.getId(), draft)) {
+                strategyDraftRepository.save(markArchived(draft));
+            } else {
+                strategyDraftRepository.delete(draft);
+                strategyDraftRepository.flush();
+            }
+        } catch (DataIntegrityViolationException exception) {
+            log.info("[StrategyWorkspace] delete blocked by FK. archive fallback - userId={}, strategyId={}, clientId={}",
+                    user.getId(), draft.getId(), draft.getClientId());
+            strategyDraftRepository.save(markArchived(draft));
+        }
+
+        normalizeActiveDraftDisplayOrder(user.getId());
+    }
+
     private void validateActiveSessionStrategyMutation(
             Long userId,
             List<StrategyWorkspacePayload.StrategyDraftPayload> incomingDrafts
@@ -232,6 +272,46 @@ public class StrategyWorkspaceService {
                 draft.getDisplayOrder()
         );
         return draft;
+    }
+
+    private void normalizeActiveDraftDisplayOrder(Long userId) {
+        List<StrategyDraft> activeDrafts = strategyDraftRepository.findByUserIdOrderByDisplayOrderAsc(userId).stream()
+                .filter(draft -> !isArchived(draft))
+                .toList();
+
+        List<StrategyDraft> reorderTargets = new ArrayList<>();
+        int expectedOrder = 1;
+        for (StrategyDraft draft : activeDrafts) {
+            if (draft.getDisplayOrder() != expectedOrder) {
+                updateDisplayOrder(draft, expectedOrder);
+                reorderTargets.add(draft);
+            }
+            expectedOrder += 1;
+        }
+
+        if (!reorderTargets.isEmpty()) {
+            strategyDraftRepository.saveAll(reorderTargets);
+        }
+    }
+
+    private void updateDisplayOrder(StrategyDraft draft, int displayOrder) {
+        draft.updateCore(
+                draft.getName(),
+                draft.getDescription(),
+                draft.getStatus(),
+                draft.getTargetMode(),
+                draft.getBacktestState(),
+                draft.getUiMode(),
+                draft.isCompleted(),
+                draft.isHasCompletedOnce(),
+                draft.getEditingSection(),
+                draft.getSavedStrategyId(),
+                draft.getPrimaryBuyPriorityCode(),
+                draft.getPrimaryBuyPriorityDirection(),
+                draft.getSecondaryBuyPriorityCode(),
+                draft.getSecondaryBuyPriorityDirection(),
+                displayOrder
+        );
     }
 
     private void applyDraftPayload(

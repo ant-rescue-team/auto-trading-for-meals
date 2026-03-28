@@ -50,4 +50,12 @@ public class StrategyWorkspaceController {
                 strategyCount);
         return ApiResponse.success(strategyWorkspaceService.saveWorkspace(userId, workspace));
     }
+
+    @DeleteMapping("/{strategyId}")
+    public ApiResponse<Void> deleteStrategy(
+            @AuthenticationPrincipal Long userId,
+            @PathVariable Long strategyId) {
+        strategyWorkspaceService.deleteStrategy(userId, strategyId);
+        return ApiResponse.success();
+    }
 }

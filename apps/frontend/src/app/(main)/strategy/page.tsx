@@ -39,6 +39,7 @@ import {
   sections,
 } from '@/domains/strategy/constants';
 import {
+  deleteStrategy,
   fetchStrategyWorkspace,
   saveStrategyWorkspace,
 } from '@/domains/strategy/api/strategyWorkspaceApi';
@@ -1074,32 +1075,52 @@ function StrategyBuilderPageContent() {
       setWorkspaceSyncNotice('자동매매에서 사용 중인 전략은 수정/삭제할 수 없습니다.');
       return;
     }
-    if (tutorialDataId === dataId) {
-      setIsTutorialOpen(false);
-      setIsTutorialWaitingCreate(false);
-      setTutorialDataId(null);
-    }
-    setDataBlocks((prev) => prev.filter((b) => b.id !== dataId));
-    setStrategies((prev) => {
-      const next = { ...prev };
-      delete next[dataId];
-      return next;
-    });
-    setBacktestStateByBlock((prev) => {
-      const next = { ...prev };
-      delete next[dataId];
-      return next;
-    });
-    if (selectedDataId === dataId) {
-      const remaining = dataBlocks.filter((b) => b.id !== dataId);
-      if (remaining.length > 0) {
-        setSelectedDataId(remaining[remaining.length - 1].id);
-        setActiveItem(null);
-      } else {
-        setSelectedDataId(null);
-        setActiveItem(null);
+    const targetBlock = dataBlocks.find((block) => block.id === dataId);
+    const removeFromLocalState = () => {
+      if (tutorialDataId === dataId) {
+        setIsTutorialOpen(false);
+        setIsTutorialWaitingCreate(false);
+        setTutorialDataId(null);
       }
+      setDataBlocks((prev) => {
+        const nextDataBlocks = prev.filter((b) => b.id !== dataId);
+        if (selectedDataIdRef.current === dataId) {
+          if (nextDataBlocks.length > 0) {
+            setSelectedDataId(nextDataBlocks[nextDataBlocks.length - 1].id);
+            setActiveItem(null);
+          } else {
+            setSelectedDataId(null);
+            setActiveItem(null);
+          }
+        }
+        return nextDataBlocks;
+      });
+      setStrategies((prev) => {
+        const next = { ...prev };
+        delete next[dataId];
+        return next;
+      });
+      setBacktestStateByBlock((prev) => {
+        const next = { ...prev };
+        delete next[dataId];
+        return next;
+      });
+    };
+
+    if (targetBlock?.strategyId != null) {
+      void (async () => {
+        try {
+          await deleteStrategy(targetBlock.strategyId);
+        } catch {
+          setWorkspaceSyncNotice('전략 삭제에 실패했습니다. 잠시 후 다시 시도해 주세요.');
+          return;
+        }
+        removeFromLocalState();
+      })();
+      return;
     }
+
+    removeFromLocalState();
   };
 
   const applyTemplateLine = (dataId: string, section: Section, option: FilterTemplateOption) => {

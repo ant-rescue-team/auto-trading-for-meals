@@ -6,6 +6,7 @@ import com.atm.domain.strategy.repository.StrategyBacktestRepository;
 import com.atm.domain.user.service.UserNotificationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -22,6 +23,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public class StrategyBacktestProgressSseService {
 
     private static final Set<String> TERMINAL_STATUSES = Set.of("COMPLETED", "FAILED", "CANCELED", "CANCELLED");
+    private static final String HEARTBEAT_EVENT_NAME = "keepalive";
 
     private final StrategyBacktestRepository strategyBacktestRepository;
     private final UserNotificationService userNotificationService;
@@ -44,6 +46,7 @@ public class StrategyBacktestProgressSseService {
                 this::snapshotFromDatabase
         );
         sendToEmitter(emitter, "progress", initial);
+        sendHeartbeatToEmitter(emitter);
 
         return new Registration(normalizedBacktestId, emitterId, emitter);
     }
@@ -74,6 +77,7 @@ public class StrategyBacktestProgressSseService {
         SseEmitter emitter = new SseEmitter(0L);
         emittersByUser.computeIfAbsent(normalizedUserId, ignored -> new ConcurrentHashMap<>())
                 .put(emitterId, emitter);
+        sendHeartbeatToEmitter(emitter);
         return new UserRegistration(normalizedUserId, emitterId, emitter);
     }
 
@@ -272,6 +276,48 @@ public class StrategyBacktestProgressSseService {
             return false;
         } catch (Exception e) {
             log.debug("[StrategyBacktestProgressSse] send failed: {}", e.getMessage());
+            return false;
+        }
+    }
+
+    @Scheduled(fixedDelayString = "${app.sse.heartbeat-interval-ms:25000}")
+    public void sendHeartbeat() {
+        emittersByBacktest.forEach((backtestId, emitters) -> {
+            sendHeartbeatToEmitters(emitters);
+            if (emitters.isEmpty()) {
+                emittersByBacktest.remove(backtestId);
+            }
+        });
+
+        emittersByUser.forEach((userId, emitters) -> {
+            sendHeartbeatToEmitters(emitters);
+            if (emitters.isEmpty()) {
+                emittersByUser.remove(userId);
+            }
+        });
+    }
+
+    private void sendHeartbeatToEmitters(Map<String, SseEmitter> emitters) {
+        if (emitters == null || emitters.isEmpty()) {
+            return;
+        }
+
+        for (Map.Entry<String, SseEmitter> entry : emitters.entrySet()) {
+            boolean success = sendHeartbeatToEmitter(entry.getValue());
+            if (!success) {
+                emitters.remove(entry.getKey());
+            }
+        }
+    }
+
+    private boolean sendHeartbeatToEmitter(SseEmitter emitter) {
+        try {
+            emitter.send(SseEmitter.event().name(HEARTBEAT_EVENT_NAME).data(OffsetDateTime.now().toString()));
+            return true;
+        } catch (java.io.IOException e) {
+            return false;
+        } catch (Exception e) {
+            log.debug("[StrategyBacktestProgressSse] heartbeat send failed: {}", e.getMessage());
             return false;
         }
     }
