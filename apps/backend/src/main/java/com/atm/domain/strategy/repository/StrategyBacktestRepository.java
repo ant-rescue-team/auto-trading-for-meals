@@ -3,8 +3,10 @@ package com.atm.domain.strategy.repository;
 import com.atm.domain.strategy.entity.StrategyBacktest;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.repository.query.Param;
 
+import java.util.List;
 import java.util.Optional;
 
 public interface StrategyBacktestRepository extends JpaRepository<StrategyBacktest, Long> {
@@ -28,6 +30,12 @@ public interface StrategyBacktestRepository extends JpaRepository<StrategyBackte
     Optional<StrategyBacktest> findTopByUserIdAndStatusInOrderByRequestedAtDesc(
             Long userId,
             Iterable<String> statuses
+    );
+
+    List<StrategyBacktest> findByUserIdAndStrategyDraftIdOrderByRequestedAtDesc(
+            Long userId,
+            Long strategyDraftId,
+            Pageable pageable
     );
 
     @Query("select b.user.id from StrategyBacktest b where b.publicId = :publicId")

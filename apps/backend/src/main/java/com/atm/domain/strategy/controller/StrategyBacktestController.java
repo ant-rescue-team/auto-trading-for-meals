@@ -3,6 +3,7 @@ package com.atm.domain.strategy.controller;
 import com.atm.domain.strategy.dto.request.StrategyBacktestRequest;
 import com.atm.domain.strategy.dto.request.StrategyFilterDiagnosticsRequest;
 import com.atm.domain.strategy.dto.response.StrategyBacktestEventsResponse;
+import com.atm.domain.strategy.dto.response.StrategyBacktestHistoryResponse;
 import com.atm.domain.strategy.dto.response.StrategyBacktestOverviewResponse;
 import com.atm.domain.strategy.dto.response.StrategyBacktestRequestResponse;
 import com.atm.domain.strategy.dto.response.StrategyBacktestReturnsResponse;
@@ -79,6 +80,18 @@ public class StrategyBacktestController {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다.");
         }
         strategyBacktestRequestService.interruptRequest(userId, backtestId);
+        return ApiResponse.success();
+    }
+
+    @DeleteMapping("/{backtestId}")
+    public ApiResponse<Void> deleteBacktest(
+            @AuthenticationPrincipal Long userId,
+            @PathVariable String backtestId
+    ) {
+        if (userId == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다.");
+        }
+        strategyBacktestRequestService.deleteBacktest(userId, backtestId);
         return ApiResponse.success();
     }
 
@@ -166,6 +179,15 @@ public class StrategyBacktestController {
             @RequestParam List<Long> strategyIds
     ) {
         return ApiResponse.success(strategyBacktestQueryService.getLatestSummaries(userId, strategyIds));
+    }
+
+    @GetMapping("/history")
+    public ApiResponse<List<StrategyBacktestHistoryResponse>> getHistory(
+            @AuthenticationPrincipal Long userId,
+            @RequestParam Long strategyId,
+            @RequestParam(defaultValue = "20") int limit
+    ) {
+        return ApiResponse.success(strategyBacktestQueryService.getHistory(userId, strategyId, limit));
     }
 
     @PostMapping("/diagnostics/filters")

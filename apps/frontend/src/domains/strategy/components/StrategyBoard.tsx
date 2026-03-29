@@ -9,6 +9,7 @@ import {
   Shield,
   Flag,
   TrendingUp,
+  History,
   X,
 } from 'lucide-react';
 import {
@@ -629,6 +630,7 @@ export type StrategyBoardProps = {
   onCompleteStrategy: (dataId: string) => void;
   onCancelStrategy?: (dataId: string) => void;
   onDeleteStrategy?: (dataId: string) => void;
+  onOpenBacktestHistory?: (dataId: string) => void;
   savedStrategies: SavedStrategy[];
   applySavedStrategy: (dataId: string, savedStrategyId: string) => void;
   buyPriorityOptions: BuyPriorityTemplateOption[];
@@ -664,6 +666,7 @@ export function StrategyBoard({
   onCompleteStrategy,
   onCancelStrategy,
   onDeleteStrategy,
+  onOpenBacktestHistory,
   savedStrategies,
   applySavedStrategy,
   buyPriorityOptions,
@@ -1026,6 +1029,20 @@ export function StrategyBoard({
                           >
                             종목/업종 선택
                           </button>
+
+                          {hasCompletedOnce && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onOpenBacktestHistory?.(block.id);
+                              }}
+                              className="flex items-center justify-center rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs text-zinc-700 hover:bg-zinc-50"
+                            >
+                              <History size={12} className="mr-1" />
+                              히스토리
+                            </button>
+                          )}
                         </>
                       )}
 

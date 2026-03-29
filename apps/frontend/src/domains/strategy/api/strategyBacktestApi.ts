@@ -96,6 +96,26 @@ export type StrategyLatestBacktestSummary = {
   winRate: number | null;
 };
 
+export type StrategyBacktestHistoryItem = {
+  strategyId: number;
+  backtestId: string;
+  status: string;
+  requestedAt: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  elapsedMs: number | null;
+  startDate: string | null;
+  endDate: string | null;
+  capital: number;
+  feeRate: number;
+  slippageRate: number;
+  rebalanceCycle: string;
+  maxHoldings: number;
+  cagr: number | null;
+  mdd: number | null;
+  winRate: number | null;
+};
+
 export const requestStrategyBacktest = async (
   payload: StrategyBacktestRequestPayload,
 ): Promise<StrategyBacktestRequestResult> => {
@@ -115,6 +135,12 @@ export const interruptStrategyBacktest = async (backtestId: string): Promise<voi
 export const cancelStrategyBacktest = async (backtestId: string): Promise<void> => {
   await apiClient.post<ApiResponse<null>>(
     `/api/strategies/backtests/${encodeURIComponent(backtestId)}/cancel`,
+  );
+};
+
+export const deleteStrategyBacktest = async (backtestId: string): Promise<void> => {
+  await apiClient.delete<ApiResponse<null>>(
+    `/api/strategies/backtests/${encodeURIComponent(backtestId)}`,
   );
 };
 
@@ -158,6 +184,22 @@ export const fetchLatestStrategyBacktestSummaries = async (
     },
   );
   return response.data.data;
+};
+
+export const fetchStrategyBacktestHistory = async (
+  strategyId: number,
+  limit = 20,
+): Promise<StrategyBacktestHistoryItem[]> => {
+  const response = await apiClient.get<ApiResponse<StrategyBacktestHistoryItem[]>>(
+    '/api/strategies/backtests/history',
+    {
+      params: {
+        strategyId,
+        limit,
+      },
+    },
+  );
+  return response.data.data ?? [];
 };
 
 export const getStrategyBacktestProgressSseUrl = (backtestId: string): string => {

@@ -190,6 +190,21 @@ public class StrategyBacktestRequestService {
         }
     }
 
+    public void deleteBacktest(Long userId, String backtestPublicId) {
+        StrategyBacktest backtest = strategyBacktestRepository.findByPublicIdAndUserId(backtestPublicId, userId)
+                .orElseThrow(() -> new BusinessException(StrategyErrorCode.BACKTEST_NOT_FOUND));
+
+        String normalizedStatus = normalizeStatus(backtest.getStatus());
+        if ("RUNNING".equals(normalizedStatus) || isPendingStatus(normalizedStatus)) {
+            throw new BusinessException(
+                    StrategyErrorCode.INVALID_WORKSPACE_PAYLOAD,
+                    "진행 중인 백테스트는 취소 후 삭제해 주세요."
+            );
+        }
+
+        strategyBacktestRepository.delete(backtest);
+    }
+
     private void registerAsyncSimulation(Long backtestId, List<String> lockKeys) {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {

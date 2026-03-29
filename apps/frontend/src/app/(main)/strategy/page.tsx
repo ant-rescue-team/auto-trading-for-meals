@@ -9,9 +9,16 @@ import { StrategyBuilderWorkspace } from '@/domains/strategy/components/Strategy
 import { StrategyBatchBacktestModal } from '@/domains/strategy/components/StrategyBatchBacktestModal';
 import { StrategyBacktestProgressModal } from '@/domains/strategy/components/StrategyBacktestProgressModal';
 import { StrategyBacktestResultModal } from '@/domains/strategy/components/StrategyBacktestResultModal';
+import { StrategyBacktestHistoryModal } from '@/domains/strategy/components/StrategyBacktestHistoryModal';
 import { StrategyOnboardingTutorialModal } from '@/domains/strategy/components/StrategyOnboardingTutorialModal';
 import { StrategyTutorialPromptModal } from '@/domains/strategy/components/StrategyTutorialPromptModal';
-import { cancelStrategyBacktest, requestStrategyBacktest } from '@/domains/strategy/api/strategyBacktestApi';
+import {
+  cancelStrategyBacktest,
+  deleteStrategyBacktest,
+  fetchStrategyBacktestHistory,
+  requestStrategyBacktest,
+  StrategyBacktestHistoryItem,
+} from '@/domains/strategy/api/strategyBacktestApi';
 import { fetchStrategyBuyPriorityCatalog } from '@/domains/strategy/api/strategyBuyPriorityApi';
 import { fetchStrategyFilterCatalog } from '@/domains/strategy/api/strategyFilterTemplateApi';
 import { getActiveSessions, TradingSession } from '@/domains/trading/api/tradingApi';
@@ -70,6 +77,8 @@ const NUMBER_REGEX = /-?\d+(?:\.\d+)?/g;
 const MAX_STRATEGY_COUNT = 5;
 const TUTORIAL_CREATE_LIMIT_NOTICE = '튜토리얼을 시작하려면 전략을 하나 지워주세요!';
 const BACKTEST_RETURN_STATE_KEY = 'strategy-backtest-return';
+const CONCURRENT_BACKTEST_NOTICE =
+  '백테스트는 동시에 2개 이상 실행할 수 없습니다. 진행 중인 백테스트를 완료하거나 취소한 뒤 다시 시도해 주세요.';
 const DEFAULT_UNIVERSE_MARKETS: UniverseMarket[] = ['KOSPI'];
 const INITIAL_STRATEGY_STATE = fromStrategyWorkspaceJson(DEFAULT_STRATEGY_WORKSPACE);
 const INITIAL_SELECTED_DATA_ID = INITIAL_STRATEGY_STATE.dataBlocks[0]?.id ?? null;
@@ -90,6 +99,24 @@ const REBALANCE_CYCLE_LABELS: Record<RebalanceCycle, string> = {
   QUARTERLY: '3개월',
 };
 const COMPLETED_BACKTEST_STATUSES = new Set(['COMPLETED', 'SUCCESS', 'SUCCEEDED', 'PREPARED']);
+
+const resolveBacktestRunErrorMessage = (error: unknown): string => {
+  if (axios.isAxiosError(error)) {
+    const status = error.response?.status;
+    const code = error.response?.data?.error?.code;
+    const rawMessage = error.response?.data?.error?.message;
+    if (
+      status === 409 ||
+      code === 'strategy_004' ||
+      code === 'strategy_007' ||
+      (typeof rawMessage === 'string' && rawMessage.includes('이미 실행 중'))
+    ) {
+      return CONCURRENT_BACKTEST_NOTICE;
+    }
+    return rawMessage || '백테스트 요청에 실패했습니다.';
+  }
+  return '백테스트 요청에 실패했습니다.';
+};
 
 const normalizeUniverseMarketsForCache = (markets: UniverseMarket[]): UniverseMarket[] =>
   [...new Set(markets)].sort() as UniverseMarket[];
@@ -560,7 +587,18 @@ function StrategyBuilderPageContent() {
   const [resultBacktestTiming, setResultBacktestTiming] = useState<StrategyBacktestTiming | null>(
     null,
   );
+  const [resultBacktestDateRange, setResultBacktestDateRange] = useState<{
+    startDate: string | null;
+    endDate: string | null;
+  } | null>(null);
   const [resultBacktestParams, setResultBacktestParams] = useState<BacktestRunParams | null>(null);
+  const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
+  const [historyStrategyLabel, setHistoryStrategyLabel] = useState<string | null>(null);
+  const [historyRecords, setHistoryRecords] = useState<StrategyBacktestHistoryItem[]>([]);
+  const [isHistoryLoading, setIsHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [historyActionBacktestId, setHistoryActionBacktestId] = useState<string | null>(null);
+  const [historyActionType, setHistoryActionType] = useState<'cancel' | 'delete' | null>(null);
   const [lastBatchRunSummary, setLastBatchRunSummary] = useState<string | null>(null);
   const [strategyLimitNotice, setStrategyLimitNotice] = useState<string | null>(null);
   const [backtestParams, setBacktestParams] = useState<BatchBacktestParams>(
@@ -586,6 +624,7 @@ function StrategyBuilderPageContent() {
   const viewportRefMap = useRef<Record<string, HTMLDivElement | null>>({});
   const selectedDataIdRef = useRef<string | null>(INITIAL_SELECTED_DATA_ID);
   const restoredBacktestKeyRef = useRef<string | null>(null);
+  const historyFetchSequenceRef = useRef(0);
 
   const selectedData = useMemo(
     () => dataBlocks.find((item) => item.id === selectedDataId) ?? null,
@@ -677,6 +716,8 @@ function StrategyBuilderPageContent() {
     setResultBacktestId(restoreBacktestId);
     setResultStrategyLabel(restoreStrategyLabel);
     setResultBacktestTiming(null);
+    setResultBacktestDateRange(null);
+    setResultBacktestParams(null);
 
     // If we came from query params, clean up the URL to keep it pretty
     if (searchParams.get('restoreBacktestId')) {
@@ -1124,6 +1165,129 @@ function StrategyBuilderPageContent() {
     removeFromLocalState();
   };
 
+  const closeBacktestHistoryModal = useCallback(() => {
+    historyFetchSequenceRef.current += 1;
+    setIsHistoryModalOpen(false);
+    setHistoryStrategyLabel(null);
+    setHistoryRecords([]);
+    setHistoryError(null);
+    setIsHistoryLoading(false);
+    setHistoryActionBacktestId(null);
+    setHistoryActionType(null);
+  }, []);
+
+  const openBacktestHistoryModal = useCallback(
+    (dataId: string) => {
+      const targetBlock = dataBlocks.find((block) => block.id === dataId);
+      if (!targetBlock || targetBlock.strategyId == null) {
+        setWorkspaceSyncNotice('저장된 전략만 백테스트 히스토리를 확인할 수 있습니다.');
+        return;
+      }
+      const strategyId = targetBlock.strategyId;
+
+      const fetchSequence = historyFetchSequenceRef.current + 1;
+      historyFetchSequenceRef.current = fetchSequence;
+      setIsHistoryModalOpen(true);
+      setHistoryStrategyLabel(targetBlock.strategyName);
+      setHistoryRecords([]);
+      setHistoryError(null);
+      setIsHistoryLoading(true);
+      setHistoryActionBacktestId(null);
+      setHistoryActionType(null);
+
+      void (async () => {
+        try {
+          const records = await fetchStrategyBacktestHistory(strategyId, 30);
+          if (historyFetchSequenceRef.current !== fetchSequence) return;
+          setHistoryRecords(records);
+        } catch {
+          if (historyFetchSequenceRef.current !== fetchSequence) return;
+          setHistoryError('백테스트 히스토리를 불러오지 못했습니다.');
+        } finally {
+          if (historyFetchSequenceRef.current !== fetchSequence) return;
+          setIsHistoryLoading(false);
+        }
+      })();
+    },
+    [dataBlocks],
+  );
+
+  const openBacktestResultFromHistory = useCallback(
+    (record: StrategyBacktestHistoryItem) => {
+      if (historyActionBacktestId) {
+        return;
+      }
+      setResultBacktestId(record.backtestId);
+      setResultStrategyLabel(historyStrategyLabel);
+      setResultBacktestDateRange({
+        startDate: record.startDate,
+        endDate: record.endDate,
+      });
+      setResultBacktestTiming({
+        startedAt: record.startedAt ?? record.requestedAt,
+        finishedAt: record.finishedAt,
+        elapsedMs: record.elapsedMs,
+      });
+      setResultBacktestParams(null);
+      closeBacktestHistoryModal();
+    },
+    [closeBacktestHistoryModal, historyActionBacktestId, historyStrategyLabel],
+  );
+
+  const cancelBacktestFromHistory = useCallback(
+    async (record: StrategyBacktestHistoryItem) => {
+      if (historyActionBacktestId) return;
+
+      try {
+        setHistoryActionBacktestId(record.backtestId);
+        setHistoryActionType('cancel');
+        setHistoryError(null);
+        await cancelStrategyBacktest(record.backtestId);
+        setHistoryRecords((prev) =>
+          prev.map((item) =>
+            item.backtestId === record.backtestId ? { ...item, status: 'CANCELED' } : item,
+          ),
+        );
+        setLastBatchRunSummary('백테스트 취소 요청을 전송했습니다.');
+      } catch (error) {
+        const message = axios.isAxiosError(error)
+          ? error.response?.data?.error?.message || '백테스트 취소 요청에 실패했습니다.'
+          : '백테스트 취소 요청에 실패했습니다.';
+        setHistoryError(message);
+      } finally {
+        setHistoryActionBacktestId(null);
+        setHistoryActionType(null);
+      }
+    },
+    [historyActionBacktestId],
+  );
+
+  const deleteBacktestFromHistory = useCallback(
+    async (record: StrategyBacktestHistoryItem) => {
+      if (historyActionBacktestId) return;
+      if (!confirm('이 백테스트 기록을 삭제하시겠습니까?')) return;
+
+      try {
+        setHistoryActionBacktestId(record.backtestId);
+        setHistoryActionType('delete');
+        setHistoryError(null);
+        await deleteStrategyBacktest(record.backtestId);
+        setHistoryRecords((prev) =>
+          prev.filter((item) => item.backtestId !== record.backtestId),
+        );
+      } catch (error) {
+        const message = axios.isAxiosError(error)
+          ? error.response?.data?.error?.message || '백테스트 기록 삭제에 실패했습니다.'
+          : '백테스트 기록 삭제에 실패했습니다.';
+        setHistoryError(message);
+      } finally {
+        setHistoryActionBacktestId(null);
+        setHistoryActionType(null);
+      }
+    },
+    [historyActionBacktestId],
+  );
+
   const applyTemplateLine = (dataId: string, section: Section, option: FilterTemplateOption) => {
     if (isBlockLocked(dataId)) return;
     const base = cloneStrategyMap(strategies[dataId] ?? emptyStrategy());
@@ -1431,6 +1595,11 @@ function StrategyBuilderPageContent() {
 
   const runBatchBacktest = async (params: BacktestRunParams) => {
     if (isBatchBacktestSubmitting) return;
+    if (progressBacktestId) {
+      setLastBatchRunSummary(CONCURRENT_BACKTEST_NOTICE);
+      setIsBatchBacktestOpen(false);
+      return;
+    }
     const target = backtestTargets.find((item) => item.strategyId === params.strategyId);
     if (!target) return;
 
@@ -1469,6 +1638,7 @@ function StrategyBuilderPageContent() {
         setResultBacktestId(result.requestId);
         setResultStrategyLabel(target.label);
         setResultBacktestTiming(nextTiming);
+        setResultBacktestDateRange(null);
         setResultBacktestParams(params);
         setProgressBacktestId(null);
         setProgressStrategyLabel(null);
@@ -1482,9 +1652,7 @@ function StrategyBuilderPageContent() {
       }
       setIsBatchBacktestOpen(false);
     } catch (error) {
-      const message = axios.isAxiosError(error)
-        ? error.response?.data?.error?.message || '백테스트 요청에 실패했습니다.'
-        : '백테스트 요청에 실패했습니다.';
+      const message = resolveBacktestRunErrorMessage(error);
       setLastBatchRunSummary(message);
     } finally {
       setIsBatchBacktestSubmitting(false);
@@ -1937,6 +2105,7 @@ function StrategyBuilderPageContent() {
           onCompleteStrategy: completeStrategy,
           onCancelStrategy: cancelStrategyCreation,
           onDeleteStrategy: cancelStrategyCreation,
+          onOpenBacktestHistory: openBacktestHistoryModal,
           savedStrategies,
           applySavedStrategy: applySavedStrategyToBlock,
           buyPriorityOptions,
@@ -1961,16 +2130,35 @@ function StrategyBuilderPageContent() {
         }}
         onRun={runBatchBacktest}
       />
+      <StrategyBacktestHistoryModal
+        isOpen={isHistoryModalOpen}
+        strategyLabel={historyStrategyLabel}
+        isLoading={isHistoryLoading}
+        error={historyError}
+        records={historyRecords}
+        actionBacktestId={historyActionBacktestId}
+        actionType={historyActionType}
+        onClose={closeBacktestHistoryModal}
+        onSelect={openBacktestResultFromHistory}
+        onCancelRecord={(record) => {
+          void cancelBacktestFromHistory(record);
+        }}
+        onDeleteRecord={(record) => {
+          void deleteBacktestFromHistory(record);
+        }}
+      />
       <StrategyBacktestResultModal
         isOpen={Boolean(resultBacktestId)}
         backtestId={resultBacktestId}
         strategyLabel={resultStrategyLabel}
+        dateRange={resultBacktestDateRange}
         timing={resultBacktestTiming}
         params={resultBacktestParams}
         onClose={() => {
           setResultBacktestId(null);
           setResultStrategyLabel(null);
           setResultBacktestTiming(null);
+          setResultBacktestDateRange(null);
           setResultBacktestParams(null);
           if (typeof window !== 'undefined') {
             window.sessionStorage.removeItem(BACKTEST_RETURN_STATE_KEY);
@@ -2008,6 +2196,7 @@ function StrategyBuilderPageContent() {
             setResultBacktestTiming(prev);
             return null;
           });
+          setResultBacktestDateRange(null);
           setProgressBacktestParams((prev) => {
             setResultBacktestParams(prev);
             return null;

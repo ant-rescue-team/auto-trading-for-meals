@@ -34,6 +34,10 @@ type StrategyBacktestResultModalProps = {
   isOpen: boolean;
   backtestId: string | null;
   strategyLabel?: string | null;
+  dateRange?: {
+    startDate: string | null;
+    endDate: string | null;
+  } | null;
   timing?: {
     startedAt: string | null;
     finishedAt: string | null;
@@ -46,6 +50,10 @@ type StrategyBacktestResultModalProps = {
 type StrategyBacktestResultModalContentProps = {
   backtestId: string;
   strategyLabel?: string | null;
+  dateRange?: {
+    startDate: string | null;
+    endDate: string | null;
+  } | null;
   timing?: {
     startedAt: string | null;
     finishedAt: string | null;
@@ -74,6 +82,7 @@ const clampPercent = (value: number): number => Math.max(0, Math.min(100, Math.f
 function StrategyBacktestResultModalContent({
   backtestId,
   strategyLabel,
+  dateRange,
   timing,
   params,
   onClose,
@@ -92,6 +101,10 @@ function StrategyBacktestResultModalContent({
   const [lastOverviewPingAt, setLastOverviewPingAt] = useState<number | null>(null);
 
   const getCalculatedPeriod = () => {
+    if (dateRange?.startDate && dateRange?.endDate) {
+      return `${dateRange.startDate} ~ ${dateRange.endDate}`;
+    }
+
     // 1. Try params (most reliable for just-run backtests)
     if (params?.startDate) {
       const start = params.startDate;
@@ -620,6 +633,7 @@ export function StrategyBacktestResultModal({
   isOpen,
   backtestId,
   strategyLabel,
+  dateRange,
   timing,
   params,
   onClose,
@@ -633,6 +647,7 @@ export function StrategyBacktestResultModal({
       key={backtestId}
       backtestId={backtestId}
       strategyLabel={strategyLabel}
+      dateRange={dateRange}
       timing={timing}
       params={params}
       onClose={onClose}

@@ -1,6 +1,7 @@
 package com.atm.domain.strategy.service;
 
 import com.atm.domain.strategy.dto.response.StrategyBacktestEventsResponse;
+import com.atm.domain.strategy.dto.response.StrategyBacktestHistoryResponse;
 import com.atm.domain.strategy.dto.response.StrategyBacktestOverviewResponse;
 import com.atm.domain.strategy.dto.response.StrategyBacktestReturnsResponse;
 import com.atm.domain.strategy.dto.response.StrategyLatestBacktestSummaryResponse;
@@ -16,9 +17,11 @@ import com.atm.domain.strategy.repository.StrategyBacktestReturnRepository;
 import com.atm.domain.strategy.repository.StrategyBacktestStockRepository;
 import com.atm.global.exception.BusinessException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -86,6 +89,46 @@ public class StrategyBacktestQueryService {
                     )));
         }
         return summaries;
+    }
+
+    public List<StrategyBacktestHistoryResponse> getHistory(Long userId, Long strategyId, int limit) {
+        if (userId == null || strategyId == null) {
+            return List.of();
+        }
+        int safeLimit = Math.max(1, Math.min(limit, 50));
+        return strategyBacktestRepository
+                .findByUserIdAndStrategyDraftIdOrderByRequestedAtDesc(
+                        userId,
+                        strategyId,
+                        PageRequest.of(0, safeLimit)
+                )
+                .stream()
+                .map(backtest -> {
+                    Long elapsedMs = null;
+                    if (backtest.getRequestedAt() != null && backtest.getFinishedAt() != null) {
+                        elapsedMs = Duration.between(backtest.getRequestedAt(), backtest.getFinishedAt()).toMillis();
+                    }
+                    return new StrategyBacktestHistoryResponse(
+                            strategyId,
+                            backtest.getPublicId(),
+                            backtest.getStatus(),
+                            backtest.getRequestedAt() != null ? backtest.getRequestedAt().toString() : null,
+                            backtest.getRequestedAt() != null ? backtest.getRequestedAt().toString() : null,
+                            backtest.getFinishedAt() != null ? backtest.getFinishedAt().toString() : null,
+                            elapsedMs,
+                            backtest.getStartDate() != null ? backtest.getStartDate().toString() : null,
+                            backtest.getEndDate() != null ? backtest.getEndDate().toString() : null,
+                            backtest.getCapital(),
+                            backtest.getFeeRate(),
+                            backtest.getSlippageRate(),
+                            backtest.getRebalanceCycle(),
+                            backtest.getMaxHoldings(),
+                            backtest.getCagr(),
+                            backtest.getMdd(),
+                            backtest.getWinRate()
+                    );
+                })
+                .toList();
     }
 
     public StrategyBacktestReturnsResponse getReturns(String backtestId, LocalDate from, LocalDate to) {
