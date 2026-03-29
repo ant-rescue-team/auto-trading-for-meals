@@ -781,7 +781,7 @@ export function StrategyBoard({
                 ref={(el) => {
                   blockContainerRefMap.current[block.id] = el;
                 }}
-                className={`group relative w-full overflow-hidden rounded-3xl border border-[#E8E0D4] bg-[#FAF8F5] p-5 shadow-sm transition-all hover:border-[#D8D0C4] hover:shadow-md ${isOtherEditing ? 'pointer-events-none opacity-40' : isStrategyLocked ? 'cursor-not-allowed bg-zinc-50' : 'cursor-pointer'} ${block.id === justCompletedId ? 'animate-in fade-in slide-in-from-bottom-4 duration-700' : ''}`}
+                className={`group relative w-full rounded-3xl border border-[#E8E0D4] bg-[#FAF8F5] p-5 shadow-sm transition-all hover:border-[#D8D0C4] hover:shadow-md ${isOtherEditing ? 'pointer-events-none opacity-40' : isStrategyLocked ? 'cursor-not-allowed bg-zinc-50' : 'cursor-pointer'} ${block.id === justCompletedId ? 'animate-in fade-in slide-in-from-bottom-4 duration-700' : ''}`}
                 onClick={() => {
                   if (!isOtherEditing && !isStrategyLocked) {
                     onEnterEditMode(block.id);
@@ -816,9 +816,9 @@ export function StrategyBoard({
                 {/* 5컬럼 레이아웃 영역 (베이지 네모 레이어 제거 후 일체화) */}
                 <div className="relative">
                   {isStrategyLocked && (
-                    <div className="pointer-events-none absolute top-full left-1/2 z-[70] mt-2 w-max -translate-x-1/2 translate-y-1 rounded-xl bg-[var(--color-oatmeal-brown)] px-3 py-1.5 text-[11px] font-bold text-white opacity-0 shadow-lg transition-all duration-300 group-hover:translate-y-0 group-hover:opacity-100">
+                    <div className="pointer-events-none absolute bottom-full left-1/2 z-[70] mb-2 w-max -translate-x-1/2 translate-y-[-4px] rounded-xl bg-[var(--color-oatmeal-brown)] px-3 py-1.5 text-[11px] font-bold text-white opacity-0 shadow-lg transition-all duration-300 group-hover:translate-y-0 group-hover:opacity-100">
                       실행중인 전략은 변경할 수 없습니다.
-                      <div className="absolute -top-1 left-1/2 h-2 w-2 -translate-x-1/2 rotate-45 bg-[var(--color-oatmeal-brown)]" />
+                      <div className="absolute -bottom-1 left-1/2 h-2 w-2 -translate-x-1/2 rotate-45 bg-[var(--color-oatmeal-brown)]" />
                     </div>
                   )}
 
@@ -970,9 +970,9 @@ export function StrategyBoard({
                 onClick={() => setSelectedDataId(block.id)}
               >
                 {isStrategyLocked && (
-                  <div className="pointer-events-none absolute top-full left-1/2 z-[70] mt-2 w-max -translate-x-1/2 translate-y-1 rounded-xl bg-[var(--color-oatmeal-brown)] px-3 py-1.5 text-[11px] font-bold text-white opacity-0 shadow-lg transition-all duration-300 group-hover:translate-y-0 group-hover:opacity-100">
+                  <div className="pointer-events-none absolute bottom-full left-1/2 z-[70] mb-2 w-max -translate-x-1/2 translate-y-[-4px] rounded-xl bg-[var(--color-oatmeal-brown)] px-3 py-1.5 text-[11px] font-bold text-white opacity-0 shadow-lg transition-all duration-300 group-hover:translate-y-0 group-hover:opacity-100">
                     실행중인 전략은 변경할 수 없습니다.
-                    <div className="absolute -top-1 left-1/2 h-2 w-2 -translate-x-1/2 rotate-45 bg-[var(--color-oatmeal-brown)]" />
+                    <div className="absolute -bottom-1 left-1/2 h-2 w-2 -translate-x-1/2 rotate-45 bg-[var(--color-oatmeal-brown)]" />
                   </div>
                 )}
                 <div className={isCompact ? 'mb-2' : 'mb-5'}>
