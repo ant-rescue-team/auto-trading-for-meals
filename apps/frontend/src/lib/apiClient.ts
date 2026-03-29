@@ -30,6 +30,8 @@ apiClient.interceptors.response.use(
     const method = error?.config?.method?.toUpperCase?.() || 'UNKNOWN';
     const url = error?.config?.url || 'UNKNOWN_URL';
     const originalRequest = error?.config;
+    const isNotificationApiNotFound =
+      status === 404 && typeof url === 'string' && /^\/api\/users\/notifications(?:\/|$)/.test(url);
 
     // 401이고, /api/auth/refresh 요청 자체가 실패한 게 아닌 경우에만 재시도
     if (status === 401 && !originalRequest._retry && url !== '/api/auth/refresh') {
@@ -52,7 +54,9 @@ apiClient.interceptors.response.use(
       }
     }
 
-    console.error('[API Error]', status, error?.message, `${method} ${url}`);
+    if (!isNotificationApiNotFound) {
+      console.error('[API Error]', status, error?.message, `${method} ${url}`);
+    }
     return Promise.reject(error);
   },
 );

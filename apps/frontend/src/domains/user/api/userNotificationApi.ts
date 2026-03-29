@@ -1,4 +1,5 @@
 import apiClient from '@/lib/apiClient';
+import axios from 'axios';
 
 interface ApiResponse<T> {
   data: T;
@@ -23,20 +24,54 @@ export interface UserNotificationListResult {
 }
 
 export const fetchMyNotifications = async (limit = 20): Promise<UserNotificationListResult> => {
-  const response = await apiClient.get<ApiResponse<UserNotificationListResult>>('/api/users/notifications', {
-    params: { limit },
-  });
-  return response.data.data;
+  try {
+    const response = await apiClient.get<ApiResponse<UserNotificationListResult>>(
+      '/api/users/notifications',
+      {
+        params: { limit },
+      },
+    );
+    return response.data.data;
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response?.status === 404) {
+      return {
+        unreadCount: 0,
+        notifications: [],
+      };
+    }
+    throw error;
+  }
 };
 
 export const markAllNotificationsRead = async (): Promise<void> => {
-  await apiClient.patch('/api/users/notifications/read-all');
+  try {
+    await apiClient.patch('/api/users/notifications/read-all');
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response?.status === 404) {
+      return;
+    }
+    throw error;
+  }
 };
 
 export const deleteMyNotification = async (notificationId: number): Promise<void> => {
-  await apiClient.delete(`/api/users/notifications/${notificationId}`);
+  try {
+    await apiClient.delete(`/api/users/notifications/${notificationId}`);
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response?.status === 404) {
+      return;
+    }
+    throw error;
+  }
 };
 
 export const deleteAllMyNotifications = async (): Promise<void> => {
-  await apiClient.delete('/api/users/notifications');
+  try {
+    await apiClient.delete('/api/users/notifications');
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response?.status === 404) {
+      return;
+    }
+    throw error;
+  }
 };

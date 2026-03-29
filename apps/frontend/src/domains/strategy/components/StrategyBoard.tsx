@@ -12,6 +12,8 @@ import {
   TrendingUp,
   History,
   X,
+  LayoutDashboard,
+  Activity,
 } from 'lucide-react';
 import {
   emptyStrategy,
@@ -696,6 +698,8 @@ export function StrategyBoard({
   >({});
   // 포커스 모드 상태 (2차 상세보기용)
   const [focusedSection, setFocusedSection] = useState<Section | null>(null);
+  // 방금 완료 버튼을 눌렀는지 여부 (애니메이션용)
+  const [justCompletedId, setJustCompletedId] = useState<string | null>(null);
   const [deleteConfirmDataId, setDeleteConfirmDataId] = useState<string | null>(null);
 
   const blockContainerRefMap = useRef<Record<string, HTMLDivElement | null>>({});
@@ -750,6 +754,24 @@ export function StrategyBoard({
               isSidebarOpen && selectedDataId === b.id && b.mode === 'custom' && !b.isCompleted,
           );
           const isOtherEditing = isAnyBlockEditing && !canEditInBoard;
+          const optionsBySection = filterTemplateOptionsBySection;
+
+          const getSectionIcon = (section: Section) => {
+            switch (section) {
+              case 'universe':
+                return Globe;
+              case 'entry':
+                return Target;
+              case 'regime':
+                return TrendingUp;
+              case 'sizing':
+                return LayoutDashboard;
+              case 'exit':
+                return Flag;
+              default:
+                return Info;
+            }
+          };
 
           // 완료된 전략 → 미니 카드 (Pipeline UI)
           if (isCompact) {
@@ -759,94 +781,121 @@ export function StrategyBoard({
                 ref={(el) => {
                   blockContainerRefMap.current[block.id] = el;
                 }}
-                className={`group relative rounded-xl border p-3 transition ${isOtherEditing ? 'pointer-events-none border-zinc-200 bg-zinc-100 opacity-40' : isStrategyLocked ? 'cursor-not-allowed border-zinc-200 bg-zinc-100' : 'cursor-pointer border-zinc-200 bg-white hover:border-zinc-300'}`}
+                className={`group relative w-full overflow-hidden rounded-3xl border border-[#E8E0D4] bg-[#FAF8F5] p-5 shadow-sm transition-all hover:border-[#D8D0C4] hover:shadow-md ${isOtherEditing ? 'pointer-events-none opacity-40' : isStrategyLocked ? 'cursor-not-allowed bg-zinc-50' : 'cursor-pointer'} ${block.id === justCompletedId ? 'animate-in fade-in slide-in-from-bottom-4 duration-700' : ''}`}
                 onClick={() => {
                   if (!isOtherEditing && !isStrategyLocked) {
                     onEnterEditMode(block.id);
                   }
                 }}
               >
-                {isStrategyLocked && (
-                  <div className="pointer-events-none absolute top-full left-1/2 z-[70] mt-2 w-max -translate-x-1/2 translate-y-1 rounded-xl bg-[var(--color-oatmeal-brown)] px-3 py-1.5 text-[11px] font-bold text-white opacity-0 shadow-lg transition-all duration-300 group-hover:translate-y-0 group-hover:opacity-100">
-                    실행중인 전략은 변경할 수 없습니다.
-                    <div className="absolute -top-1 left-1/2 h-2 w-2 -translate-x-1/2 rotate-45 bg-[var(--color-oatmeal-brown)]" />
-                  </div>
-                )}
-                <div className="mb-2.5 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div>
-                      <div className="text-[13px] font-semibold text-zinc-900">
-                        {block.strategyName}
-                      </div>
+                {/* 상단 정보 영역 (베이지 배경 쉘에 직접 위치) */}
+                <div className="mb-5 flex items-start justify-between">
+                  <div className="flex flex-col gap-1">
+                    <h3 className="text-[17px] font-extrabold tracking-tight text-[#4A3F35]">
+                      {block.strategyName}
+                    </h3>
+                    <div className="flex items-center gap-2">
                       {lockLabel && (
-                        <div className="mt-0.5 text-[10px] font-semibold text-rose-600">
+                        <span className="rounded border border-rose-100 bg-rose-50 px-1.5 py-0.5 text-[9px] font-bold text-rose-600">
                           {lockLabel}
-                        </div>
+                        </span>
                       )}
-                      <div className="mt-0.5 text-[10px] text-zinc-400">
+                      <span className="text-[11px] font-medium text-[#7A6D5E]/80">
                         우선순위: {formatBuyPrioritySummary(block.buyPriority, buyPriorityOptions)}
-                      </div>
+                      </span>
                     </div>
                   </div>
-                  <button type="button" className="text-[10px] text-zinc-500 hover:text-zinc-700">
+                  <button
+                    type="button"
+                    className="rounded-full border border-[#D4C9B8]/60 bg-white/80 px-4 py-1.5 text-[10.5px] font-bold text-[#7A6D5E] shadow-sm backdrop-blur-sm transition-colors hover:bg-white hover:text-[#4A3F35]"
+                  >
                     상세 보기
                   </button>
                 </div>
 
-                <div className="flex items-start gap-6 pb-1">
-                  {sections.map((s, idx) => {
-                    const rules = rowStrategy[s];
-                    const lines = rules
-                      .map((rule) => rule.expression)
-                      .filter(
-                        (line) =>
-                          !line.includes('관리종목') &&
-                          !line.includes('거래정지') &&
-                          !line.includes('관심종목'),
-                      );
-                    if (lines.length === 0) return null;
-                    const tone = sectionCardTone[s];
-                    const options = filterTemplateOptionsBySection[s] ?? [];
-                    const summaries = lines.map((line) => formatKoreanLine(line, options));
+                {/* 5컬럼 레이아웃 영역 (베이지 네모 레이어 제거 후 일체화) */}
+                <div className="relative">
+                  {isStrategyLocked && (
+                    <div className="pointer-events-none absolute top-full left-1/2 z-[70] mt-2 w-max -translate-x-1/2 translate-y-1 rounded-xl bg-[var(--color-oatmeal-brown)] px-3 py-1.5 text-[11px] font-bold text-white opacity-0 shadow-lg transition-all duration-300 group-hover:translate-y-0 group-hover:opacity-100">
+                      실행중인 전략은 변경할 수 없습니다.
+                      <div className="absolute -top-1 left-1/2 h-2 w-2 -translate-x-1/2 rotate-45 bg-[var(--color-oatmeal-brown)]" />
+                    </div>
+                  )}
 
-                    return (
-                      <React.Fragment key={`${block.id}-pipe-${s}`}>
-                        {idx > 0 && (
-                          <span className="flex-shrink-0 self-center text-[#C4BFB6]">
-                            <ChevronRight className="h-3.5 w-3.5" />
-                          </span>
-                        )}
-                        <div className="flex max-w-[280px] min-w-[120px] flex-auto flex-col gap-2">
-                          {/* 섹션 헤더: 도트 + 이름 */}
-                          <div className="flex items-center gap-2">
-                            <span
-                              className="inline-block h-2 w-2 rounded-full"
-                              style={{ backgroundColor: tone.dotColor }}
-                            />
-                            <span className="text-[12px] font-bold text-zinc-600">
-                              {sectionMeta[s].code}
-                            </span>
-                          </div>
-                          {/* pill 태그 조건 목록 */}
-                          <div className="flex flex-col items-start gap-1.5">
-                            {summaries.map((summary, summaryIndex) => (
+                  <div className="flex w-full items-stretch gap-1">
+                    {sections.map((s, sIdx) => {
+                      const rules = rowStrategy[s];
+                      const tone = sectionCardTone[s];
+                      const meta = sectionMeta[s];
+                      const options = optionsBySection[s] ?? [];
+                      const isLast = sIdx === sections.length - 1;
+
+                      return (
+                        <React.Fragment key={`${block.id}-view-group-${s}`}>
+                          <div
+                            className={`flex min-h-[160px] flex-1 flex-col rounded-2xl p-3 transition-colors ${tone.body}`}
+                          >
+                            {/* 섹션 헤더 (Dot + Title + Subtitle) */}
+                            <div className="mb-4 flex items-start gap-2 px-1">
                               <span
-                                key={`${block.id}-pipe-${s}-${summaryIndex}`}
-                                className="inline-block rounded-full border px-2 py-0.5 text-[10px] leading-snug font-medium"
-                                style={{
-                                  backgroundColor: `${tone.dotColor}14`,
-                                  borderColor: `${tone.dotColor}55`,
-                                  color: tone.dotColor,
-                                }}
-                              >
-                                {summary}
-                              </span>
-                            ))}
+                                className="mt-1.5 inline-block h-2 w-2 shrink-0 rounded-full shadow-sm"
+                                style={{ backgroundColor: tone.dotColor }}
+                              />
+                              <div className="flex flex-col overflow-hidden">
+                                <span className="text-[12px] leading-snug font-extrabold tracking-tight break-keep text-zinc-900">
+                                  {tone.title}
+                                </span>
+                                <span className="mt-0.5 text-[9px] font-bold break-keep text-zinc-500/80">
+                                  {meta.label}
+                                </span>
+                              </div>
+                            </div>
+
+                            {/* 섹션 바디 */}
+                            <div
+                              className={`flex flex-1 flex-col gap-2 rounded-2xl border border-zinc-200/50 ${tone.row} p-2.5 shadow-sm`}
+                            >
+                              {rules.length === 0 ? (
+                                <div className="flex flex-1 items-center justify-center py-6">
+                                  <span className="text-[10px] font-bold text-zinc-400 italic opacity-40">
+                                    등록된 필터 없음
+                                  </span>
+                                </div>
+                              ) : (
+                                rules.map((rule, ruleIdx) => {
+                                  const summary = formatKoreanLine(rule.expression, options);
+                                  const option = findOptionForRule?.(rule, options);
+                                  const title = option?.summaryName || rule.templateCode || '필터';
+
+                                  return (
+                                    <div
+                                      key={`${block.id}-view-${s}-${ruleIdx}`}
+                                      className="flex flex-col gap-0.5 rounded-xl border-2 bg-white px-2.5 py-1.5 shadow-sm transition-all hover:shadow-md"
+                                      style={{ borderColor: tone.dotColor }}
+                                    >
+                                      <div
+                                        className={`text-[11px] leading-tight font-extrabold ${tone.value}`}
+                                      >
+                                        {title}
+                                      </div>
+                                      <div className="line-clamp-2 text-[9.5px] leading-relaxed font-medium text-zinc-500">
+                                        {summary}
+                                      </div>
+                                    </div>
+                                  );
+                                })
+                              )}
+                            </div>
                           </div>
-                        </div>
-                      </React.Fragment>
-                    );
-                  })}
+                          {!isLast && (
+                            <div className="flex w-6 flex-shrink-0 items-center justify-center self-stretch pt-12 opacity-40">
+                              <ChevronRight size={16} className="text-[#A09888]" />
+                            </div>
+                          )}
+                        </React.Fragment>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             );
@@ -917,7 +966,7 @@ export function StrategyBoard({
             >
               <div
                 data-tutorial-id={selectedDataId === block.id ? 'strategy-card-primary' : undefined}
-                className={`w-full min-w-0 rounded-xl border ${isCompact ? 'p-2.5' : 'p-3'} ${selectedDataId === block.id ? 'border-[var(--color-oatmeal-brown)]/40 bg-white ring-1 ring-[var(--color-oatmeal-brown)]/20' : 'border-zinc-200 bg-white'}`}
+                className={`w-full min-w-0 rounded-3xl border ${isCompact ? 'p-2.5' : 'p-5'} ${selectedDataId === block.id ? 'border-[#D8D0C4] bg-[#FAF8F5] shadow-lg ring-1 ring-[#D8D0C4]/20' : 'border-[#E8E0D4] bg-[#FAF8F5]'} ${block.id === justCompletedId ? 'animate-in fade-in slide-in-from-bottom-4 duration-700' : ''}`}
                 onClick={() => setSelectedDataId(block.id)}
               >
                 {isStrategyLocked && (
@@ -926,7 +975,7 @@ export function StrategyBoard({
                     <div className="absolute -top-1 left-1/2 h-2 w-2 -translate-x-1/2 rotate-45 bg-[var(--color-oatmeal-brown)]" />
                   </div>
                 )}
-                <div className={isCompact ? 'mb-2' : 'mb-3'}>
+                <div className={isCompact ? 'mb-2' : 'mb-5'}>
                   <div
                     className={`flex items-center justify-between ${canEditInBoard && isEditMode ? 'cursor-pointer rounded-lg px-1 py-0.5 transition-colors hover:bg-[#F5F0EA]' : ''}`}
                     onClick={(e) => {
@@ -948,13 +997,13 @@ export function StrategyBoard({
                           type="text"
                           value={block.strategyName}
                           onChange={(e) => updateStrategyName(block.id, e.target.value)}
-                          className="w-[240px] border-b border-transparent bg-transparent text-base font-semibold text-zinc-900 transition-colors outline-none placeholder:text-zinc-400 hover:border-zinc-300 focus:border-[var(--color-oatmeal-brown)]"
+                          className="w-[240px] border-b border-transparent bg-transparent text-[17px] font-extrabold text-zinc-900 transition-colors outline-none placeholder:text-zinc-400 hover:border-zinc-300 focus:border-[var(--color-oatmeal-brown)]"
                           placeholder="전략 이름"
                           onClick={(e) => e.stopPropagation()}
                         />
                       ) : (
                         <div
-                          className={`${isCompact ? 'text-sm' : 'text-base'} font-semibold text-zinc-900`}
+                          className={`${isCompact ? 'text-sm' : 'text-[17px]'} font-extrabold text-zinc-900`}
                         >
                           {block.strategyName}
                         </div>
@@ -1080,6 +1129,8 @@ export function StrategyBoard({
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
+                            setJustCompletedId(block.id);
+                            setTimeout(() => setJustCompletedId(null), 1000);
                             onCompleteStrategy(block.id);
                           }}
                           className="rounded-md border border-zinc-200 bg-zinc-100 px-3 py-1.5 text-xs font-bold text-zinc-900 hover:bg-white"
@@ -1090,10 +1141,9 @@ export function StrategyBoard({
                     </div>
                   </div>
 
-                  <div className="mt-2 text-[11px] text-zinc-400">
-                    우선순위:{' '}
-                    <span className="font-medium text-zinc-700">
-                      {formatBuyPrioritySummary(block.buyPriority, buyPriorityOptions)}
+                  <div className="mt-1 flex items-center gap-2">
+                    <span className="text-[11px] font-medium text-zinc-400">
+                      우선순위: {formatBuyPrioritySummary(block.buyPriority, buyPriorityOptions)}
                     </span>
                   </div>
 
@@ -1125,7 +1175,7 @@ export function StrategyBoard({
 
                 <div
                   ref={(el) => setViewportRef(block.id, el)}
-                  className={`rounded-2xl border border-[#E8E0D4] bg-[#FAF8F5] p-4 ${isCompact ? 'overflow-hidden' : 'cursor-pointer overflow-visible'}`}
+                  className={`relative mt-2 p-4 ${isCompact ? 'overflow-hidden' : 'cursor-pointer overflow-visible'}`}
                   onClick={(e) => {
                     if (!isEditMode || !canEditInBoard) return;
                     if (e.target === e.currentTarget) {
@@ -1152,7 +1202,7 @@ export function StrategyBoard({
                     </div>
                   )}
                   <div
-                    className={`flex w-full transition-all duration-300 ${focusedSection ? 'gap-0.5' : 'gap-1.5'}`}
+                    className={`flex w-full ${focusedSection ? 'gap-0.5' : 'gap-1'}`}
                     data-tutorial-id={
                       selectedDataId === block.id ? 'strategy-section-grid' : undefined
                     }
@@ -1332,7 +1382,7 @@ export function StrategyBoard({
                                 ? `strategy-section-${section}`
                                 : undefined
                             }
-                            className={`relative flex h-full touch-none flex-col overflow-hidden rounded-2xl ${isMinimized ? 'px-1' : 'px-2.5'} py-3 transition-all duration-300 ${isMinimized ? 'bg-transparent' : tone.body}`}
+                            className={`relative flex h-full touch-none flex-col overflow-hidden rounded-2xl transition-all duration-500 ease-in-out ${isMinimized ? 'p-1' : 'p-3'} ${isMinimized ? 'bg-transparent' : tone.body}`}
                             style={{ ...sectionFlexStyle, opacity: isFutureSection ? 0.62 : 1 }}
                           >
                             {/* 섹션 헤더 — 클릭 시 포커스 토글 */}
@@ -1621,7 +1671,9 @@ export function StrategyBoard({
                                                         {/* 내부 여백 */}
                                                         <div className="flex flex-col gap-1.5 p-3">
                                                           <div className="flex items-center gap-1.5">
-                                                            <div className="text-[13px] leading-tight font-semibold text-[#7A5D3B]">
+                                                            <div
+                                                              className={`truncate text-[10.5px] leading-tight font-extrabold ${tone.value}`}
+                                                            >
                                                               {option.summaryName}
                                                             </div>
                                                             {showOptionStateBadge && (
@@ -1900,9 +1952,10 @@ export function StrategyBoard({
                             </div>
                           </div>
                           {idx < sections.length - 1 && (
-                            <div className="flex shrink-0 items-center self-center py-8">
+                            <div className="flex w-6 flex-shrink-0 items-center justify-center self-stretch pt-12 opacity-40">
                               <ChevronRight
-                                className={`h-3 w-3 transition-colors ${focusedSection ? 'text-[#D4C9B8]/30' : 'text-[#D4C9B8]'}`}
+                                size={16}
+                                className={`transition-colors ${focusedSection ? 'text-[#D4C9B8]/30' : 'text-[#A09888]'}`}
                               />
                             </div>
                           )}
@@ -2020,6 +2073,8 @@ export function StrategyBoard({
                         <button
                           type="button"
                           onClick={() => {
+                            setJustCompletedId(block.id);
+                            setTimeout(() => setJustCompletedId(null), 1000);
                             onCompleteStrategy(block.id);
                             setScopeOpenDataId(null);
                             setCompletionFlowDataId(null);
