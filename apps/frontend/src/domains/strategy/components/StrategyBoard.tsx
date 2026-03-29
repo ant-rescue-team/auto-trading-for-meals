@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import ConfirmModal from '@/components/common/ConfirmModal';
 import {
   ChevronDown,
   ChevronRight,
@@ -695,6 +696,7 @@ export function StrategyBoard({
   >({});
   // 포커스 모드 상태 (2차 상세보기용)
   const [focusedSection, setFocusedSection] = useState<Section | null>(null);
+  const [deleteConfirmDataId, setDeleteConfirmDataId] = useState<string | null>(null);
 
   const blockContainerRefMap = useRef<Record<string, HTMLDivElement | null>>({});
   const visibleBlockIdsKey = visibleBlocks.map((item) => item.id).join('|');
@@ -1051,8 +1053,7 @@ export function StrategyBoard({
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            if (confirm('정말로 이 전략을 삭제하시겠습니까?'))
-                              onDeleteStrategy?.(block.id);
+                            setDeleteConfirmDataId(block.id);
                           }}
                           className="flex items-center justify-center rounded-md border border-rose-200 bg-rose-50 px-2 py-1 text-xs text-rose-600 hover:bg-rose-100"
                         >
@@ -2065,6 +2066,21 @@ export function StrategyBoard({
           </div>
         )}
       </div>
+
+      <ConfirmModal
+        isOpen={deleteConfirmDataId !== null}
+        title="전략 삭제"
+        message="정말로 이 전략을 삭제하시겠습니까?"
+        confirmText="삭제"
+        cancelText="취소"
+        onConfirm={() => {
+          if (deleteConfirmDataId) {
+            onDeleteStrategy?.(deleteConfirmDataId);
+          }
+          setDeleteConfirmDataId(null);
+        }}
+        onCancel={() => setDeleteConfirmDataId(null)}
+      />
     </div>
   );
 }

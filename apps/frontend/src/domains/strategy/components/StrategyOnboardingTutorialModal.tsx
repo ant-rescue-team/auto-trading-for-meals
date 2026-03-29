@@ -41,10 +41,18 @@ const ACTIVE_STRATEGY_SELECTOR = '[data-tutorial-id="strategy-card-primary"]';
 const BUY_PRIORITY_BUTTON_SELECTOR = '[data-tutorial-id="strategy-buy-priority-button"]';
 const BUY_PRIORITY_SUBMIT_SELECTOR = '[data-tutorial-id="strategy-buy-priority-submit"]';
 const SCOPE_COMPLETE_SELECTOR = '[data-tutorial-id="strategy-scope-complete"]';
+const BACKTEST_BUTTON_SELECTOR = '[data-tutorial-id="strategy-backtest-button"]';
 const getSectionNextButtonSelector = (section: Section) =>
   `[data-tutorial-id="strategy-section-next-${section}"]`;
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
+const isSelectorVisible = (selector: string) => {
+  if (typeof document === 'undefined') return false;
+  const element = document.querySelector(selector);
+  if (!(element instanceof HTMLElement)) return false;
+  const rect = element.getBoundingClientRect();
+  return rect.width > 0 && rect.height > 0;
+};
 
 const getSelectableRange = (policy?: FilterSectionPolicyJson) => ({
   min: policy?.minSelectable ?? 0,
@@ -113,21 +121,30 @@ export function StrategyOnboardingTutorialModal({
         helpText: '전략 저장이 완료되어야 실행 대상에 포함됩니다.',
       },
       {
-        id: 'backtest-modal',
+        id: 'backtest-step-strategy',
         type: 'action' as const,
         selector: '[data-tutorial-id="strategy-backtest-modal"]',
-        title: '백테스트 설정',
-        actionLabel: '전략/기간/금액을 확인하세요',
-        helpText: '실행 전에 전략 대상과 파라미터가 의도와 맞는지 점검합니다.',
+        title: '백테스트 - 전략 선택',
+        actionLabel: '실행할 전략을 선택하세요',
+        helpText: '백테스트를 실행할 전략을 목록에서 선택합니다.',
         requiresTargetVisible: true,
       },
       {
-        id: 'backtest-run',
+        id: 'backtest-step-period',
         type: 'action' as const,
-        selector: '[data-tutorial-id="strategy-backtest-run-button"]',
-        title: '백테스트 실행',
-        actionLabel: '실행 버튼을 눌러 검증을 시작하세요',
-        helpText: '요청이 접수되면 결과 모달에서 실행 상태와 요청 ID를 확인할 수 있습니다.',
+        selector: '[data-tutorial-id="strategy-backtest-modal"]',
+        title: '백테스트 - 기간 설정',
+        actionLabel: '투자 시작일과 검증 기간을 설정하세요',
+        helpText: '시작일과 기간(안정 5년 / 빠른 1년)을 선택합니다.',
+        requiresTargetVisible: true,
+      },
+      {
+        id: 'backtest-step-options',
+        type: 'action' as const,
+        selector: '[data-tutorial-id="strategy-backtest-modal"]',
+        title: '백테스트 - 실행 옵션',
+        actionLabel: '금액, 리밸런싱, 비용을 확인하고 실행하세요',
+        helpText: '모든 옵션을 확인한 후 실행 버튼을 눌러 백테스트를 시작합니다.',
         requiresTargetVisible: true,
       },
     ],
@@ -160,11 +177,7 @@ export function StrategyOnboardingTutorialModal({
   const scopeModalStepIndex = steps.findIndex((step) => step.id === 'scope-modal');
   const isNextStepTargetVisible = (() => {
     if (!nextStep?.requiresTargetVisible) return true;
-    if (typeof document === 'undefined') return false;
-    const element = document.querySelector(nextStep.selector);
-    if (!(element instanceof HTMLElement)) return false;
-    const rect = element.getBoundingClientRect();
-    return rect.width > 0 && rect.height > 0;
+    return isSelectorVisible(nextStep.selector);
   })();
 
   const clearTargetStyles = () => {
@@ -224,6 +237,10 @@ export function StrategyOnboardingTutorialModal({
     if (isStrategyPrepared) {
       selectors.push(ACTIVE_STRATEGY_SELECTOR);
     }
+    // 백테스트 열기 단계에서 백테스트 버튼도 하이라이트
+    if (currentStep.id === 'backtest-trigger') {
+      selectors.push(BACKTEST_BUTTON_SELECTOR);
+    }
 
     const uniqueSelectors = [...new Set(selectors)];
     const highlighted = uniqueSelectors
@@ -233,7 +250,7 @@ export function StrategyOnboardingTutorialModal({
     highlighted.forEach((element) => element.classList.add('tutorial-target-emphasis'));
     highlightedElementsRef.current = highlighted;
     return clearTargetStyles;
-  }, [isOpen, isStrategyPrepared, tutorialTargetSelector]);
+  }, [isOpen, isStrategyPrepared, tutorialTargetSelector, currentStep.id]);
 
   useEffect(() => {
     if (!isOpen || !isStrategyPrepared || !activeSection) return;
@@ -249,13 +266,42 @@ export function StrategyOnboardingTutorialModal({
   useEffect(() => {
     if (!isOpen || !isStrategyPrepared) return;
     if (currentStep.id !== 'backtest-trigger') return;
-    if (!isNextStepTargetVisible) return;
-    setStepIndex((prev) => {
-      const safePrev = Math.min(prev, steps.length - 1);
-      if (steps[safePrev]?.id !== 'backtest-trigger') return prev;
-      return Math.min(safePrev + 1, steps.length - 1);
-    });
-  }, [currentStep.id, isNextStepTargetVisible, isOpen, isStrategyPrepared, steps]);
+    const backtestButton = document.querySelector(BACKTEST_BUTTON_SELECTOR);
+    if (!(backtestButton instanceof HTMLElement)) return;
+
+    const moveToNextStep = () => {
+      window.requestAnimationFrame(() => {
+        setStepIndex((prev) => {
+          const safePrev = Math.min(prev, steps.length - 1);
+          if (steps[safePrev]?.id !== 'backtest-trigger') return prev;
+          return Math.min(safePrev + 1, steps.length - 1);
+        });
+      });
+    };
+
+    backtestButton.addEventListener('click', moveToNextStep);
+    return () => backtestButton.removeEventListener('click', moveToNextStep);
+  }, [currentStep.id, isOpen, isStrategyPrepared, steps]);
+
+  // 백테스트 모달 내부 단계 자동 이동: 백테스트 모달의 "다음" 버튼 클릭 감지
+  useEffect(() => {
+    if (!isOpen || !isStrategyPrepared) return;
+    const backtestStepMap: Record<string, number> = {
+      'backtest-step-strategy': 0,
+      'backtest-step-period': 1,
+      'backtest-step-options': 2,
+    };
+    const expectedModalStep = backtestStepMap[currentStep.id];
+    if (expectedModalStep === undefined) return;
+
+    // 백테스트 모달 내부의 스텝 버튼을 클릭해서 해당 스텝으로 이동시킴
+    const modalEl = document.querySelector('[data-tutorial-id="strategy-backtest-modal"]');
+    if (!modalEl) return;
+    const stepButtons = modalEl.querySelectorAll('.grid.grid-cols-3 button');
+    if (stepButtons[expectedModalStep] instanceof HTMLButtonElement) {
+      stepButtons[expectedModalStep].click();
+    }
+  }, [currentStep.id, isOpen, isStrategyPrepared]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -366,6 +412,24 @@ export function StrategyOnboardingTutorialModal({
       return;
     }
 
+    // 백테스트 모달 내부 단계 전환
+    if (currentStep.id === 'backtest-step-strategy' || currentStep.id === 'backtest-step-period') {
+      // 백테스트 모달 내부의 "다음" 버튼을 클릭
+      const modalEl = document.querySelector('[data-tutorial-id="strategy-backtest-modal"]');
+      if (modalEl) {
+        // 모달 하단의 "다음" 버튼 찾기
+        const allButtons = modalEl.querySelectorAll('button');
+        for (const btn of allButtons) {
+          if (btn.textContent?.trim() === '다음' && !btn.disabled) {
+            btn.click();
+            break;
+          }
+        }
+      }
+      setStepIndex((prev) => Math.min(prev + 1, steps.length - 1));
+      return;
+    }
+
     if (!nextStep) {
       onClose();
       return;
@@ -438,7 +502,8 @@ export function StrategyOnboardingTutorialModal({
   const tooltipStyle = (() => {
     const viewportWidth = viewport.width > 0 ? viewport.width : 1200;
     const viewportHeight = viewport.height > 0 ? viewport.height : 800;
-    const width = Math.min(TOOLTIP_WIDTH, Math.max(280, viewportWidth - EDGE_GAP * 2));
+    const baseWidth = currentStep.id === 'backtest-trigger' ? 420 : TOOLTIP_WIDTH;
+    const width = Math.min(baseWidth, Math.max(280, viewportWidth - EDGE_GAP * 2));
     const estimatedHeight = isDetailOpen ? TOOLTIP_ESTIMATED_HEIGHT + 80 : TOOLTIP_ESTIMATED_HEIGHT;
 
     if (!targetRect) {
@@ -472,24 +537,45 @@ export function StrategyOnboardingTutorialModal({
       viewportWidth - width - EDGE_GAP,
     );
 
-    const candidates = [
-      {
-        left: targetRect.left + targetRect.width + TOOLTIP_GAP,
-        top: verticalAlignedTop,
-      },
-      {
-        left: targetRect.left - width - TOOLTIP_GAP,
-        top: verticalAlignedTop,
-      },
-      {
-        left: centeredLeft,
-        top: targetRect.top + targetRect.height + TOOLTIP_GAP,
-      },
-      {
-        left: centeredLeft,
-        top: targetRect.top - estimatedHeight - TOOLTIP_GAP,
-      },
-    ];
+    // exit 섹션(5번째 단계)에서는 왼쪽 배치를 우선하여 겹침 방지
+    const isExitSection = currentStep.type === 'section' && currentStep.section === 'exit';
+    const candidates = isExitSection
+      ? [
+          {
+            left: targetRect.left - width - TOOLTIP_GAP,
+            top: verticalAlignedTop,
+          },
+          {
+            left: centeredLeft,
+            top: targetRect.top - estimatedHeight - TOOLTIP_GAP,
+          },
+          {
+            left: targetRect.left + targetRect.width + TOOLTIP_GAP,
+            top: verticalAlignedTop,
+          },
+          {
+            left: centeredLeft,
+            top: targetRect.top + targetRect.height + TOOLTIP_GAP,
+          },
+        ]
+      : [
+          {
+            left: targetRect.left + targetRect.width + TOOLTIP_GAP,
+            top: verticalAlignedTop,
+          },
+          {
+            left: targetRect.left - width - TOOLTIP_GAP,
+            top: verticalAlignedTop,
+          },
+          {
+            left: centeredLeft,
+            top: targetRect.top + targetRect.height + TOOLTIP_GAP,
+          },
+          {
+            left: centeredLeft,
+            top: targetRect.top - estimatedHeight - TOOLTIP_GAP,
+          },
+        ];
 
     const best = candidates.find(
       (candidate) =>
@@ -511,8 +597,11 @@ export function StrategyOnboardingTutorialModal({
     <>
       <div className="pointer-events-none fixed inset-0 z-[75] bg-zinc-950/40" />
       <div className="pointer-events-none fixed inset-0 z-[110]">
-      <div className="pointer-events-auto absolute z-[111]" style={tooltipStyle}>
-        <div className="rounded-xl border border-zinc-200 bg-white p-3 shadow-lg">
+      <div className="pointer-events-auto absolute z-[111]" style={{ left: tooltipStyle.left, top: tooltipStyle.top, width: tooltipStyle.width, minWidth: tooltipStyle.width }}>
+        <div
+          className="overflow-hidden rounded-xl border border-zinc-200 bg-white p-3 shadow-lg"
+          style={{ minWidth: tooltipStyle.width }}
+        >
           <div className="text-[11px] font-semibold text-zinc-500">
             {safeStepIndex + 1} / {steps.length}
           </div>
@@ -563,20 +652,20 @@ export function StrategyOnboardingTutorialModal({
             </div>
           )}
 
-          <div className="mt-3 flex items-center justify-between gap-2">
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
             <button
               type="button"
               onClick={onClose}
-              className="rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+              className="shrink-0 rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
             >
               종료
             </button>
-            <div className="flex items-center gap-2">
+            <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={goPrev}
                 disabled={safeStepIndex === 0}
-                className="rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 disabled:opacity-45"
+                className="shrink-0 rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 disabled:opacity-45"
               >
                 이전
               </button>
@@ -584,7 +673,7 @@ export function StrategyOnboardingTutorialModal({
                 type="button"
                 onClick={handlePrimaryAction}
                 disabled={primaryDisabled}
-                className="rounded-md bg-[var(--color-oatmeal-brown)] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#6b5f42] disabled:opacity-45"
+                className="max-w-full min-w-0 rounded-md bg-[var(--color-oatmeal-brown)] px-2.5 py-1.5 text-center text-xs leading-tight font-semibold break-keep whitespace-normal text-white hover:bg-[#6b5f42] disabled:opacity-45"
               >
                 {primaryActionLabel}
               </button>
