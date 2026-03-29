@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ChevronDown,
   ChevronRight,
   Info,
   Trash2,
@@ -18,7 +19,6 @@ import {
   sections,
   formatBuyPrioritySummary,
   formatKoreanLine,
-  getBadge,
 } from '@/domains/strategy/constants';
 import {
   BuyPriorityTemplateOption,
@@ -196,10 +196,6 @@ const parseTemplateNumbersStrict = (
   };
 };
 
-const extractTemplateNumbers = (line: string, option: FilterTemplateOption): string[] => {
-  return parseTemplateNumbersStrict(line, option).numbers;
-};
-
 const replaceTemplateNumbers = (
   line: string,
   option: FilterTemplateOption,
@@ -265,97 +261,238 @@ const toReadableLineParts = (
     return splitLineByNumbers(expression.replace(/\s*=\s*1\s*$/, ''));
   }
   const numbers = parsed.numbers;
-  const formatted = numbers.map(formatDisplayNumber);
+  const stabilizeDecimal = (value: number, digits = 6): number => {
+    if (!Number.isFinite(value)) return value;
+    return Number(value.toFixed(digits));
+  };
+  const formatPercent = (value: string): string => {
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric)) return value;
+    const percentValue = Math.abs(numeric) <= 1 ? numeric * 100 : numeric;
+    const stablePercentValue = stabilizeDecimal(percentValue);
+    return `${formatDisplayNumber(String(stablePercentValue))}%`;
+  };
+  const formatPercentGap = (value: string): string => {
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric)) return value;
+    const percentGap = numeric > 1 ? (numeric - 1) * 100 : numeric * 100;
+    const stablePercentGap = stabilizeDecimal(percentGap);
+    return `${formatDisplayNumber(String(stablePercentGap))}%`;
+  };
+  const formatDays = (value: string): string => `${formatDisplayNumber(value)}일`;
+  const formatWon = (value: string): string => `${formatDisplayNumber(value)}원`;
+  const formatEok = (value: string): string => {
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric)) return value;
+    return `${formatDisplayNumber(String(numeric / 100000000))}억`;
+  };
+  const formatPoints = (value: string): string => `${formatDisplayNumber(value)}점`;
+  const formatMultiplier = (value: string): string => {
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric)) return value;
+    return `${formatDisplayNumber(String(numeric))}배`;
+  };
+  const formatCount = (value: string): string => `${formatDisplayNumber(value)}개`;
+  const formatStocks = (value: string): string => `${formatDisplayNumber(value)}종목`;
+
+  const formatOptionParamValue = (optionId: string, index: number, value: string): string => {
+    switch (optionId) {
+      case 'entry-median-trade-value-min':
+      case 'entry-recent-min-trade-value':
+        return index === 0 ? formatDays(value) : formatEok(value);
+      case 'entry-listed-days-min':
+      case 'ranking-price-over-ma':
+      case 'ranking-breakout-confirmation':
+      case 'exit-max-hold-days':
+      case 'exit-breakout-failure':
+      case 'exit-no-progress':
+        return formatDays(value);
+      case 'entry-min-price':
+        return formatWon(value);
+      case 'ranking-ma-bullish':
+      case 'exit-trend-break':
+        return formatDays(value);
+      case 'ranking-momentum-score-min':
+        return formatPoints(value);
+      case 'ranking-new-high-proximity':
+        return index === 0 ? formatDays(value) : formatPercent(value);
+      case 'ranking-relative-trade-value':
+        return index === 0 ? formatDays(value) : formatMultiplier(value);
+      case 'risk-market-breadth-ma60':
+      case 'risk-market-breadth-ma20':
+        return formatPercent(value);
+      case 'risk-newhigh-newlow-ratio':
+        return index === 0 ? formatDays(value) : formatPercentGap(value);
+      case 'risk-sector-breadth':
+      case 'risk-sector-strength':
+        return index === 0 ? formatDays(value) : formatPercent(value);
+      case 'execution-risk-per-trade':
+      case 'execution-max-weight':
+        return formatPercent(value);
+      case 'execution-max-daily-buys':
+        return formatCount(value);
+      case 'execution-position-vs-liquidity':
+        return index === 0 ? formatDays(value) : formatPercent(value);
+      case 'execution-sector-max-holdings':
+        return formatStocks(value);
+      case 'exit-atr-stop':
+        return index === 0 ? formatMultiplier(value) : formatDays(value);
+      default:
+        return formatDisplayNumber(value);
+    }
+  };
+
   const numberPart = (index: number): ReadableLinePart => ({
     kind: 'number',
-    value: formatted[index] ?? '',
+    value: formatOptionParamValue(option.id, index, numbers[index] ?? ''),
   });
   const textPart = (value: string): ReadableLinePart => ({ kind: 'text', value });
 
   switch (option.id) {
     case 'entry-median-trade-value-min':
-      return [numberPart(0), textPart('일 중앙값 거래대금 이상 '), numberPart(1)];
+      return [
+        textPart('최근 '),
+        numberPart(0),
+        textPart('동안의 거래대금을 나열했을 때 중간 금액이 '),
+        numberPart(1),
+        textPart(' 이상인 종목만'),
+      ];
     case 'entry-recent-min-trade-value':
-      return [textPart('최근 '), numberPart(0), textPart('일 최소 거래대금 이상 '), numberPart(1)];
+      return [
+        textPart('최근 '),
+        numberPart(0),
+        textPart('간 매일 '),
+        numberPart(1),
+        textPart(' 이상의 거래가 발생하는 종목만'),
+      ];
     case 'entry-listed-days-min':
-      return [textPart('상장 후 '), numberPart(0), textPart('거래일 이상')];
+      return [textPart('상장 한지 '), numberPart(0), textPart('이 넘은 종목만')];
     case 'entry-min-price':
-      return [textPart('종가 '), numberPart(0), textPart('원 이상')];
+      return [textPart('주식 가격이 '), numberPart(0), textPart('보다 높은 종목만 살게요')];
     case 'ranking-price-over-ma':
-      return [textPart('종가가 MA'), numberPart(0), textPart(' 위')];
+      return [
+        textPart('오늘 주식 가격(종가)이 최근 '),
+        numberPart(0),
+        textPart(' 평균 가격보다 높을 때만 사요'),
+      ];
     case 'ranking-ma-bullish':
-      return [textPart('MA'), numberPart(0), textPart(' > MA'), numberPart(1)];
+      return [
+        textPart('최근 '),
+        numberPart(0),
+        textPart(' 평균 가격이 '),
+        numberPart(1),
+        textPart(' 평균 가격보다 더 높을 때만 사요'),
+      ];
     case 'ranking-momentum-score-min':
-      return [textPart('모멘텀 점수 '), numberPart(0), textPart(' 이상')];
+      return [
+        textPart('주식이 올라가는 힘(모멘텀 점수)이 '),
+        numberPart(0),
+        textPart(' 이상으로 강할 때만 사요'),
+      ];
     case 'ranking-new-high-proximity':
-      return [numberPart(0), textPart('일 신고가 근접도 '), numberPart(1), textPart(' 이상')];
+      return [
+        textPart('현재 주가가 최근 '),
+        numberPart(0),
+        textPart(' 동안의 최고 가격에 '),
+        numberPart(1),
+        textPart(' 수준까지 바짝 다가섰을 때만 사요'),
+      ];
     case 'ranking-breakout-confirmation':
-      return [numberPart(0), textPart('일 신고가 돌파')];
+      return [
+        textPart('최근 '),
+        numberPart(0),
+        textPart(' 동안의 최고 가격보다 현재 주가가 더 높을 때 사요'),
+      ];
     case 'ranking-relative-trade-value':
-      return [numberPart(0), textPart('일 상대 거래대금 '), numberPart(1), textPart(' 이상')];
+      return [
+        textPart('최근 '),
+        numberPart(0),
+        textPart(' 금액이 주식이 거래된 금액보다 '),
+        numberPart(1),
+        textPart(' 이상 많이 거래되면 사요'),
+      ];
     case 'risk-market-breadth-ma60':
-      return [textPart('유니버스 MA60 상회 비율 '), numberPart(0), textPart(' 이상')];
+      return [
+        textPart('60일 평균가격보다 현재가격이 높은 종목 비율이 '),
+        numberPart(0),
+        textPart(' 이상인 상승장일 때만 사요'),
+      ];
     case 'risk-market-breadth-ma20':
-      return [textPart('유니버스 MA20 상회 비율 '), numberPart(0), textPart(' 이상')];
+      return [
+        textPart('20일 평균가격보다 현재가격이 높은 종목 비율이 '),
+        numberPart(0),
+        textPart(' 이상인 상승장일 때만 사요'),
+      ];
     case 'risk-newhigh-newlow-ratio':
       return [
+        textPart('최근 '),
         numberPart(0),
-        textPart('일 신고가/신고저가 비율 '),
+        textPart(' 기준으로 새로운 저점을 찍은 종목보다 새로운 고점을 찍는 종목이 '),
         numberPart(1),
-        textPart(' 이상'),
+        textPart(' 더 많아야 사요'),
       ];
     case 'risk-sector-breadth':
       return [
-        textPart('업종 MA'),
+        textPart('같은 업종 내에서 최근 '),
         numberPart(0),
-        textPart(' 상회 비율 '),
+        textPart(' 평균가격보다 현재가격이 높은 종목 비율이 '),
         numberPart(1),
-        textPart(' 이상'),
+        textPart(' 이상인 상승장일 때만 사요'),
       ];
     case 'risk-sector-strength':
       return [
-        textPart('업종 평균 '),
+        textPart('해당 업종에 속한 종목들이 최근 '),
         numberPart(0),
-        textPart('일 수익률 '),
+        textPart('간 평균 수익률이 '),
         numberPart(1),
-        textPart(' 이상'),
+        textPart('이상 일때 사요'),
       ];
     case 'execution-risk-per-trade':
-      return [textPart('1회 리스크 비중 '), numberPart(0)];
+      return [
+        textPart('한 종목에서 내가 투자한 원금의 '),
+        numberPart(0),
+        textPart(' 이상 손실이 발생하면 팔아요'),
+      ];
     case 'execution-max-weight':
-      return [textPart('최대 보유 비중 '), numberPart(0)];
+      return [textPart('한 종목을 '), numberPart(0), textPart('이상 가지고 있지 않아요')];
     case 'execution-max-daily-buys':
-      return [textPart('리밸런싱 회차당 신규 진입 최대 '), numberPart(0), textPart('종목')];
+      return [textPart('하루에 최대 '), numberPart(0), textPart('까지만 주식을 담아요')];
     case 'execution-position-vs-liquidity':
       return [
-        textPart('포지션 가치 / '),
+        textPart('내가 사는 양이, 시장에서 '),
         numberPart(0),
-        textPart('일 평균 거래대금 '),
+        textPart(' 동안 사람들이 거래하는 평균 양의 '),
         numberPart(1),
-        textPart(' 이하'),
+        textPart('를 넘지 않게 조절해요'),
       ];
     case 'execution-sector-max-holdings':
-      return [textPart('업종당 최대 보유 '), numberPart(0), textPart('종목')];
+      return [
+        textPart('한 업종에 너무 쏠리지 않게 업종당 최대 '),
+        numberPart(0),
+        textPart('까지만 담아요'),
+      ];
     case 'exit-atr-stop':
-      return [textPart('손절폭 '), numberPart(0), textPart(' x ATR'), numberPart(1)];
+      return [
+        textPart('한 종목의 '),
+        numberPart(1),
+        textPart(' 평균 변동선의 '),
+        numberPart(0),
+        textPart('만큼 떨어지면 팔아요'),
+      ];
     case 'exit-trend-break':
       return [
-        textPart('종가 < MA'),
+        textPart('한 종목 가격이 '),
         numberPart(0),
-        textPart(' ('),
+        textPart(' 평균 주가보다 '),
         numberPart(1),
-        textPart('일 연속)'),
+        textPart(' 연속 밑으로 떨어지면 팔아요'),
       ];
     case 'exit-max-hold-days':
-      return [textPart('최대 보유일 '), numberPart(0), textPart('일')];
+      return [numberPart(0), textPart('이상 한 종목을 가지고 있지 않아요')];
     case 'exit-breakout-failure':
-      return [textPart('진입 후 '), numberPart(0), textPart('일 내 종가가 진입가 아래면 청산')];
+      return [textPart('종목이 '), numberPart(0), textPart(' 안에 훅 떨어지게 되면 팔아요')];
     case 'exit-no-progress':
-      return [
-        textPart('진입 후 '),
-        numberPart(0),
-        textPart('일 내 종가가 진입가를 넘지 못하면 청산'),
-      ];
+      return [textPart('종목이 '), numberPart(0), textPart(' 내에 오르지 않으면 팔아요')];
     default:
       return splitLineByNumbers(expression.replace(/\s*=\s*1\s*$/, ''));
   }
@@ -437,8 +574,21 @@ const createOptionDisplayGroups = (options: FilterTemplateOption[]): OptionDispl
 
 const formatDisplayNumber = (value: string): string => {
   if (!/^-?\d+(?:\.\d+)?$/.test(value)) return value;
-  if (value.includes('.')) return value;
-  return Number(value).toLocaleString();
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return value;
+
+  // Percentage formatting
+  if (!Number.isInteger(numeric) && numeric > -1 && numeric < 1 && numeric !== 0) {
+    if (Math.abs(numeric) >= 0.0001) {
+      return `${parseFloat((numeric * 100).toFixed(4))}%`;
+    }
+  }
+
+  if (Number.isInteger(numeric)) return numeric.toLocaleString();
+  return numeric
+    .toString()
+    .replace(/(\.\d*?[1-9])0+$/, '$1')
+    .replace(/\.0+$/, '');
 };
 
 const normalizeStrategy = (value: Partial<StrategyMap> | null | undefined): StrategyMap => ({
@@ -540,12 +690,24 @@ export function StrategyBoard({
   const [templateDraftBySection, setTemplateDraftBySection] = useState<
     Record<string, TemplateDraft>
   >({});
+  // 포커스 모드 상태 (2차 상세보기용)
+  const [focusedSection, setFocusedSection] = useState<Section | null>(null);
+
   const blockContainerRefMap = useRef<Record<string, HTMLDivElement | null>>({});
   const visibleBlockIdsKey = visibleBlocks.map((item) => item.id).join('|');
   const isAllBlocksCompletedCompact =
     visibleBlocks.length > 0 &&
     visibleBlocks.every((block) => block.isCompleted && block.mode === 'preset');
   void _canvasZoom;
+
+  useEffect(() => {
+    // 포커스 모드 닫기 (ESC 키)
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFocusedSection(null);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   useEffect(() => {
     if (!selectedDataId) return;
@@ -557,9 +719,9 @@ export function StrategyBoard({
   return (
     <div
       data-tutorial-id="strategy-board-root"
-      className={`hide-scrollbar min-w-0 overflow-x-hidden ${isAllBlocksCompletedCompact ? 'overflow-visible' : 'h-full overflow-y-auto'}`}
+      className={`hide-scrollbar mx-auto w-full max-w-[1440px] min-w-0 overflow-x-hidden px-4 ${isAllBlocksCompletedCompact ? 'overflow-visible' : 'h-full overflow-y-auto'}`}
     >
-      <div className="space-y-4">
+      <div className="space-y-3">
         {visibleBlocks.map((block) => {
           const safeStrategies = (strategies ?? {}) as Record<
             string,
@@ -592,7 +754,7 @@ export function StrategyBoard({
                 ref={(el) => {
                   blockContainerRefMap.current[block.id] = el;
                 }}
-                className={`group relative rounded-xl border p-3 shadow-sm transition ${isOtherEditing ? 'pointer-events-none border-zinc-200 bg-zinc-100 opacity-40' : isStrategyLocked ? 'cursor-not-allowed border-zinc-200 bg-zinc-100' : 'cursor-pointer border-zinc-200 bg-white hover:border-zinc-300 hover:shadow-md'}`}
+                className={`group relative rounded-xl border p-3 transition ${isOtherEditing ? 'pointer-events-none border-zinc-200 bg-zinc-100 opacity-40' : isStrategyLocked ? 'cursor-not-allowed border-zinc-200 bg-zinc-100' : 'cursor-pointer border-zinc-200 bg-white hover:border-zinc-300'}`}
                 onClick={() => {
                   if (!isOtherEditing && !isStrategyLocked) {
                     onEnterEditMode(block.id);
@@ -626,7 +788,7 @@ export function StrategyBoard({
                   </button>
                 </div>
 
-                <div className="hide-scrollbar flex items-stretch gap-1.5 overflow-x-auto pb-1 text-[11px]">
+                <div className="flex items-start gap-6 pb-1">
                   {sections.map((s, idx) => {
                     const rules = rowStrategy[s];
                     const lines = rules
@@ -640,39 +802,40 @@ export function StrategyBoard({
                     if (lines.length === 0) return null;
                     const tone = sectionCardTone[s];
                     const options = filterTemplateOptionsBySection[s] ?? [];
-
                     const summaries = lines.map((line) => formatKoreanLine(line, options));
-
-                    const SectionIcon = {
-                      universe: Globe,
-                      entry: Target,
-                      regime: TrendingUp,
-                      sizing: Shield,
-                      exit: Flag,
-                    }[s];
 
                     return (
                       <React.Fragment key={`${block.id}-pipe-${s}`}>
                         {idx > 0 && (
-                          <span className="flex-shrink-0 self-center font-bold text-zinc-300">
-                            →
+                          <span className="flex-shrink-0 self-center text-[#C4BFB6]">
+                            <ChevronRight className="h-3.5 w-3.5" />
                           </span>
                         )}
-                        <div className="flex min-h-[132px] w-[210px] flex-shrink-0 flex-col gap-1 self-stretch rounded border border-zinc-200 bg-zinc-50 px-2 py-1.5">
-                          <div
-                            className={`flex items-center gap-1 text-[9.5px] font-bold tracking-tight ${tone.head}`}
-                          >
-                            <SectionIcon className="h-3 w-3" />
-                            {sectionMeta[s].label}
+                        <div className="flex max-w-[280px] min-w-[120px] flex-auto flex-col gap-2">
+                          {/* 섹션 헤더: 도트 + 이름 */}
+                          <div className="flex items-center gap-2">
+                            <span
+                              className="inline-block h-2 w-2 rounded-full"
+                              style={{ backgroundColor: tone.dotColor }}
+                            />
+                            <span className="text-[12px] font-bold text-zinc-600">
+                              {sectionMeta[s].code}
+                            </span>
                           </div>
-                          <div className="flex flex-1 flex-col gap-1">
+                          {/* pill 태그 조건 목록 */}
+                          <div className="flex flex-col items-start gap-1.5">
                             {summaries.map((summary, summaryIndex) => (
-                              <div
+                              <span
                                 key={`${block.id}-pipe-${s}-${summaryIndex}`}
-                                className="rounded border border-zinc-200 bg-white px-1.5 py-1 text-[10px] leading-snug font-medium break-words whitespace-normal text-zinc-700"
+                                className="inline-block rounded-full border px-2 py-0.5 text-[10px] leading-snug font-medium"
+                                style={{
+                                  backgroundColor: `${tone.dotColor}14`,
+                                  borderColor: `${tone.dotColor}55`,
+                                  color: tone.dotColor,
+                                }}
                               >
                                 {summary}
-                              </div>
+                              </span>
                             ))}
                           </div>
                         </div>
@@ -759,7 +922,21 @@ export function StrategyBoard({
                   </div>
                 )}
                 <div className={isCompact ? 'mb-2' : 'mb-3'}>
-                  <div className="flex items-center justify-between">
+                  <div
+                    className={`flex items-center justify-between ${canEditInBoard && isEditMode ? 'cursor-pointer rounded-lg px-1 py-0.5 transition-colors hover:bg-[#F5F0EA]' : ''}`}
+                    onClick={(e) => {
+                      if (!canEditInBoard || !isEditMode) return;
+                      // input이나 버튼을 직접 클릭한 경우 무시
+                      const target = e.target as HTMLElement;
+                      if (
+                        target.tagName === 'INPUT' ||
+                        target.tagName === 'BUTTON' ||
+                        target.closest('button')
+                      )
+                        return;
+                      onReopenEditMode(block.id);
+                    }}
+                  >
                     <div className="flex items-center gap-2">
                       {canEditInBoard ? (
                         <input
@@ -930,13 +1107,45 @@ export function StrategyBoard({
 
                 <div
                   ref={(el) => setViewportRef(block.id, el)}
-                  className={`rounded-lg border border-zinc-200 bg-zinc-50/80 p-2 ${isCompact ? 'overflow-hidden' : 'overflow-visible'}`}
+                  className={`rounded-2xl border border-[#E8E0D4] bg-[#FAF8F5] p-4 ${isCompact ? 'overflow-hidden' : 'cursor-pointer overflow-visible'}`}
+                  onClick={(e) => {
+                    if (!isEditMode || !canEditInBoard) return;
+                    if (e.target === e.currentTarget) {
+                      onReopenEditMode(block.id);
+                    }
+                  }}
                 >
+                  {/* 포커스 모드 헤더 */}
+                  {focusedSection && canEditInBoard && (
+                    <div className="mb-3 flex items-center justify-between">
+                      <span className="text-[11px] text-[#A09888]">
+                        포커스 모드 —{' '}
+                        <span className="font-bold text-zinc-700">
+                          {sectionMeta[focusedSection].code}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setFocusedSection(null)}
+                        className="flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 py-0.5 text-[11px] text-zinc-500 hover:bg-zinc-50"
+                      >
+                        <X className="h-3 w-3" /> 전체 보기
+                      </button>
+                    </div>
+                  )}
                   <div
-                    className="grid w-full grid-cols-1 gap-2 xl:grid-cols-5"
-                    data-tutorial-id={selectedDataId === block.id ? 'strategy-section-grid' : undefined}
+                    className={`flex w-full transition-all duration-300 ${focusedSection ? 'gap-0.5' : 'gap-1.5'}`}
+                    data-tutorial-id={
+                      selectedDataId === block.id ? 'strategy-section-grid' : undefined
+                    }
+                    onClick={(e) => {
+                      if (!isEditMode || !canEditInBoard) return;
+                      if (e.target === e.currentTarget) {
+                        onReopenEditMode(block.id);
+                      }
+                    }}
                   >
-                    {sections.map((section) => {
+                    {sections.map((section, idx) => {
                       const rules = rowStrategy[section];
                       const lines = rules.map((rule) => rule.expression);
                       const isCurrentSection = canEditInBoard && effectiveActiveSection === section;
@@ -954,12 +1163,6 @@ export function StrategyBoard({
                         activeSectionIndex >= 0 &&
                         currentSectionIndex !== activeSectionIndex &&
                         currentSectionIndex <= maxUnlockedSectionIndex;
-                      const isCollapsedSection =
-                        isCompact ||
-                        (isSingleSectionEdit && section !== lockedEditSection) ||
-                        isPastSection ||
-                        isNonActiveEditSection ||
-                        isNonActiveRevisitSection;
                       const isFutureSection =
                         canEditInBoard &&
                         !isSingleSectionEdit &&
@@ -1061,12 +1264,14 @@ export function StrategyBoard({
                             nextSectionIndex,
                           ),
                         }));
+                        setFocusedSection(next);
                         setActiveSection(next);
                         scrollNextSectionToBottom();
                       };
 
                       const saveCurrentSection = (options?: {
                         returnToLatestUnlocked?: boolean;
+                        moveToNextIfAvailable?: boolean;
                       }) => {
                         setOpenAdvancedEditorBySection((prev) => ({
                           ...prev,
@@ -1077,616 +1282,613 @@ export function StrategyBoard({
                           delete next[pickerKey];
                           return next;
                         });
+                        setFocusedSection(null);
+                        if (options?.moveToNextIfAvailable && hasNextSection) {
+                          const nextSection = sections[nextSectionIndex];
+                          setActiveSection(nextSection);
+                          return;
+                        }
                         if (options?.returnToLatestUnlocked && maxUnlockedSectionIndex >= 0) {
                           const latestUnlocked = sections[maxUnlockedSectionIndex];
                           setActiveSection(latestUnlocked);
                         }
                       };
 
-                      if (isCollapsedSection) {
-                        return (
-                          <StrategyCompactSectionCard
-                            key={`${block.id}:${section}:summary`}
-                            section={section}
-                            lines={lines}
-                            options={options}
-                            selectedCount={rules.length}
-                            minSelectable={minFilters}
-                            maxSelectable={maxFilters}
-                            isActive={isCurrentSection}
-                            onActivate={() => {
-                              const activated = activateSection(section);
-                              if (!activated) return;
-                              openTemplatePicker();
-                            }}
-                          />
-                        );
-                      }
+                      // 포커스 모드(2차 상세) 너비 계산 (기존 80% -> 50% -> 42%)
+                      const isFocused = focusedSection === section && canEditInBoard;
+                      // 포커스된 다른 섹션이 있을 때 현재 섹션은 minimized 상태지만,
+                      // 픽셀 레벨로 최소화하지 않고 남은 공간을 나누어 가로 모드로 유지.
+                      const isMinimized = focusedSection !== null && !isFocused && canEditInBoard;
+                      const sectionFlexStyle: React.CSSProperties =
+                        focusedSection && canEditInBoard
+                          ? isFocused
+                            ? { flex: '0 0 42%', minWidth: 0 }
+                            : { flex: '1 1 0%', minWidth: 0 }
+                          : { flex: '1 1 0%', minWidth: 0 };
 
                       return (
-                        <div
-                          key={`${block.id}:${section}`}
-                          data-tutorial-id={
-                            selectedDataId === block.id ? `strategy-section-${section}` : undefined
-                          }
-                          className="touch-none"
-                          style={{ opacity: isFutureSection ? 0.62 : 0.98 }}
-                        >
+                        <React.Fragment key={`${block.id}:${section}`}>
                           <div
-                            className={`relative flex h-full min-h-[210px] flex-col overflow-hidden rounded-xl border ${tone.shell} ${isCurrentSection ? 'ring-1 ring-white/35' : ''}`}
+                            data-tutorial-id={
+                              selectedDataId === block.id
+                                ? `strategy-section-${section}`
+                                : undefined
+                            }
+                            className={`relative flex h-full touch-none flex-col overflow-hidden rounded-2xl ${isMinimized ? 'px-1' : 'px-2.5'} py-3 transition-all duration-300 ${isMinimized ? 'bg-transparent' : tone.body}`}
+                            style={{ ...sectionFlexStyle, opacity: isFutureSection ? 0.62 : 1 }}
                           >
-                            <div className={`absolute inset-0 ${tone.body}`} />
+                            {/* 섹션 헤더 — 클릭 시 포커스 토글 */}
                             <div
-                              className={`relative flex items-center justify-between px-2.5 py-1.5 text-[11px] font-semibold tracking-wider ${tone.head}`}
+                              className={`mb-3 flex items-start gap-2 rounded-lg px-1.5 py-1.5 transition-colors duration-150 ${canEditInBoard ? 'cursor-pointer hover:bg-white/40' : ''} ${isFocused ? 'bg-white/60 shadow-sm' : ''}`}
+                              onClick={() => {
+                                if (!canEditInBoard) return;
+                                setFocusedSection((prev) => (prev === section ? null : section));
+                              }}
                             >
-                              <div className="flex items-center gap-1.5">
-                                {(() => {
-                                  const SectionIconExpanded = {
-                                    universe: Globe,
-                                    entry: Target,
-                                    regime: TrendingUp,
-                                    sizing: Shield,
-                                    exit: Flag,
-                                  }[section];
-                                  return <SectionIconExpanded className="h-3.5 w-3.5" />;
-                                })()}
-                                <span>{sectionMeta[section].code}</span>
-                              </div>
-                              <div className="flex items-center gap-1.5 text-[10px] font-medium tracking-normal">
-                                <span
-                                  className={`rounded-full px-2 py-0.5 ${isSectionFull ? 'bg-white/30 text-white' : 'bg-white/20 text-white/90'}`}
-                                >
-                                  {rules.length}개
+                              <span
+                                className="mt-1 inline-block h-2 w-2 shrink-0 rounded-full shadow-sm"
+                                style={{ backgroundColor: tone.dotColor }}
+                              />
+                              <div className="flex flex-col">
+                                {/* 헤더 제목: 여러 줄로 보이더라도 글자가 잘리지 않도록 줄바꿈 처리 */}
+                                <span className="text-[11.5px] leading-snug font-extrabold tracking-tight break-keep text-zinc-900 md:text-[12px]">
+                                  {tone.title}
                                 </span>
-                                <span className="text-white/50">·</span>
-                                <span className="text-white/70">
-                                  {minFilters}~{Number.isFinite(maxFilters) ? maxFilters : '∞'}
+                                {/* 작은 서브타이틀 (ex: 투자 대상) */}
+                                <span className="mt-0.5 text-[9px] font-bold break-keep text-zinc-500/80">
+                                  {sectionMeta[section].label}
                                 </span>
                               </div>
                             </div>
-
-                            {canEditInBoard ? (
-                              <div
-                                className="relative z-10 flex flex-1 flex-col px-2 py-1.5"
-                                onPointerDown={(e) => e.stopPropagation()}
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                {isFutureSection ? (
-                                  <div className="flex h-full items-center justify-center rounded-md border border-dashed border-zinc-300 bg-zinc-50 px-2 text-[11px] font-medium text-zinc-500">
-                                    이전 단계 선택 후 진행
-                                  </div>
-                                ) : (
-                                  <div className="space-y-1.5">
-                                    {/* ── 선택 가능한 옵션 목록 (항상 표시) ── */}
-                                    <div className="text-[9px] font-semibold tracking-wider text-zinc-400 uppercase">
-                                      필터 선택
+                            <div
+                              className={`relative flex flex-1 flex-col overflow-x-hidden overflow-y-auto rounded-xl transition-opacity duration-200 ${isCurrentSection && !isFocused ? 'ring-2 ring-white/60' : ''}`}
+                            >
+                              {canEditInBoard ? (
+                                <div
+                                  className="relative z-10 flex flex-1 flex-col px-2 py-1.5"
+                                  onPointerDown={(e) => e.stopPropagation()}
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  {isFutureSection ? (
+                                    <div className="flex h-full items-center justify-center rounded-md border border-dashed border-zinc-300 bg-zinc-50 px-2 text-[11px] font-medium text-zinc-500">
+                                      이전 단계 선택 후 진행
                                     </div>
-                                    <div className="space-y-2">
-                                      {optionGroups.map((group) => {
-                                        const shouldShowGroupShell = group.kind !== 'optional';
-                                        const groupBadgeClass =
-                                          group.kind === 'required'
-                                            ? 'border-amber-200 bg-amber-50 text-amber-700'
-                                            : group.kind === 'exclusive'
-                                              ? 'border-sky-200 bg-sky-50 text-sky-700'
-                                              : 'border-zinc-200 bg-zinc-50 text-zinc-600';
-                                        const groupBadgeLabel =
-                                          group.kind === 'required'
-                                            ? '필수'
-                                            : group.kind === 'exclusive'
-                                              ? '택1'
-                                              : '선택';
-
+                                  ) : isMinimized ? (
+                                    <div className="flex flex-col items-start gap-2 p-1">
+                                      {rules.map((rule, idx) => {
+                                        const matchedOption = findOptionForRule(rule, options);
+                                        const title =
+                                          matchedOption?.summaryName ||
+                                          rule.templateCode ||
+                                          '선택된 필터';
                                         return (
                                           <div
-                                            key={`${pickerKey}-group-${group.id}`}
-                                            className={
-                                              shouldShowGroupShell
-                                                ? 'rounded-lg border border-zinc-200 bg-zinc-50/80 p-2'
-                                                : ''
-                                            }
+                                            key={`min-${idx}`}
+                                            onClick={() => setFocusedSection(section)}
+                                            className="cursor-pointer rounded-full border px-2 py-1 text-center text-[10px] leading-snug font-bold break-keep shadow-sm transition-colors hover:opacity-80"
+                                            style={{
+                                              backgroundColor: `${tone.dotColor}14`,
+                                              borderColor: `${tone.dotColor}55`,
+                                              color: tone.dotColor,
+                                            }}
                                           >
-                                            {shouldShowGroupShell && (
-                                              <div className="flex items-start justify-between gap-2">
-                                                <div className="min-w-0">
-                                                  <div className="text-[9px] leading-snug text-zinc-400">
-                                                    {group.description}
-                                                  </div>
-                                                </div>
-                                                <span
-                                                  className={`shrink-0 rounded-md border px-1.5 py-0.5 text-[9px] font-semibold ${groupBadgeClass}`}
-                                                >
-                                                  {groupBadgeLabel}
-                                                </span>
-                                              </div>
-                                            )}
+                                            {title}
+                                          </div>
+                                        );
+                                      })}
+                                      {rules.length === 0 && (
+                                        <div className="py-2 text-center text-[10px] text-zinc-400">
+                                          선택 없음
+                                        </div>
+                                      )}
+                                    </div>
+                                  ) : (
+                                    <div className="space-y-1.5">
+                                      <div className="space-y-3">
+                                        {optionGroups.map((group) => {
+                                          const shouldShowGroupShell = group.kind !== 'optional';
+                                          const groupBadgeClass =
+                                            group.kind === 'required'
+                                              ? 'border-[#C4A882]/40 bg-[#FAF8F5] text-[#C4A882]'
+                                              : group.kind === 'exclusive'
+                                                ? 'border-[#d99176]/40 bg-[#FAF8F5] text-[#d99176]'
+                                                : 'border-zinc-200 bg-zinc-50 text-zinc-600';
+                                          const groupBadgeLabel =
+                                            group.kind === 'required'
+                                              ? '필수'
+                                              : group.kind === 'exclusive'
+                                                ? '택1'
+                                                : '선택';
+
+                                          return (
                                             <div
-                                              className={`${shouldShowGroupShell ? 'mt-2' : ''}space-y-1.5`}
+                                              key={`${pickerKey}-group-${group.id}`}
+                                              className={shouldShowGroupShell ? 'space-y-1.5' : ''}
                                             >
-                                              {group.options.map((option) => {
-                                                const selectedRule = rules.find((rule) => {
-                                                  const matchedOption = findOptionForRule(
-                                                    rule,
-                                                    options,
+                                              {shouldShowGroupShell && (
+                                                <div className="flex items-center justify-between px-1">
+                                                  <div className="flex-1 pr-2">
+                                                    <div className="text-[10px] leading-tight font-medium text-zinc-500/80">
+                                                      {group.description}
+                                                    </div>
+                                                  </div>
+                                                  <span
+                                                    className={`shrink-0 rounded-[4px] border px-1.5 py-0.5 text-[9px] font-bold ${groupBadgeClass}`}
+                                                  >
+                                                    {groupBadgeLabel}
+                                                  </span>
+                                                </div>
+                                              )}
+                                              <div
+                                                className={`space-y-2.5 ${shouldShowGroupShell ? 'rounded-xl border border-white/60 bg-white/40 p-2 shadow-sm' : ''}`}
+                                              >
+                                                {group.options.map((option) => {
+                                                  const selectedRule = rules.find((rule) => {
+                                                    const matchedOption = findOptionForRule(
+                                                      rule,
+                                                      options,
+                                                    );
+                                                    return matchedOption?.id === option.id;
+                                                  });
+                                                  const isOptionSelected = Boolean(selectedRule);
+                                                  const isRequiredOption = option.locked ?? false;
+                                                  const displayedExpression =
+                                                    selectedRule?.expression ?? option.line;
+                                                  const conflictingExclusiveRule =
+                                                    option.exclusiveGroup
+                                                      ? rules.find((rule) => {
+                                                          const matchedOption = findOptionForRule(
+                                                            rule,
+                                                            options,
+                                                          );
+                                                          return (
+                                                            matchedOption != null &&
+                                                            matchedOption.exclusiveGroup ===
+                                                              option.exclusiveGroup &&
+                                                            matchedOption.id !== option.id
+                                                          );
+                                                        })
+                                                      : undefined;
+                                                  const isDisabledByLimit =
+                                                    !isOptionSelected &&
+                                                    !conflictingExclusiveRule &&
+                                                    isSectionFull;
+                                                  const isBlockedByDependency =
+                                                    section === 'exit' &&
+                                                    option.id === 'exit-breakout-failure' &&
+                                                    !hasBreakoutEntrySelected &&
+                                                    !isOptionSelected;
+                                                  const isBlockedOption =
+                                                    (isDisabledByLimit || isBlockedByDependency) &&
+                                                    !isOptionSelected;
+                                                  const parseResult = isOptionSelected
+                                                    ? parseTemplateNumbersStrict(
+                                                        displayedExpression,
+                                                        option,
+                                                      )
+                                                    : null;
+                                                  const parseError = parseResult?.error ?? null;
+                                                  const showOptionStateBadge = isRequiredOption;
+                                                  const optionStateLabel = '필수';
+                                                  const optionStateClass =
+                                                    'border-amber-200 bg-amber-50 text-amber-700';
+                                                  const readableParts = toReadableLineParts(
+                                                    option,
+                                                    displayedExpression,
                                                   );
-                                                  return matchedOption?.id === option.id;
-                                                });
-                                                const isOptionSelected = Boolean(selectedRule);
-                                                const isRequiredOption = option.locked ?? false;
-                                                const displayedExpression =
-                                                  selectedRule?.expression ?? option.line;
-                                                const conflictingExclusiveRule =
-                                                  option.exclusiveGroup
-                                                    ? rules.find((rule) => {
-                                                        const matchedOption = findOptionForRule(
-                                                          rule,
-                                                          options,
-                                                        );
-                                                        return (
-                                                          matchedOption != null &&
-                                                          matchedOption.exclusiveGroup ===
-                                                            option.exclusiveGroup &&
-                                                          matchedOption.id !== option.id
-                                                        );
-                                                      })
-                                                    : undefined;
-                                                const isDisabledByLimit =
-                                                  !isOptionSelected &&
-                                                  !conflictingExclusiveRule &&
-                                                  isSectionFull;
-                                                const isBlockedByDependency =
-                                                  section === 'exit' &&
-                                                  option.id === 'exit-breakout-failure' &&
-                                                  !hasBreakoutEntrySelected &&
-                                                  !isOptionSelected;
-                                                const isBlockedOption =
-                                                  (isDisabledByLimit || isBlockedByDependency) &&
-                                                  !isOptionSelected;
-                                                const parseResult = isOptionSelected
-                                                  ? parseTemplateNumbersStrict(
-                                                      displayedExpression,
-                                                      option,
-                                                    )
-                                                  : null;
-                                                const parseError = parseResult?.error ?? null;
-                                                const canAdjust =
-                                                  option.parameterCount > 0 &&
-                                                  (option.isAdjustable ?? true) &&
-                                                  !parseError;
-                                                const activeDraft =
-                                                  templateDraftBySection[pickerKey];
-                                                const isEditing =
-                                                  isAdvancedOpen &&
-                                                  activeDraft?.templateId === option.id;
-                                                const showOptionStateBadge = isRequiredOption;
-                                                const optionStateLabel = '필수';
-                                                const optionStateClass =
-                                                  'border-amber-200 bg-amber-50 text-amber-700';
-                                                const readableParts = toReadableLineParts(
-                                                  option,
-                                                  displayedExpression,
-                                                );
-                                                return (
-                                                  <div
-                                                    key={`${section}-${group.id}-${option.id}`}
-                                                    onClick={() => {
-                                                      if (
-                                                        !isOptionSelected &&
-                                                        !isDisabledByLimit &&
-                                                        !isBlockedByDependency
-                                                      ) {
+
+                                                  // AND 커넥터
+                                                  const optionIndex = group.options.indexOf(option);
+                                                  const hasPreviousSelected =
+                                                    optionIndex > 0 &&
+                                                    group.options
+                                                      .slice(0, optionIndex)
+                                                      .some((prevOpt) => {
+                                                        return rules.some((rule) => {
+                                                          const mo = findOptionForRule(
+                                                            rule,
+                                                            options,
+                                                          );
+                                                          return mo?.id === prevOpt.id;
+                                                        });
+                                                      });
+                                                  const showAndConnector =
+                                                    isOptionSelected && hasPreviousSelected;
+
+                                                  const handleCardInteraction = (
+                                                    e: React.MouseEvent,
+                                                  ) => {
+                                                    e.stopPropagation();
+                                                    if (isDisabledByLimit || isBlockedByDependency)
+                                                      return;
+
+                                                    // 1차 상세보기(보드) 상태일 때 누르면 2차상세보기(포커스)로 진입
+                                                    if (!isFocused) {
+                                                      // 클릭 시 해당 조건이 선택되지 않은 상태라면 가볍게 선택 처리를 같이 해줄 수도 있음.
+                                                      if (!isOptionSelected)
                                                         onApplyTemplateLine(
                                                           block.id,
                                                           section,
                                                           option,
                                                         );
-                                                      }
-                                                    }}
-                                                    aria-disabled={isBlockedOption}
-                                                    className={`w-full rounded-md border px-2.5 py-1.5 text-left transition ${isOptionSelected ? (isRequiredOption ? 'border-l-[3px] border-y-zinc-200 border-r-zinc-200 border-l-amber-400 bg-white shadow-sm' : 'border-l-[3px] border-y-zinc-200 border-r-zinc-200 border-l-emerald-400 bg-white shadow-sm') : isDisabledByLimit ? 'cursor-not-allowed border-zinc-200 bg-zinc-100 opacity-50' : 'cursor-pointer border-zinc-200 bg-white hover:bg-zinc-50'}`}
-                                                  >
-                                                    <div className="flex items-center justify-between gap-1">
-                                                      <div className="flex min-w-0 items-center gap-1">
-                                                        <div className="min-w-0 truncate text-[11px] font-semibold text-zinc-800">
-                                                          {option.summaryName}
-                                                        </div>
-                                                        {showOptionStateBadge && (
-                                                          <span
-                                                            className={`shrink-0 rounded border px-1 py-0.5 text-[9px] font-semibold ${optionStateClass}`}
-                                                          >
-                                                            {optionStateLabel}
-                                                          </span>
-                                                        )}
-                                                      </div>
-                                                      <div className="flex items-center gap-1">
-                                                        {isOptionSelected && !isRequiredOption && (
-                                                          <button
-                                                            type="button"
-                                                            onClick={(e) => {
-                                                              e.stopPropagation();
-                                                              onRemoveTemplateLine(
-                                                                block.id,
-                                                                section,
-                                                                option.id,
-                                                              );
-                                                              setOpenAdvancedEditorBySection(
-                                                                (prev) => ({
-                                                                  ...prev,
-                                                                  [pickerKey]: false,
-                                                                }),
-                                                              );
-                                                              setTemplateDraftBySection((prev) => {
-                                                                const next = { ...prev };
-                                                                delete next[pickerKey];
-                                                                return next;
-                                                              });
-                                                            }}
-                                                            className="rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[9px] font-semibold text-rose-600 hover:bg-rose-100"
-                                                          >
-                                                            취소
-                                                          </button>
-                                                        )}
-                                                        <Tooltip
-                                                          content={
-                                                            <div className="max-w-[230px] space-y-1.5 text-[11px] leading-snug whitespace-normal">
-                                                              <div className="text-zinc-700">
-                                                                {option.detailDescription}
-                                                              </div>
-                                                              {option.effectDescription && (
-                                                                <div className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-1 font-medium text-emerald-700">
-                                                                  기대효과: {option.effectDescription}
-                                                                </div>
-                                                              )}
-                                                            </div>
-                                                          }
-                                                          position="top"
-                                                          theme="light"
-                                                          openOnClick
-                                                        >
-                                                          <button
-                                                            type="button"
-                                                            disabled={isBlockedOption}
-                                                            aria-label={`${option.summaryName} 상세 설명`}
-                                                            className="rounded border border-zinc-200/80 bg-white p-0.5 text-zinc-400 hover:border-zinc-300 hover:text-zinc-600 disabled:cursor-not-allowed disabled:opacity-35"
-                                                          >
-                                                            <Info className="h-2.5 w-2.5" />
-                                                          </button>
-                                                        </Tooltip>
-                                                      </div>
-                                                    </div>
-                                                    <div className="mt-0.5 text-[9px] font-medium text-zinc-400">
-                                                      [{option.kind}] {option.filterName}
-                                                    </div>
-                                                    {section === 'exit' &&
-                                                      option.id === 'exit-breakout-failure' &&
-                                                      !hasBreakoutEntrySelected &&
-                                                      !isOptionSelected && (
-                                                        <div className="mt-1 rounded border border-sky-200 bg-sky-50 px-2 py-1 text-[10px] font-medium text-sky-700">
-                                                          진입조건에서 `신고가 돌파`를 선택하면
-                                                          사용할 수 있습니다.
-                                                        </div>
-                                                      )}
-                                                    <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[11px] text-zinc-600">
-                                                      {readableParts.map((part, partIndex) => {
-                                                        if (part.kind === 'text') {
-                                                          return (
-                                                            <span
-                                                              key={`${section}-${group.id}-${option.id}-text-${partIndex}`}
-                                                              className="whitespace-pre-wrap"
-                                                            >
-                                                              {part.value}
-                                                            </span>
+                                                      setFocusedSection(section);
+                                                      return;
+                                                    }
+
+                                                    // 이미 포커스 상태라면 클릭 시 활성화/비활성화 토글
+                                                    if (isFocused) {
+                                                      // 인풋 자체를 누른게 아니라 빈 공간을 누른 경우 처리
+                                                      const target = e.target as HTMLElement;
+                                                      if (
+                                                        target.tagName !== 'INPUT' &&
+                                                        target.tagName !== 'SELECT'
+                                                      ) {
+                                                        if (!isOptionSelected) {
+                                                          onApplyTemplateLine(
+                                                            block.id,
+                                                            section,
+                                                            option,
+                                                          );
+                                                        } else if (!isRequiredOption) {
+                                                          onRemoveTemplateLine(
+                                                            block.id,
+                                                            section,
+                                                            option.id,
                                                           );
                                                         }
-                                                        return (
-                                                          <button
-                                                            key={`${section}-${group.id}-${option.id}-param-${partIndex}`}
-                                                            type="button"
-                                                            disabled={
-                                                              isBlockedOption || Boolean(parseError)
-                                                            }
-                                                            onClick={(e) => {
-                                                              if (isBlockedOption) return;
-                                                              if (parseError) {
-                                                                window.alert(
-                                                                  `[${option.summaryName}] 필터 표현식 오류: ${parseError}\n현재 값: ${displayedExpression}`,
-                                                                );
-                                                                return;
-                                                              }
-                                                              e.stopPropagation();
-                                                              const draftExpression =
-                                                                selectedRule?.expression ??
-                                                                option.line;
-                                                              const parsed =
-                                                                parseTemplateNumbersStrict(
-                                                                  draftExpression,
-                                                                  option,
-                                                                );
-                                                              if (parsed.error) {
-                                                                window.alert(
-                                                                  `[${option.summaryName}] 필터 표현식 오류: ${parsed.error}\n현재 값: ${draftExpression}`,
-                                                                );
-                                                                return;
-                                                              }
-                                                              const draftNumbers = parsed.numbers;
-                                                              const partsUntilCurrent =
-                                                                readableParts.slice(
-                                                                  0,
-                                                                  partIndex + 1,
-                                                                );
-                                                              const activeNumberIndex =
-                                                                partsUntilCurrent.filter(
-                                                                  (value) =>
-                                                                    value.kind === 'number',
-                                                                ).length - 1;
-                                                              setOpenAdvancedEditorBySection(
-                                                                (prev) => ({
-                                                                  ...prev,
-                                                                  [pickerKey]: true,
-                                                                }),
-                                                              );
-                                                              setTemplateDraftBySection((prev) => ({
-                                                                ...prev,
-                                                                [pickerKey]: {
-                                                                  templateId: option.id,
-                                                                  optionLine: draftExpression,
-                                                                  numbers: draftNumbers,
-                                                                  activeNumberIndex,
-                                                                },
-                                                              }));
-                                                            }}
-                                                            className={`rounded border px-2 py-0.5 text-[11px] font-bold disabled:cursor-not-allowed disabled:opacity-40 ${isEditing && activeDraft?.activeNumberIndex === readableParts.slice(0, partIndex + 1).filter((value) => value.kind === 'number').length - 1 ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'border-zinc-300 bg-zinc-50 text-zinc-900 hover:bg-zinc-100'}`}
-                                                          >
-                                                            {part.value}
-                                                          </button>
-                                                        );
-                                                      })}
-                                                    </div>
-                                                    {isOptionSelected && parseError && (
-                                                      <div className="mt-1 rounded border border-rose-200 bg-rose-50 px-2 py-1 text-[10px] font-semibold text-rose-700">
-                                                        필터 표현식 오류: {parseError}
-                                                      </div>
-                                                    )}
-                                                    {/* 인라인 파라미터 프리셋 선택 */}
-                                                    {canAdjust &&
-                                                      isEditing &&
-                                                      activeDraft &&
-                                                      activeDraft.activeNumberIndex !== null && (
-                                                        <div
-                                                          className="mt-1.5 rounded border border-zinc-200 bg-zinc-50 px-2 py-1.5"
-                                                          onClick={(e) => e.stopPropagation()}
-                                                        >
-                                                          <div className="mb-1.5 text-[9px] font-medium text-zinc-400">
-                                                            바꿀 값을 선택하세요
+                                                      }
+                                                    }
+                                                  };
+
+                                                  const handleInlineValueChange = (
+                                                    indexToUpdate: number,
+                                                    newVal: string,
+                                                  ) => {
+                                                    if (!isOptionSelected) return;
+                                                    // 현재 값 파싱
+                                                    const currentNums =
+                                                      parseTemplateNumbersStrict(
+                                                        displayedExpression,
+                                                        option,
+                                                      ).numbers || fallbackTemplateNumbers(option);
+                                                    const newNumbers = [...currentNums];
+                                                    newNumbers[indexToUpdate] = newVal;
+
+                                                    // 즉각 반영 (부모 State 업데이트)
+                                                    const replacedLine = replaceTemplateNumbers(
+                                                      option.line,
+                                                      option,
+                                                      newNumbers,
+                                                    ).trim();
+                                                    if (replacedLine) {
+                                                      onReplaceTemplateLine(
+                                                        block.id,
+                                                        section,
+                                                        option.id,
+                                                        replacedLine,
+                                                      );
+                                                    }
+                                                  };
+
+                                                  return (
+                                                    <React.Fragment
+                                                      key={`${section}-${group.id}-${option.id}`}
+                                                    >
+                                                      <div
+                                                        aria-disabled={isBlockedOption}
+                                                        className={`relative w-full rounded-2xl text-left transition-all duration-200 ${
+                                                          isOptionSelected
+                                                            ? 'border-2 bg-white'
+                                                            : isDisabledByLimit
+                                                              ? 'cursor-not-allowed border-2 border-transparent bg-white/60 opacity-50'
+                                                              : 'cursor-pointer border-2 border-transparent bg-white hover:border-[#E8E0D4]'
+                                                        }`}
+                                                        style={
+                                                          isOptionSelected
+                                                            ? { borderColor: tone.dotColor }
+                                                            : undefined
+                                                        }
+                                                        onClick={handleCardInteraction}
+                                                      >
+                                                        {/* AND 커넥터 */}
+                                                        {showAndConnector && (
+                                                          <div className="absolute -top-[12px] left-6 z-10 flex h-[12px] flex-col items-center justify-end">
+                                                            <div className="h-full w-[1px] bg-[#D4C9B8]" />
+                                                            <div className="absolute top-[100%] -translate-y-1/2 rounded-full border border-[#D4C9B8] bg-[#FAF8F5] px-2 py-0.5 text-[9px] font-extrabold tracking-widest text-[#A09888] shadow-sm">
+                                                              AND
+                                                            </div>
                                                           </div>
-                                                          <div className="flex flex-wrap gap-1">
-                                                            {(
-                                                              option.presets?.[
-                                                                activeDraft.activeNumberIndex
-                                                              ] ?? []
-                                                            ).map((preset) => (
-                                                              <button
-                                                                key={`${pickerKey}-preset-${activeDraft.activeNumberIndex}-${preset}`}
-                                                                type="button"
-                                                                onClick={() => {
-                                                                  const nextNumbers = [
-                                                                    ...activeDraft.numbers,
-                                                                  ];
-                                                                  nextNumbers[
-                                                                    activeDraft.activeNumberIndex as number
-                                                                  ] = preset;
-                                                                  const replacedLine =
-                                                                    replaceTemplateNumbers(
-                                                                      activeDraft.optionLine,
-                                                                      option,
-                                                                      nextNumbers,
-                                                                    ).trim();
-                                                                  if (!replacedLine) return;
-                                                                  if (isOptionSelected) {
-                                                                    onReplaceTemplateLine(
+                                                        )}
+
+                                                        {/* 내부 여백 */}
+                                                        <div className="flex flex-col gap-1.5 p-3">
+                                                          <div className="flex items-center gap-1.5">
+                                                            <div className="text-[13px] leading-tight font-semibold text-[#7A5D3B]">
+                                                              {option.summaryName}
+                                                            </div>
+                                                            {showOptionStateBadge && (
+                                                              <span
+                                                                className={`shrink-0 rounded border px-1 py-0.5 text-[9px] font-semibold ${optionStateClass}`}
+                                                              >
+                                                                {optionStateLabel}
+                                                              </span>
+                                                            )}
+                                                            <div className="flex-1" />
+                                                            {isOptionSelected &&
+                                                              !isRequiredOption &&
+                                                              isFocused && (
+                                                                <button
+                                                                  type="button"
+                                                                  onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    onRemoveTemplateLine(
                                                                       block.id,
                                                                       section,
                                                                       option.id,
-                                                                      replacedLine,
                                                                     );
-                                                                  } else {
-                                                                    onApplyTemplateLine(
-                                                                      block.id,
-                                                                      section,
-                                                                      {
-                                                                        ...option,
-                                                                        line: replacedLine,
-                                                                      },
+                                                                  }}
+                                                                  className="shrink-0 rounded bg-rose-50 p-1 text-rose-500 transition hover:bg-rose-100"
+                                                                  aria-label="조건 제거"
+                                                                >
+                                                                  <X className="h-2.5 w-2.5" />
+                                                                </button>
+                                                              )}
+                                                          </div>
+
+                                                          {/* 모드 분기 1: 1차 상세보기 보드 형태 (!isFocused) - 수정 불가, 가독성 텍스트만 표시 */}
+                                                          {!isFocused && (
+                                                            <div className="text-[11px] leading-snug break-keep text-[#999]">
+                                                              {readableParts
+                                                                .map((p) => p.value)
+                                                                .join('')}
+                                                            </div>
+                                                          )}
+
+                                                          {/* 모드 분기 2: 2차 상세보기 포커스 형태 (isFocused) + 선택 안 됨 */}
+                                                          {isFocused && !isOptionSelected && (
+                                                            <div className="text-[12px] leading-snug font-normal break-keep text-zinc-500">
+                                                              {readableParts
+                                                                .map((p) => p.value)
+                                                                .join('')}
+                                                            </div>
+                                                          )}
+
+                                                          {/* 모드 분기 3: 2차 상세보기 포커스 형태 (isFocused) + 선택됨 -> 즉각 인라인 수정 UI 노출! */}
+                                                          {isFocused && isOptionSelected && (
+                                                            <div className="mt-1 flex flex-wrap items-center gap-x-0 gap-y-1 text-[12px] leading-8 font-medium text-zinc-700">
+                                                              {(() => {
+                                                                let ni = 0;
+                                                                return readableParts.map(
+                                                                  (part, pi) => {
+                                                                    if (part.kind === 'text') {
+                                                                      return (
+                                                                        <span
+                                                                          key={`ed-t-${pi}`}
+                                                                          className="whitespace-pre-wrap"
+                                                                        >
+                                                                          {part.value}
+                                                                        </span>
+                                                                      );
+                                                                    }
+                                                                    const ci = ni++;
+                                                                    const presets =
+                                                                      option.presets?.[ci] ?? [];
+                                                                    // 현재 컴포넌트 마운트 값 가져오기 (잘못되었으면 fallback)
+                                                                    const curVal =
+                                                                      parseTemplateNumbersStrict(
+                                                                        displayedExpression,
+                                                                        option,
+                                                                      ).numbers[ci] ??
+                                                                      presets[0] ??
+                                                                      '';
+                                                                    const isFirst = ci === 0;
+                                                                    const inputCls = `mx-0.5 inline-block rounded-md border bg-[#FAF8F5] px-1.5 py-0.5 text-[11px] font-semibold text-[#7A5D3B] align-middle focus:outline-none focus:ring-1 focus:ring-[#d99176] ${
+                                                                      isFirst
+                                                                        ? 'border-[#d99176] ring-1 ring-[#d99176]/40'
+                                                                        : 'border-[#C4A882]'
+                                                                    }`;
+                                                                    if (presets.length > 0) {
+                                                                      return (
+                                                                        <select
+                                                                          key={`ed-s-${pi}`}
+                                                                          value={curVal}
+                                                                          onChange={(e) =>
+                                                                            handleInlineValueChange(
+                                                                              ci,
+                                                                              e.target.value,
+                                                                            )
+                                                                          }
+                                                                          onClick={(e) =>
+                                                                            e.stopPropagation()
+                                                                          }
+                                                                          className={inputCls}
+                                                                        >
+                                                                          {presets.map((p) => (
+                                                                            <option
+                                                                              key={p}
+                                                                              value={p}
+                                                                            >
+                                                                              {formatDisplayNumber(
+                                                                                p,
+                                                                              )}
+                                                                            </option>
+                                                                          ))}
+                                                                        </select>
+                                                                      );
+                                                                    }
+                                                                    return (
+                                                                      <input
+                                                                        key={`ed-i-${pi}`}
+                                                                        type="number"
+                                                                        value={curVal}
+                                                                        onChange={(e) =>
+                                                                          handleInlineValueChange(
+                                                                            ci,
+                                                                            e.target.value,
+                                                                          )
+                                                                        }
+                                                                        onClick={(e) =>
+                                                                          e.stopPropagation()
+                                                                        }
+                                                                        className={`w-16 ${inputCls}`}
+                                                                      />
                                                                     );
-                                                                  }
-                                                                  setOpenAdvancedEditorBySection(
-                                                                    (prev) => ({
-                                                                      ...prev,
-                                                                      [pickerKey]: false,
-                                                                    }),
-                                                                  );
-                                                                  setTemplateDraftBySection(
-                                                                    (prev) => {
-                                                                      const next = { ...prev };
-                                                                      delete next[pickerKey];
-                                                                      return next;
-                                                                    },
-                                                                  );
-                                                                }}
-                                                                className={`rounded-md border px-1.5 py-0.5 text-[10px] font-semibold transition ${(activeDraft.numbers[activeDraft.activeNumberIndex as number] ?? '') === preset ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900'}`}
-                                                              >
-                                                                {Number(preset).toLocaleString()}
-                                                              </button>
-                                                            ))}
-                                                            <button
-                                                              type="button"
-                                                              onClick={() => {
-                                                                setOpenAdvancedEditorBySection(
-                                                                  (prev) => ({
-                                                                    ...prev,
-                                                                    [pickerKey]: false,
-                                                                  }),
-                                                                );
-                                                                setTemplateDraftBySection(
-                                                                  (prev) => {
-                                                                    const next = { ...prev };
-                                                                    delete next[pickerKey];
-                                                                    return next;
                                                                   },
                                                                 );
-                                                              }}
-                                                              className="rounded border border-zinc-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-zinc-600 hover:bg-zinc-50"
-                                                            >
-                                                              닫기
-                                                            </button>
-                                                          </div>
-                                                        </div>
-                                                      )}
-                                                  </div>
-                                                );
-                                              })}
-                                            </div>
-                                          </div>
-                                        );
-                                      })}
-                                    </div>
+                                                              })()}
+                                                            </div>
+                                                          )}
 
-                                    {/* ── 다음 단계 / 완료 버튼 ── */}
-                                    {/* 생성 모드: 다음 단계 / 전략 완료 */}
-                                    {!isEditMode &&
-                                      isSectionSatisfied &&
-                                      isRevisitingInCreateMode && (
+                                                          {isFocused &&
+                                                            isOptionSelected &&
+                                                            parseError && (
+                                                              <div className="mt-1 rounded border border-rose-200 bg-rose-50 px-2 py-1 text-[10px] text-rose-700">
+                                                                {parseError}
+                                                              </div>
+                                                            )}
+                                                        </div>
+                                                      </div>
+                                                    </React.Fragment>
+                                                  );
+                                                })}
+                                              </div>
+                                            </div>
+                                          );
+                                        })}
+                                      </div>
+
+                                      {/* ── 다음 단계 / 완료 버튼 ── */}
+                                      {/* 생성 모드: 다음 단계 / 전략 완료 */}
+                                      {!isEditMode && isSectionSatisfied && hasNextSection && (
                                         <button
                                           type="button"
-                                          onClick={() =>
-                                            saveCurrentSection({ returnToLatestUnlocked: true })
+                                          onClick={goToNextSection}
+                                          data-tutorial-id={
+                                            selectedDataId === block.id
+                                              ? `strategy-section-next-${section}`
+                                              : undefined
                                           }
-                                          className="mt-1 flex w-full items-center justify-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-[11px] font-semibold text-emerald-700 transition hover:bg-emerald-100"
+                                          className="mt-1 flex w-full items-center justify-center gap-1 rounded-lg border border-zinc-300 bg-zinc-50 px-2 py-1.5 text-[11px] font-semibold text-zinc-700 transition hover:bg-zinc-100"
+                                        >
+                                          다음 단계 <ChevronRight className="h-3.5 w-3.5" />
+                                        </button>
+                                      )}
+                                      {!isEditMode && isSectionSatisfied && !hasNextSection && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setCompletionFlowDataId(block.id);
+                                            setBuyPriorityOpenDataId(block.id);
+                                            setInfoOpenDataId(null);
+                                            setScopeOpenDataId(null);
+                                            setFocusedSection(null);
+                                          }}
+                                          data-tutorial-id={
+                                            selectedDataId === block.id
+                                              ? `strategy-section-next-${section}`
+                                              : undefined
+                                          }
+                                          disabled={!canCompleteStrategy}
+                                          className={`mt-1 flex w-full items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition ${canCompleteStrategy ? 'border-[#d99176]/30 bg-[#FAF8F5] text-[#d99176] hover:bg-[#F0EAE0]' : 'cursor-not-allowed border-zinc-200 bg-zinc-100 text-zinc-400'}`}
+                                        >
+                                          다음
+                                        </button>
+                                      )}
+                                      {/* 편집 모드: 섹션 닫기 (저장) */}
+                                      {isEditMode && isSectionSatisfied && isFocused && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setFocusedSection(null);
+                                            onReopenEditMode(block.id);
+                                          }}
+                                          className="mt-1 flex w-full items-center justify-center gap-1 rounded-lg border border-[#d99176]/30 bg-[#FAF8F5] px-2 py-1.5 text-[11px] font-semibold text-[#d99176] transition hover:bg-[#F0EAE0]"
                                         >
                                           저장
                                         </button>
                                       )}
-                                    {!isEditMode &&
-                                      isSectionSatisfied &&
-                                      hasNextSection &&
-                                      !isRevisitingInCreateMode && (
-                                      <button
-                                        type="button"
-                                        onClick={goToNextSection}
-                                        data-tutorial-id={
-                                          selectedDataId === block.id
-                                            ? `strategy-section-next-${section}`
-                                            : undefined
-                                        }
-                                        className="mt-1 flex w-full items-center justify-center gap-1 rounded-lg border border-zinc-300 bg-zinc-50 px-2 py-1.5 text-[11px] font-semibold text-zinc-700 transition hover:bg-zinc-100"
-                                      >
-                                        다음 단계 <ChevronRight className="h-3.5 w-3.5" />
-                                      </button>
-                                    )}
-                                    {!isEditMode && isSectionSatisfied && !hasNextSection && (
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setCompletionFlowDataId(block.id);
-                                          setBuyPriorityOpenDataId(block.id);
-                                          setInfoOpenDataId(null);
-                                          setScopeOpenDataId(null);
-                                        }}
-                                        data-tutorial-id={
-                                          selectedDataId === block.id
-                                            ? `strategy-section-next-${section}`
-                                            : undefined
-                                        }
-                                        disabled={!canCompleteStrategy}
-                                        className={`mt-1 flex w-full items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition ${canCompleteStrategy ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : 'cursor-not-allowed border-zinc-200 bg-zinc-100 text-zinc-400'}`}
-                                      >
-                                        다음
-                                      </button>
-                                    )}
-                                    {/* 편집 모드: 섹션 닫기 (저장) */}
-                                    {isEditMode && isSectionSatisfied && (
-                                      <button
-                                        type="button"
-                                        onClick={() => onReopenEditMode(block.id)}
-                                        className="mt-1 flex w-full items-center justify-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-[11px] font-semibold text-emerald-700 transition hover:bg-emerald-100"
-                                      >
-                                        저장
-                                      </button>
-                                    )}
-                                  </div>
-                                )}
-                              </div>
-                            ) : (
-                              <div className="relative z-10 flex flex-1 flex-col gap-1 px-2 py-1.5">
-                                {rules.filter(
-                                  (rule) =>
-                                    !rule.expression.includes('관리종목') &&
-                                    !rule.expression.includes('거래정지') &&
-                                    !rule.expression.includes('관심종목'),
-                                ).length === 0 ? (
-                                  <div className="rounded-md border border-dashed border-zinc-300 bg-zinc-50 px-2 py-2 text-[11px] text-zinc-500">
-                                    아직 선택된 필터가 없습니다.
-                                  </div>
-                                ) : (
-                                  rules
-                                    .filter(
-                                      (rule) =>
-                                        !rule.expression.includes('관리종목') &&
-                                        !rule.expression.includes('거래정지') &&
-                                        !rule.expression.includes('관심종목'),
-                                    )
-                                    .map((rule, lineIdx) => {
-                                      const line = rule.expression;
-                                      const matchedOption = findOptionForRule(rule, options);
-                                      const isLockedRule = matchedOption?.locked ?? false;
-                                      const nodeKey = getNodeKey(block.id, section, lineIdx);
-                                      return (
-                                        <div
-                                          key={`${nodeKey}:${line}`}
-                                          data-node-section={section}
-                                          data-node-key={nodeKey}
-                                          className="touch-none"
-                                        >
-                                          <div className="relative">
-                                            <StrategyNodeCard
-                                              section={section}
-                                              line={line}
-                                              editable={false}
-                                              isActive={false}
-                                              isSectionHighlighted={isCurrentSection}
-                                              onActivate={() => {
-                                                const activated = activateSection(section);
-                                                if (!activated) return;
-                                                openTemplatePicker(rule);
-                                              }}
-                                            />
-                                            {!isLockedRule && rule.templateCode && (
-                                              <button
-                                                type="button"
-                                                onClick={(e) => {
-                                                  e.stopPropagation();
-                                                  onRemoveTemplateLine(
-                                                    block.id,
-                                                    section,
-                                                    rule.templateCode as string,
-                                                  );
+                                    </div>
+                                  )}
+                                </div>
+                              ) : (
+                                <div className="relative z-10 flex flex-1 flex-col gap-1 px-2 py-1.5">
+                                  {rules.filter(
+                                    (rule) =>
+                                      !rule.expression.includes('관리종목') &&
+                                      !rule.expression.includes('거래정지') &&
+                                      !rule.expression.includes('관심종목'),
+                                  ).length === 0 ? (
+                                    <div className="rounded-md border border-dashed border-zinc-300 bg-zinc-50 px-2 py-2 text-[11px] text-zinc-500">
+                                      아직 선택된 필터가 없습니다.
+                                    </div>
+                                  ) : (
+                                    rules
+                                      .filter(
+                                        (rule) =>
+                                          !rule.expression.includes('관리종목') &&
+                                          !rule.expression.includes('거래정지') &&
+                                          !rule.expression.includes('관심종목'),
+                                      )
+                                      .map((rule, lineIdx) => {
+                                        const line = rule.expression;
+                                        const matchedOption = findOptionForRule(rule, options);
+                                        const isLockedRule = matchedOption?.locked ?? false;
+                                        const nodeKey = getNodeKey(block.id, section, lineIdx);
+                                        return (
+                                          <div
+                                            key={`${nodeKey}:${line}`}
+                                            data-node-section={section}
+                                            data-node-key={nodeKey}
+                                            className="touch-none"
+                                          >
+                                            <div className="relative">
+                                              <StrategyNodeCard
+                                                section={section}
+                                                line={line}
+                                                editable={false}
+                                                isActive={false}
+                                                isSectionHighlighted={isCurrentSection}
+                                                onActivate={() => {
+                                                  const activated = activateSection(section);
+                                                  if (!activated) return;
+                                                  openTemplatePicker(rule);
                                                 }}
-                                                className="absolute top-2 right-2 rounded border border-rose-200 bg-rose-50 p-1 text-rose-600 hover:bg-rose-100"
-                                                title="전략 취소"
-                                                aria-label="전략 취소"
-                                              >
-                                                <Trash2 className="h-3 w-3" />
-                                              </button>
-                                            )}
+                                              />
+                                              {!isLockedRule && rule.templateCode && (
+                                                <button
+                                                  type="button"
+                                                  onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    onRemoveTemplateLine(
+                                                      block.id,
+                                                      section,
+                                                      rule.templateCode as string,
+                                                    );
+                                                  }}
+                                                  className="absolute top-2 right-2 rounded border border-rose-200 bg-rose-50 p-1 text-rose-600 hover:bg-rose-100"
+                                                  title="전략 취소"
+                                                  aria-label="전략 취소"
+                                                >
+                                                  <Trash2 className="h-3 w-3" />
+                                                </button>
+                                              )}
+                                            </div>
                                           </div>
-                                        </div>
-                                      );
-                                    })
-                                )}
-                              </div>
-                            )}
+                                        );
+                                      })
+                                  )}
+                                </div>
+                              )}
+                            </div>
                           </div>
-                        </div>
+                          {idx < sections.length - 1 && (
+                            <div className="flex shrink-0 items-center self-center py-8">
+                              <ChevronRight
+                                className={`h-3 w-3 transition-colors ${focusedSection ? 'text-[#D4C9B8]/30' : 'text-[#D4C9B8]'}`}
+                              />
+                            </div>
+                          )}
+                        </React.Fragment>
                       );
                     })}
                   </div>

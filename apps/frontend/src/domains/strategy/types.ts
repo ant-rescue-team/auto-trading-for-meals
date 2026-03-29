@@ -85,6 +85,7 @@ export type SectionCardTone = {
   value: string;
   title: string;
   keyLabel: string;
+  dotColor: string;
 };
 
 export type DataOption = {
@@ -93,12 +94,7 @@ export type DataOption = {
   summary: string;
 };
 
-export type FilterKind =
-  | '유니버스'
-  | '진입조건'
-  | '시장필터'
-  | '리스크관리'
-  | '청산조건';
+export type FilterKind = '유니버스' | '진입조건' | '시장필터' | '리스크관리' | '청산조건';
 
 export type FilterTemplateJson = {
   id: string;

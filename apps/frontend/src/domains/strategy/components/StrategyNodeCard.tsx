@@ -70,7 +70,10 @@ export function StrategyNodeCard({
   const tone = sectionCardTone[section];
   const parsedParts = useMemo(() => parseLineParts(line), [line]);
   const initialNumbers = useMemo(
-    () => parsedParts.filter((part): part is { kind: 'number'; value: string } => part.kind === 'number').map((part) => part.value),
+    () =>
+      parsedParts
+        .filter((part): part is { kind: 'number'; value: string } => part.kind === 'number')
+        .map((part) => part.value),
     [parsedParts],
   );
 
@@ -91,19 +94,21 @@ export function StrategyNodeCard({
         isActive ? 'ring-2 ring-zinc-400' : isSectionHighlighted ? 'ring-1 ring-zinc-300' : ''
       }`}
     >
-      <div className={`${compact ? 'px-2 py-1.5' : 'px-2 py-2'} ${tone.body}`}>
-        <div className="flex items-start gap-1.5">
-          <div className={`min-w-0 flex-1 rounded-md px-1.5 py-1 ${tone.row}`}>
+      <div className={`${compact ? 'px-1 py-1' : 'px-1.5 py-1.5'} ${tone.body}`}>
+        <div className="flex items-start gap-1">
+          <div className={`min-w-0 flex-1 rounded-md px-1 py-0.5 ${tone.row}`}>
             {editable && initialNumbers.length > 0 ? (
               <div>
-                <div className={`text-xs font-semibold leading-snug whitespace-normal break-words ${tone.value}`}>
+                <div
+                  className={`text-[9.8px] leading-tight font-extrabold tracking-tighter break-words whitespace-normal ${tone.value}`}
+                >
                   {line}
                 </div>
-                <div className="mt-1 flex flex-wrap gap-1">
+                <div className="mt-0.5 flex flex-wrap gap-0.5">
                   {initialNumbers.map((value, numberIndex) => (
                     <label
                       key={`num-edit-${numberIndex}`}
-                      className="inline-flex items-center gap-1 rounded border border-zinc-200 bg-white px-1 py-0.5 text-[10px] text-zinc-700"
+                      className="inline-flex items-center gap-1 rounded border border-zinc-200 bg-white px-0.5 py-0.5 text-[9px] text-zinc-700"
                     >
                       값{numberIndex + 1}
                       <input
@@ -117,14 +122,18 @@ export function StrategyNodeCard({
                             (e.target as HTMLInputElement).blur();
                           }
                         }}
-                        className="h-5 w-16 rounded border border-zinc-200 bg-white px-1 text-[11px] font-semibold text-zinc-900 outline-none focus:border-zinc-400"
+                        className="h-4 w-12 rounded border border-zinc-200 bg-white px-1 text-[10px] font-semibold text-zinc-900 outline-none focus:border-zinc-400"
                       />
                     </label>
                   ))}
                 </div>
               </div>
             ) : (
-              <div className={`text-xs font-semibold leading-snug whitespace-normal break-words ${tone.value}`}>{line}</div>
+              <div
+                className={`text-[9.8px] leading-tight font-extrabold tracking-tighter break-words whitespace-normal ${tone.value}`}
+              >
+                {line}
+              </div>
             )}
           </div>
           {editable && onDelete && (

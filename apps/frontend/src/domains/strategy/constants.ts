@@ -100,11 +100,11 @@ export const mapBuyPriorityTemplates = (
 ): BuyPriorityTemplateOption[] => (catalog?.templates ?? []).map(toBuyPriorityTemplateOption);
 
 export const sectionMeta: Record<Section, SectionMeta> = {
-  universe: { code: 'UNIVERSE', label: '유니버스 필터', step: 1 },
-  entry: { code: 'ENTRY', label: '진입 조건', step: 2 },
-  regime: { code: 'REGIME', label: '시장 필터(레짐)', step: 3 },
-  sizing: { code: 'SIZING', label: '리스크 관리', step: 4 },
-  exit: { code: 'EXIT', label: '청산 조건', step: 5 },
+  universe: { code: '투자 대상', label: '투자 대상', step: 1 },
+  entry: { code: '매수 조건', label: '매수 조건', step: 2 },
+  regime: { code: '시장 환경', label: '시장 환경', step: 3 },
+  sizing: { code: '투자 비중', label: '투자 비중', step: 4 },
+  exit: { code: '매도/손절 조건', label: '매도/손절 조건', step: 5 },
 };
 
 export const sections: Section[] = ['universe', 'entry', 'regime', 'sizing', 'exit'];
@@ -125,8 +125,9 @@ export const sectionCardTone: Record<Section, SectionCardTone> = {
     body: 'bg-[#F0F2F5]',
     row: 'bg-[#E4E8ED]',
     value: 'text-[#4A5D6F]',
-    title: '유니버스 필터',
-    keyLabel: '필터',
+    title: '어떤 주식을 살까요?',
+    keyLabel: '대상',
+    dotColor: '#5C8DB6',
   },
   // Entry: 세이지 그린 (sage green)
   entry: {
@@ -135,8 +136,9 @@ export const sectionCardTone: Record<Section, SectionCardTone> = {
     body: 'bg-[#F0F4EF]',
     row: 'bg-[#E2EAE0]',
     value: 'text-[#4A5E47]',
-    title: '진입 조건',
-    keyLabel: '엔트리',
+    title: '언제 살까요?',
+    keyLabel: '매수',
+    dotColor: '#7D9478',
   },
   // Exit: 테라코타 (terracotta)
   exit: {
@@ -145,8 +147,9 @@ export const sectionCardTone: Record<Section, SectionCardTone> = {
     body: 'bg-[#F6F0EC]',
     row: 'bg-[#ECE0D8]',
     value: 'text-[#7A5140]',
-    title: '청산 조건',
-    keyLabel: '청산',
+    title: '언제 팔까요?',
+    keyLabel: '매도',
+    dotColor: '#B07D66',
   },
   // Regime: 더스티 블루 (dusty blue)
   regime: {
@@ -155,8 +158,9 @@ export const sectionCardTone: Record<Section, SectionCardTone> = {
     body: 'bg-[#EFF3F6]',
     row: 'bg-[#E1E9EF]',
     value: 'text-[#4B6678]',
-    title: '시장 필터(레짐)',
-    keyLabel: '레짐',
+    title: '시장 흐름은 어떨 때 살까요?',
+    keyLabel: '환경',
+    dotColor: '#7A98AD',
   },
   // Sizing: 카멜/머스타드 (camel/mustard)
   sizing: {
@@ -165,8 +169,9 @@ export const sectionCardTone: Record<Section, SectionCardTone> = {
     body: 'bg-[#F6F2EA]',
     row: 'bg-[#EDE6D8]',
     value: 'text-[#6B5C3A]',
-    title: '리스크 관리',
-    keyLabel: '사이징',
+    title: '얼마나 살까요?',
+    keyLabel: '비중',
+    dotColor: '#A89060',
   },
 };
 
@@ -190,7 +195,10 @@ export const makeId = () => `${Date.now()}-${Math.random().toString(36).slice(2,
 export const getNodeKey = (dataId: string, section: Section, idx: number) =>
   `${dataId}:${section}:${idx}`;
 
-export const createEmptyFilterTemplateOptionsBySection = (): Record<Section, FilterTemplateOption[]> => ({
+export const createEmptyFilterTemplateOptionsBySection = (): Record<
+  Section,
+  FilterTemplateOption[]
+> => ({
   universe: [],
   entry: [],
   regime: [],
@@ -203,7 +211,12 @@ export const createDefaultSectionPolicies = (): Record<Section, FilterSectionPol
   entry: { section: 'entry', selectionMode: 'choose', minSelectable: 1, maxSelectable: 3 },
   regime: { section: 'regime', selectionMode: 'choose', minSelectable: 0, maxSelectable: 2 },
   sizing: { section: 'sizing', selectionMode: 'required_all', minSelectable: 5, maxSelectable: 5 },
-  exit: { section: 'exit', selectionMode: 'base_plus_optional', minSelectable: 2, maxSelectable: 3 },
+  exit: {
+    section: 'exit',
+    selectionMode: 'base_plus_optional',
+    minSelectable: 2,
+    maxSelectable: 3,
+  },
 });
 
 export const toFilterTemplateOption = (item: FilterTemplateJson): FilterTemplateOption => ({
@@ -255,9 +268,16 @@ export const formatKoreanLine = (line: string, options: FilterTemplateOption[] =
     .replace(/<=/g, '≤')
     .replace(/!=/g, '≠')
     .replace(/==/g, '=');
-  formatted = formatted.replace(/\b\d+(?:\.\d+)?\b/g, (match) => {
+  formatted = formatted.replace(/-?\b\d+(?:\.\d+)?\b/g, (match) => {
     const num = Number(match);
     if (isNaN(num)) return match;
+
+    if (!Number.isInteger(num) && num > -1 && num < 1 && num !== 0) {
+      if (Math.abs(num) >= 0.0001) {
+        return `${parseFloat((num * 100).toFixed(4))}%`;
+      }
+    }
+
     if (num >= 1000000000000) return `${num / 1000000000000}조`;
     if (num >= 100000000) return `${(num / 100000000).toLocaleString()}억`;
     if (num >= 10000) return `${(num / 10000).toLocaleString()}만`;
