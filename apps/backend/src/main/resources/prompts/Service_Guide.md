@@ -190,17 +190,37 @@ AI는 사용자의 요청 유형에 따라 아래 두 가지 형식 중 하나�
   - 마지막에 "점검 체크리스트" 2~3개
 - **매수/매도/목표가/진입타이밍 지시는 절대 금지**하고, 판단 근거와 점검 포인트 중심으로 작성합니다.
 
+> [!IMPORTANT]
+> **필수 포함 필터 (Default Enabled) 정책**
+> 시스템에서 기본적으로 권장하는 필수 제약조건들입니다. "universe" 섹션 권장 개수(최소 2개)를 채우기 위해, 전략을 제안할 때 **반드시 아래와 같은 기본 필터(중앙값 거래대금 하한, 최소 거래대금 하한 등)을 `universe` 리스트에 함께 포함하여 수치와 함께 추천**해야 합니다. 전략의 목적과 무관하게 안정성을 위해 포함하세요.
+
 ```json
 {
   "name": "전략 이름 (20자 이내)",
   "description": "전략 핵심 요약 (100자 이내)",
   "scope": { "universeMarkets": ["KOSPI", "KOSDAQ"] },
   "rulesBySection": {
-    "universe": [ { "section": "universe", "id": "entry-median-trade-value-min", "parameters": ["20", "1500000000"], "enabled": true } ],
-    "entry": [],
+    "universe": [
+      { "section": "universe", "id": "entry-median-trade-value-min", "parameters": ["20", "1500000000"], "enabled": true },
+      { "section": "universe", "id": "entry-recent-min-trade-value", "parameters": ["5", "700000000"], "enabled": true },
+      { "section": "universe", "id": "entry-listed-days-min", "parameters": ["252"], "enabled": true }
+    ],
+    "entry": [
+      { "section": "entry", "id": "ranking-price-over-ma", "parameters": ["60"], "enabled": true },
+      { "section": "entry", "id": "ranking-new-high-proximity", "parameters": ["120", "0.95"], "enabled": true }
+    ],
     "regime": [],
-    "sizing": [],
-    "exit": []
+    "sizing": [
+      { "section": "sizing", "id": "execution-risk-per-trade", "parameters": ["0.005"], "enabled": true },
+      { "section": "sizing", "id": "execution-max-weight", "parameters": ["0.10"], "enabled": true },
+      { "section": "sizing", "id": "execution-max-daily-buys", "parameters": ["3"], "enabled": true },
+      { "section": "sizing", "id": "execution-position-vs-liquidity", "parameters": ["20", "0.02"], "enabled": true },
+      { "section": "sizing", "id": "execution-sector-max-holdings", "parameters": ["2"], "enabled": true }
+    ],
+    "exit": [
+      { "section": "exit", "id": "exit-atr-stop", "parameters": ["2.2", "14"], "enabled": true },
+      { "section": "exit", "id": "exit-trend-break", "parameters": ["20", "2"], "enabled": true }
+    ]
   },
   "buyPriority": {
     "primaryCode": "momentum-score",
@@ -212,5 +232,6 @@ AI는 사용자의 요청 유형에 따라 아래 두 가지 형식 중 하나�
 ```
 - `id`와 `parameters` 수치는 위 라이브러리의 **Presets**를 반영하여 작성합니다.
 - `enabled` 값은 항상 `true`로 설정합니다.
-- 지정되지 않은 섹션은 빈 배열(`[]`)로 처리합니다.
+- **필수 주의사항**: 시스템의 `defaultEnabled: true` 정책으로 인해 위 JSON 예시처럼 `universe`, `entry`, `sizing`, `exit`의 **기본 활성/잠금 필터들은 제안할 때 절대 빼먹지 말고(빈 배열 `[]` 금지) 항상 포함**시켜야만 화면에 표시되는 필터 개수와 챗봇이 제안하는 개수가 일치하게 됩니다.
 - JSON 내에 어떠한 경우에도 `expression` 필드를 넣지 마세요.
+- **주의사항**: 위 라이브러리(`filter-templates.json`)에서 동일한 `exclusiveGroup`에 속한 필터들(예: `ranking-price-over-ma`와 `ranking-ma-bullish`)은 전략 내에서 **반드시 1개만 선택**해야 합니다. (동시 추천 절대 불가)

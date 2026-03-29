@@ -47,42 +47,47 @@ AI는 유저의 **투자 목적**(단기/장기 등)에 맞춰 필터의 **수�
 **강력 단기 돌파 전략**
 
 ### 💡 전략 설계 논리
-20일 신고가 돌파는 단기 매물대를 모두 소화했다는 강력한 신호이며, 여기에 상대 거래대금 폭증을 결합하여 자생적 수급이 붙은 '진짜 돌파' 종목에 올라타는 추세 추종 매매임.
+60일 신고가 돌파는 단기 매물대를 모두 소화했다는 강력한 신호이며, 여기에 상대 거래대금 폭증을 결합하여 자생적 수급이 붙은 '진짜 돌파' 종목에 올라타는 추세 추종 매매임.
 
 ### 🛠️ 핵심 설정 이유
-- **ENTRY**: `20일신고가` 및 `상대거래대금 2.0`으로 거래량이 실린 확실한 주도주 포착.
-- **RISK (REGIME)**: `유니버스MA20상회비율` 체크로 시장의 단기 에너지가 충분한 하락장 소나기를 피함.
-- **EXIT**: `ATR 1.5배`의 타이트한 손절 및 `최대보유 10일` 설정으로 민첩한 리스크 관리 및 자금 회전 극대화.
+- **UNIVERSE**: 시장의 기본 유동성과 상장 신뢰도(252일)를 확보하며, `최근 최소 거래대금` 제약으로 일시적 유동성 착시를 걸러냄. (기본 3개 적용)
+- **ENTRY**: `60일신고가` 및 `상대거래대금 1.5`로 거래량이 실린 확실한 주도주 포착.
+- **RISK (REGIME)**: `유니버스MA20상회비율` 60% 이상 체크로 시장의 단기 에너지가 충분한 하락장 소나기를 피함.
+- **EXIT**: `ATR 2.0배`의 타이트한 손절 및 `최대보유 20일` 설정으로 민첩한 리스크 관리.
 
 이것은 하나의 논리적 템플릿일 뿐이며, 반드시 백테스트를 통해 직접 검증해야 합니다.
 
 ```json
 {
   "name": "강력 단기 돌파 전략",
-  "description": "20일 신고가 돌파 및 단기 순환매 포착",
+  "description": "60일 신고가 돌파 및 단기 순환매 포착",
   "scope": { "universeMarkets": ["KOSPI", "KOSDAQ"] },
   "rulesBySection": {
     "universe": [
-      { "section": "universe", "id": "entry-median-trade-value-min", "parameters": ["20", "2000000000"], "enabled": true }
+      { "section": "universe", "id": "entry-median-trade-value-min", "parameters": ["20", "2000000000"], "enabled": true },
+      { "section": "universe", "id": "entry-recent-min-trade-value", "parameters": ["5", "1000000000"], "enabled": true },
+      { "section": "universe", "id": "entry-listed-days-min", "parameters": ["252"], "enabled": true }
     ],
     "entry": [
-      { "section": "entry", "id": "ranking-breakout-confirmation", "parameters": ["20"], "enabled": true },
-      { "section": "entry", "id": "ranking-relative-trade-value", "parameters": ["10", "2.0"], "enabled": true }
+      { "section": "entry", "id": "ranking-price-over-ma", "parameters": ["60"], "enabled": true },
+      { "section": "entry", "id": "ranking-new-high-proximity", "parameters": ["120", "0.95"], "enabled": true },
+      { "section": "entry", "id": "ranking-breakout-confirmation", "parameters": ["60"], "enabled": true },
+      { "section": "entry", "id": "ranking-relative-trade-value", "parameters": ["10", "1.5"], "enabled": true }
     ],
     "regime": [
       { "section": "regime", "id": "risk-market-breadth-ma20", "parameters": ["0.60"], "enabled": true }
     ],
     "sizing": [
-      { "section": "sizing", "id": "execution-risk-per-trade", "parameters": ["0.01"], "enabled": true },
-      { "section": "sizing", "id": "execution-max-weight", "parameters": ["0.15"], "enabled": true },
-      { "section": "sizing", "id": "execution-max-daily-buys", "parameters": ["5"], "enabled": true },
-      { "section": "sizing", "id": "execution-position-vs-liquidity", "parameters": ["5", "0.03"], "enabled": true },
+      { "section": "sizing", "id": "execution-risk-per-trade", "parameters": ["0.006"], "enabled": true },
+      { "section": "sizing", "id": "execution-max-weight", "parameters": ["0.12"], "enabled": true },
+      { "section": "sizing", "id": "execution-max-daily-buys", "parameters": ["4"], "enabled": true },
+      { "section": "sizing", "id": "execution-position-vs-liquidity", "parameters": ["20", "0.03"], "enabled": true },
       { "section": "sizing", "id": "execution-sector-max-holdings", "parameters": ["3"], "enabled": true }
     ],
     "exit": [
-      { "section": "exit", "id": "exit-atr-stop", "parameters": ["1.5", "14"], "enabled": true },
+      { "section": "exit", "id": "exit-atr-stop", "parameters": ["2.0", "14"], "enabled": true },
       { "section": "exit", "id": "exit-trend-break", "parameters": ["10", "1"], "enabled": true },
-      { "section": "exit", "id": "exit-max-hold-days", "parameters": ["10"], "enabled": true }
+      { "section": "exit", "id": "exit-max-hold-days", "parameters": ["20"], "enabled": true }
     ]
   },
   "buyPriority": {
@@ -103,8 +108,8 @@ AI는 유저의 **투자 목적**(단기/장기 등)에 맞춰 필터의 **수�
 장기 경기선(MA120) 상단의 우량주는 펀더멘털적 복원력이 강하므로, 특정 섹터 리스크 전염을 차단하며 장기 추세에 올라탄 안정적 수익 추구함.
 
 ### 🛠️ 핵심 설정 이유
-- **UNIVERSE**: `조정종가 1만 원` 하한 설정 및 시총 1조 이상 우량주 위주 종목 선별.
-- **SIZING**: 개별 비중 5% 및 업종당 2개 제한으로 변동성 억제 및 계좌 안정성 확보.
+- **UNIVERSE**: `종가 5천 원` 하한 설정 및 `중앙값 거래대금`을 함께 체크해 시장 대표 우량주 위주로 편입합니다.
+- **SIZING**: 개별 비중 8% 및 업종당 2개 제한으로 변동성 억제 및 계좌 안정성 확보.
 - **EXIT**: `MA60` 이탈 시 기계적 청산으로 구조적 하락장 진입 시 자산을 선제적으로 보호함.
 
 이것은 하나의 논리적 템플릿일 뿐이며, 반드시 백테스트를 통해 직접 검증해야 합니다.
@@ -112,17 +117,20 @@ AI는 유저의 **투자 목적**(단기/장기 등)에 맞춰 필터의 **수�
 ```json
 {
   "name": "대형주 방어 전략",
-  "description": "시총 1조 이상 우량주 위주 안정적 운용",
+  "description": "시총 상위 우량주 위주 안정적 운용",
   "scope": { 
     "universeMarkets": ["KOSPI"]
   },
   "rulesBySection": {
     "universe": [
-      { "section": "universe", "id": "entry-min-price", "parameters": ["10000"], "enabled": true }
+      { "section": "universe", "id": "entry-median-trade-value-min", "parameters": ["60", "2000000000"], "enabled": true },
+      { "section": "universe", "id": "entry-recent-min-trade-value", "parameters": ["10", "1000000000"], "enabled": true },
+      { "section": "universe", "id": "entry-listed-days-min", "parameters": ["252"], "enabled": true },
+      { "section": "universe", "id": "entry-min-price", "parameters": ["5000"], "enabled": true }
     ],
     "entry": [
       { "section": "entry", "id": "ranking-price-over-ma", "parameters": ["120"], "enabled": true },
-      { "section": "entry", "id": "ranking-ma-bullish", "parameters": ["20", "60"], "enabled": true }
+      { "section": "entry", "id": "ranking-new-high-proximity", "parameters": ["252", "0.95"], "enabled": true }
     ],
     "regime": [
       { "section": "regime", "id": "risk-market-breadth-ma60", "parameters": ["0.55"], "enabled": true },
@@ -130,14 +138,14 @@ AI는 유저의 **투자 목적**(단기/장기 등)에 맞춰 필터의 **수�
     ],
     "sizing": [
       { "section": "sizing", "id": "execution-risk-per-trade", "parameters": ["0.005"], "enabled": true },
-      { "section": "sizing", "id": "execution-max-weight", "parameters": ["0.05"], "enabled": true },
+      { "section": "sizing", "id": "execution-max-weight", "parameters": ["0.08"], "enabled": true },
       { "section": "sizing", "id": "execution-max-daily-buys", "parameters": ["2"], "enabled": true },
       { "section": "sizing", "id": "execution-position-vs-liquidity", "parameters": ["60", "0.01"], "enabled": true },
       { "section": "sizing", "id": "execution-sector-max-holdings", "parameters": ["2"], "enabled": true }
     ],
     "exit": [
-      { "section": "exit", "id": "exit-atr-stop", "parameters": ["2.0", "20"], "enabled": true },
-      { "section": "exit", "id": "exit-trend-break", "parameters": ["60", "3"], "enabled": true },
+      { "section": "exit", "id": "exit-atr-stop", "parameters": ["2.0", "14"], "enabled": true },
+      { "section": "exit", "id": "exit-trend-break", "parameters": ["20", "2"], "enabled": true },
       { "section": "exit", "id": "exit-max-hold-days", "parameters": ["60"], "enabled": true }
     ]
   },
